@@ -1,0 +1,23 @@
+[package]
+name = "multisig"
+version = "0.1.0"
+description = "solana-foundation/anchor tests/multisig @0856c92 (the Serum multisig), built against anchor-lang 1.2.2 from crates.io"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "multisig"
+
+[features]
+no-entrypoint = []
+cpi = ["no-entrypoint"]
+default = []
+idl-build = ["anchor-lang/idl-build"]
+
+[dependencies]
+anchor-lang = "1.2.2"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+[workspace]

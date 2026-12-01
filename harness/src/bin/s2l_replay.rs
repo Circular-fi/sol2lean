@@ -1,0 +1,268 @@
+//! `s2l-replay` — replay a program's captured mainnet history on two ELFs (phase 1).
+//!
+//! s2l-replay --program <ID> --corpus <txs.jsonl> --signatures <sigs.json> --a <orig.so> --b <cand.so>
+//!            --stub <noop.so> [--names ix1,ix2,…] [--limit N] [--json out.json] [--final <current.json>]
+//!            [--variants | --variants-all] [--skeleton 0.14|0.29|0.32|1.2] [--external <external.json>]
+//!            [--token-programs auto|real|stub] [--token-elf[-b] <program id>=<elf> …] [--clock <clock.json>]
+//!
+//! `--clock`: each slot's parent block time (`capture.py clock`). From Alpenglow's activation, a
+//! block runs with its parent's time as `Clock::unix_timestamp`; without the file the replay uses
+//! the block's own time (rule 16) and says how many transactions that concerns.
+//!
+//! `--variants` also runs, for each transaction, program-agnostic adversarial variants on both
+//! sides (swap a program-owned account for another of the same discriminator, underfund a
+//! CreateAccount, replay the transaction right after itself), compared A vs B and undone.
+//!
+//! `--external` lists the program's accounts created outside its history (`capture.py external`:
+//! key → owner and size): they are created zeroed at their first appearance.
+//!
+//! `--token-programs`: `real` runs the Token, Token-2022 and associated-token programs and applies
+//! the token rules (synthesized accounts and mints, amounts synced from `preTokenBalances`, the
+//! token-balance check); `stub` stubs them like any other program; `auto` (the default) is `real`
+//! when every replayed record carries token balances, else `stub` (corpora captured before
+//! `capture.py` stored them). `--token-elf` runs another ELF for one of these programs on both
+//! sides (e.g. the one deployed on mainnet); `--token-elf-b` on side B only, so that A = B
+//! compares it with LiteSVM's on every transaction.
+//!
+//! `--names` maps Anchor instruction discriminators back to names for the report.
+//! `--final` compares, at the end, the replayed state (side A) of every account owned by the
+//! program with its current on-chain state (capture.py accounts …): the replay's fidelity proof.
+
+use {
+    base64::Engine,
+    sol2lean_harness::{anchor::disc, replay::*},
+    solana_address::Address,
+    std::{collections::BTreeMap, process::ExitCode, str::FromStr},
+};
+
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).map(|i| args[i + 1].clone())
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    let need = |n: &str| arg(&args, n).unwrap_or_else(|| panic!("missing {n}"));
+    let program = Address::from_str(&need("--program")).unwrap();
+    let (pa, pb) = (need("--a"), need("--b"));
+    let mut recs = load_corpus(&need("--corpus"), &need("--signatures"));
+    if let Some(l) = arg(&args, "--limit") {
+        recs.truncate(l.parse().unwrap());
+    }
+    let start = recs.iter().find(|r| !r.missing).map(|r| r.slot).unwrap_or(0);
+    let mut r = Replay::new(program, &std::fs::read(&pa).unwrap(), &std::fs::read(&pb).unwrap(), std::fs::read(need("--stub")).unwrap(), start);
+    r.variants = if args.iter().any(|a| a == "--variants-all") { 2 } else if args.iter().any(|a| a == "--variants") { 1 } else { 0 };
+    if let Some(p) = arg(&args, "--skeleton") {
+        r.skeleton = Some(Skeleton::for_profile(&p, 999999, &codes(&args)));
+    }
+    if let Some(p) = arg(&args, "--external") {
+        let m: std::collections::BTreeMap<String, serde_json::Value> = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        for (k, v) in m {
+            let owner = Address::from_str(v["owner"].as_str().unwrap()).unwrap();
+            r.external.insert(Address::from_str(&k).unwrap(), (owner, v["space"].as_u64().unwrap() as usize));
+        }
+    }
+    // `--clock <clock.json>` (`capture.py clock`): each slot's parent block time (rule 23)
+    if let Some(p) = arg(&args, "--clock") {
+        let m: BTreeMap<String, serde_json::Value> = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        r.parent_time = Some(m.iter().filter_map(|(s, v)| Some((s.parse().ok()?, v["parentBlockTime"].as_i64()?))).collect());
+    }
+    let with_balances = recs.iter().filter(|r| !r.missing).all(|r| r.pre_token_balances.is_some() && r.post_token_balances.is_some());
+    let token_mode = arg(&args, "--token-programs").unwrap_or_else(|| "auto".into());
+    let real_tokens = match token_mode.as_str() {
+        "real" => true,
+        "stub" => false,
+        "auto" => with_balances,
+        m => panic!("--token-programs {m}: auto, real or stub"),
+    };
+    if real_tokens {
+        // `--token-elf <program id>=<elf>` (repeatable): that ELF instead of LiteSVM's, on both
+        // sides; `--token-elf-b`: on side B only
+        let elfs = |flag: &str| -> Vec<(Address, Vec<u8>)> {
+            args.windows(2)
+                .filter(|w| w[0] == flag)
+                .map(|w| {
+                    let (id, path) = w[1].split_once('=').expect("--token-elf <program id>=<elf>");
+                    (Address::from_str(id).unwrap(), std::fs::read(path).unwrap())
+                })
+                .collect()
+        };
+        r.enable_tokens(&recs, &elfs("--token-elf"), &elfs("--token-elf-b"));
+    }
+    if let Some(n) = arg(&args, "--names") {
+        for name in n.split(',') {
+            r.names.insert(u64::from_le_bytes(disc("global", name)), name.to_string());
+        }
+    }
+    let mut rep = ReplayReport { program: program.to_string(), elf_a: pa, elf_b: pb, token_programs: if real_tokens { "real" } else { "stub" }.into(), ..Default::default() };
+    for rec in &recs {
+        if rec.missing || rec.header.is_none() {
+            rep.skipped_missing += 1;
+            continue;
+        }
+        if r.is_target_deployment(rec) {
+            rep.skipped_deployment += 1;
+            continue;
+        }
+        let t = r.step(rec);
+        rep.transactions += 1;
+        let e = rep.by_kind.entry(t.kind.clone()).or_default();
+        e.0 += 1;
+        if t.ab_match {
+            rep.ab_match += 1;
+            e.1 += 1;
+        }
+        if t.fidelity {
+            rep.fidelity += 1;
+            e.2 += 1;
+        }
+        if t.a == "ok" && t.b == "ok" {
+            rep.cu.entry(t.kind.clone()).or_default().push((t.cu_a, t.cu_b));
+        }
+        for v in &t.variants {
+            let e = rep.variants.entry(v.label.split(':').next().unwrap().to_string()).or_default();
+            e.0 += 1;
+            if v.ab_match {
+                e.1 += 1;
+            } else if v.known_gap.is_some() {
+                *rep.known_gaps.entry(v.known_gap.clone().unwrap()).or_default() += 1;
+            } else {
+                rep.variant_divergences.push((t.signature.clone(), t.slot, t.kind.clone(), v.clone()));
+            }
+        }
+        if let Some(p) = &t.skeleton_path {
+            *rep.skeleton_paths.entry(p.clone()).or_default() += 1;
+        }
+        if t.lamport_misses.is_empty() {
+            rep.lamports += 1;
+        }
+        if let Some(m) = &t.token_misses {
+            rep.token_checked += 1;
+            if m.is_empty() {
+                rep.token_balances += 1;
+            } else {
+                let mut rs: Vec<&str> = m.iter().map(|x| x.3.as_str()).collect();
+                rs.sort();
+                rs.dedup();
+                *rep.token_reasons.entry(rs.join("+")).or_default() += 1;
+            }
+        }
+        if !t.ab_match {
+            rep.divergences.push(t);
+        } else if !t.fidelity {
+            rep.fidelity_misses.push(t);
+        } else if !t.lamport_misses.is_empty() {
+            rep.lamport_misses.push(t);
+        } else if t.token_misses.as_ref().is_some_and(|m| !m.is_empty()) {
+            rep.token_misses.push(t);
+        }
+    }
+    rep.stubs = r.stubs();
+    println!("replay of {} ({} transactions; skipped: {} missing, {} deployments of the program) — A={} B={}", rep.program, rep.transactions, rep.skipped_missing, rep.skipped_deployment, rep.elf_a, rep.elf_b);
+    println!("{:<44} {:>6} {:>8} {:>9}", "instruction(s)", "txs", "A = B", "fidelity");
+    for (k, (n, m, f)) in &rep.by_kind {
+        println!("{k:<44} {n:>6} {m:>8} {f:>9}");
+    }
+    println!("A = B: {}/{}   fidelity (A reproduces the chain's success/failure): {}/{}", rep.ab_match, rep.transactions, rep.fidelity, rep.transactions);
+    let unexplained = rep.fidelity_misses.iter().chain(rep.divergences.iter()).filter(|t| t.fidelity_reason.as_deref() == Some("unexplained")).count();
+    let stub = rep.fidelity_misses.iter().chain(rep.divergences.iter()).filter(|t| t.fidelity_reason.as_deref() == Some("stub")).count();
+    if stub + unexplained > 0 {
+        println!("fidelity misses: {stub} where a stubbed program failed on chain, {unexplained} unexplained");
+    }
+    let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
+    for t in &rep.lamport_misses {
+        let mut rs: Vec<&str> = t.lamport_misses.iter().map(|m| m.3.as_str()).collect();
+        rs.sort();
+        rs.dedup();
+        *reasons.entry(rs.join("+")).or_default() += 1;
+    }
+    println!("lamports moved as on chain (A, every account, fee-corrected): {}/{}  misses by reason: {:?}", rep.lamports, rep.transactions, reasons);
+    if real_tokens {
+        println!("token balances as on chain (A, every token account of postTokenBalances): {}/{}  misses by reason: {:?}", rep.token_balances, rep.token_checked, rep.token_reasons);
+        let t = &r.tokens;
+        println!("token programs: real (Token, Token-2022, associated token); synthesized token accounts: {}, mints: {}; token accounts synced to preTokenBalances: {} ({} times); the target's token accounts credited from outside: {} (its token authorities: {}); closed outside the history: {}; inferred: {:?}",
+                 t.synth_accounts.len(), t.synth_mints.len(), t.synced.len(), t.syncs, t.credited.len(), t.target_authorities.len(), t.closed, t.inferred);
+    } else {
+        println!("token programs: stubbed ({})", if with_balances { "--token-programs stub" } else { "the records carry no token balances" });
+    }
+    if r.clock_parent + r.clock_own_after_alpenglow > 0 {
+        println!("clock after Alpenglow's activation: {} transactions with their parent block's time (rule 23), {} with their own (no --clock)", r.clock_parent, r.clock_own_after_alpenglow);
+    }
+    println!("stubbed programs: {}; synthesized loader accounts: {}; accounts under today's rent minimum topped up: {}; accounts created outside the history: {}; accounts credited by stubbed programs: {}", rep.stubs.len(), r.synthesized, r.topped_up.len(), r.external_created, r.credited.len());
+    println!("{:<44} {:>6} {:>22}", "CU B / A, successful", "txs", "median [min..max]");
+    for (k, v) in &rep.cu {
+        let mut q: Vec<f64> = v.iter().map(|&(a, b)| b as f64 / a.max(1) as f64).collect();
+        q.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        println!("{k:<44} {:>6} {:>8.2} [{:.2}..{:.2}]", q.len(), q[q.len() / 2], q[0], q[q.len() - 1]);
+    }
+    if !rep.known_gaps.is_empty() {
+        println!("variants explained by a known gap: {:?}", rep.known_gaps);
+    }
+    if !rep.skeleton_paths.is_empty() {
+        println!("skeleton: B stopped in validation (compared in full) / reached its handler: {:?}", rep.skeleton_paths);
+    }
+    if r.variants > 0 {
+        for (f, (n, m)) in &rep.variants {
+            println!("variants {f:<35} {n:>6} {m:>8}");
+        }
+    }
+    for (sig, slot, kind, v) in rep.variant_divergences.iter().take(10) {
+        println!("  DIVERGE {sig} slot {slot} {kind}/{}: A={} B={}", v.label, v.a, v.b);
+        for ad in v.account_diffs.iter().take(3) {
+            println!("      {} {}", ad.key, ad.field);
+        }
+    }
+    for d in rep.divergences.iter().take(10) {
+        println!("  DIVERGE {} slot {} {}: A={} B={}", d.signature, d.slot, d.kind, d.a, d.b);
+        for ad in d.account_diffs.iter().take(3) {
+            println!("      {} {}", ad.key, ad.field);
+        }
+    }
+    // fidelity proof: replayed program-owned accounts vs their current on-chain state
+    let mut final_ok = true;
+    if let Some(f) = arg(&args, "--final") {
+        let cur: BTreeMap<String, serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+        let (mut same, mut differ, mut absent) = (0, 0, 0);
+        let mut examples = vec![];
+        for k in &r.owned {
+            // `null` in the snapshot: the account no longer exists on chain (closed)
+            let chain = match cur.get(&k.to_string()) {
+                None => {
+                    absent += 1;
+                    continue;
+                }
+                Some(v) if v.is_null() => None,
+                Some(v) => Some(base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap()),
+            };
+            let replayed = r.a.get_account(k).map(|a| a.data);
+            if chain == replayed {
+                same += 1
+            } else {
+                differ += 1;
+                if examples.len() < 5 {
+                    examples.push(k.to_string())
+                }
+            }
+        }
+        println!("final state of {} program-owned accounts vs mainnet now: {same} identical, {differ} different, {absent} not in the snapshot", r.owned.len());
+        for e in examples {
+            println!("  differs: {e}");
+        }
+        final_ok = differ == 0;
+    }
+    if let Some(out) = arg(&args, "--json") {
+        std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).unwrap();
+        let keys: Vec<String> = r.owned.iter().map(|k| k.to_string()).collect();
+        std::fs::write(format!("{out}.owned.txt"), keys.join("\n")).unwrap();
+    }
+    if rep.ab_match == rep.transactions && rep.variant_divergences.is_empty() && final_ok { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}
+
+/// `--validation-codes 6000,6003`: program error codes raised by constraints (`@ MyError`), which
+/// the skeleton rule must count as validation failures (the generator lists them in Report.json).
+fn codes(args: &[String]) -> Vec<(u32, u32)> {
+    args.iter()
+        .position(|a| a == "--validation-codes")
+        .and_then(|i| args.get(i + 1))
+        .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).map(|c| (c, c)).collect())
+        .unwrap_or_default()
+}

@@ -1,0 +1,507 @@
+{
+ "module": "AnchorVault",
+ "oracle": "scenario:anchor-vault:programs/elf/v0/anchor_vault.so:0.32",
+ "results": [
+  {
+   "id": "Initialize.owner.signer-type",
+   "instruction": "Initialize",
+   "account": "owner",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "initialize, owner not signer                 diverge       3532     6441  A=InstructionError(0, Custom(3010)) | B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:0 of step \"initialize\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:0 of step \"initialize again\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(0))"
+   ]
+  },
+  {
+   "id": "Initialize.mint.spl-mint",
+   "instruction": "Initialize",
+   "account": "mint",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:1 of step \"initialize\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:1 of step \"initialize again\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:1 of step \"initialize, vault_tokens not the vault's ATA\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "Initialize.token_program.program",
+   "instruction": "Initialize",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:4 of step \"initialize\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:4 of step \"initialize again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(0))",
+    "DIVERGE variant other-program:4 of step \"initialize, vault_tokens not the vault's ATA\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount"
+   ]
+  },
+  {
+   "id": "Initialize.associated_token_program.program",
+   "instruction": "Initialize",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:5 of step \"initialize\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:5 of step \"initialize again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(0))",
+    "DIVERGE variant other-program:5 of step \"initialize, vault_tokens not the vault's ATA\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount"
+   ]
+  },
+  {
+   "id": "Initialize.system_program.program",
+   "instruction": "Initialize",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:6 of step \"initialize\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:6 of step \"initialize again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:6 of step \"initialize, vault_tokens not the vault's ATA\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))"
+   ]
+  },
+  {
+   "id": "Initialize.vault.init-seeds",
+   "instruction": "Initialize",
+   "account": "vault",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:2 of step \"initialize\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant dup:3 of step \"initialize\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant absent:2 of step \"initialize again\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)"
+   ]
+  },
+  {
+   "id": "Initialize.vault.init",
+   "instruction": "Initialize",
+   "account": "vault",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram",
+   "result": "killed",
+   "caught_by": [
+    "initialize                                   diverge      25766     2220  A=ok | B=InstructionError(0, Custom(3003))",
+    "initialize again                             diverge       5675     2220  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(3003))",
+    "deposit 1500000                              diverge       7276      472  A=ok | B=InstructionError(0, Custom(3012))"
+   ]
+  },
+  {
+   "id": "Initialize.vault.mut",
+   "instruction": "Initialize",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Initialize.vault.rent_exempt",
+   "instruction": "Initialize",
+   "account": "vault",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Initialize.vault_tokens.init",
+   "instruction": "Initialize",
+   "account": "vault_tokens",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "initialize                                   diverge      25766     4108  A=ok | B=InstructionError(0, Custom(2005))",
+    "initialize again                             diverge       5675     4108  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(2005))",
+    "deposit 1500000                              diverge       7276      472  A=ok | B=InstructionError(0, Custom(3012))"
+   ]
+  },
+  {
+   "id": "Initialize.vault_tokens.mut",
+   "instruction": "Initialize",
+   "account": "vault_tokens",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Initialize.vault_tokens.rent_exempt",
+   "instruction": "Initialize",
+   "account": "vault_tokens",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Initialize.owner.mut",
+   "instruction": "Initialize",
+   "account": "owner",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Deposit.owner.signer-type",
+   "instruction": "Deposit",
+   "account": "owner",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "deposit, owner not signer                    diverge       3293     2601  A=InstructionError(0, Custom(3010)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:0 of step \"deposit 1500000\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:0 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Deposit.mint.spl-mint",
+   "instruction": "Deposit",
+   "account": "mint",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "mint is a token account                      diverge       3014     2365  A=InstructionError(0, InvalidAccountData) | B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:1 of step \"deposit 1500000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:1 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "Deposit.vault.account",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "vault is the mint (wrong owner)              diverge       4012     2357  A=InstructionError(0, Custom(3007)) | B=InstructionError(0, Custom(2006))",
+    "vault not initialized                        diverge       3703      470  A=InstructionError(0, Custom(3012)) | B=InstructionError(0, Custom(3003))",
+    "synthetic: vault with foreign discriminator  diverge       3745     2551  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Deposit.vault_tokens.spl-token-account",
+   "instruction": "Deposit",
+   "account": "vault_tokens",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant dup:2 of step \"deposit 1500000\": A=InstructionError(0, Custom(3007)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:3 of step \"deposit 1500000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant dup:2 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(3007)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "Deposit.owner_tokens.spl-token-account",
+   "instruction": "Deposit",
+   "account": "owner_tokens",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:4 of step \"deposit 1500000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:4 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:4 of step \"deposit u64::MAX\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "Deposit.token_program.program",
+   "instruction": "Deposit",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "token program is System                      diverge       5013     2590  A=InstructionError(0, Custom(3008)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:5 of step \"deposit 1500000\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:5 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Deposit.vault.seeds",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap:2 of step \"vault_tokens is the owner's account\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant swap:2 of step \"owner_tokens belongs to the stranger\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant swap:2 of step \"owner_tokens duplicates vault_tokens\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "Deposit.vault.mut",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "vault read-only (ConstraintMut)              diverge       6177     2601  A=InstructionError(0, Custom(2000)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:2 of step \"deposit 1500000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:2 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Deposit.vault.has_one:owner",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "has_one:owner",
+   "error": "constraintHasOne",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Deposit.vault.has_one:mint",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "has_one:mint",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "synthetic: vault with stored mint differs    diverge       6665     2580  A=InstructionError(0, Custom(2001)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:3 of step \"synthetic: vault with stored mint differs\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant readonly:3 of step \"synthetic: vault with stored mint differs\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2000))"
+   ]
+  },
+  {
+   "id": "Deposit.vault_tokens.mut",
+   "instruction": "Deposit",
+   "account": "vault_tokens",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:3 of step \"deposit 1500000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"deposit u64::MAX\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Deposit.vault_tokens.token_account",
+   "instruction": "Deposit",
+   "account": "vault_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenMint/constraintTokenOwner",
+   "result": "killed",
+   "caught_by": [
+    "vault_tokens is the owner's account          diverge       5807     2553  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:3 of step \"deposit 1500000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:3 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Deposit.owner_tokens.mut",
+   "instruction": "Deposit",
+   "account": "owner_tokens",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:4 of step \"deposit 1500000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:4 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:4 of step \"deposit u64::MAX\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Deposit.owner_tokens.token_account",
+   "instruction": "Deposit",
+   "account": "owner_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenMint/constraintTokenOwner",
+   "result": "killed",
+   "caught_by": [
+    "owner_tokens belongs to the stranger         diverge       5978     2551  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "owner_tokens duplicates vault_tokens         diverge       5828     2553  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:4 of step \"deposit 1500000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Withdraw.owner.signer-type",
+   "instruction": "Withdraw",
+   "account": "owner",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:0 of step \"withdraw 400000\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:0 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:0 of step \"withdraw by a stranger (seeds)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "Withdraw.mint.spl-mint",
+   "instruction": "Withdraw",
+   "account": "mint",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:1 of step \"withdraw 400000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:1 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:1 of step \"withdraw by a stranger (seeds)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "Withdraw.vault.account",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:2 of step \"withdraw 400000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant dup:3 of step \"withdraw 400000\": A=InstructionError(0, Custom(3007)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant dup:4 of step \"withdraw 400000\": A=InstructionError(0, Custom(3007)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "Withdraw.vault_tokens.spl-token-account",
+   "instruction": "Withdraw",
+   "account": "vault_tokens",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant dup:2 of step \"withdraw 400000\": A=InstructionError(0, Custom(3007)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:3 of step \"withdraw 400000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant dup:2 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(3007)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "Withdraw.owner_tokens.spl-token-account",
+   "instruction": "Withdraw",
+   "account": "owner_tokens",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:4 of step \"withdraw 400000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:4 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:4 of step \"withdraw by a stranger (seeds)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "Withdraw.token_program.program",
+   "instruction": "Withdraw",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:5 of step \"withdraw 400000\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:5 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:5 of step \"withdraw by a stranger (seeds)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "Withdraw.vault.seeds",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "withdraw by a stranger (seeds)               diverge       6649      883  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(2001))",
+    "withdraw from another owner's vault          diverge       6649      883  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant readonly:2 of step \"withdraw by a stranger (seeds)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2000))"
+   ]
+  },
+  {
+   "id": "Withdraw.vault.mut",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:2 of step \"withdraw 400000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:2 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:2 of step \"withdraw all (pre-funded 1000000)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Withdraw.vault.has_one:owner",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "has_one:owner",
+   "error": "constraintHasOne",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Withdraw.vault.has_one:mint",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "has_one:mint",
+   "error": "constraintHasOne",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Withdraw.vault_tokens.mut",
+   "instruction": "Withdraw",
+   "account": "vault_tokens",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:3 of step \"withdraw 400000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"withdraw all (pre-funded 1000000)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Withdraw.vault_tokens.token_account",
+   "instruction": "Withdraw",
+   "account": "vault_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenMint/constraintTokenOwner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:3 of step \"withdraw 400000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:3 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:3 of step \"withdraw all (pre-funded 1000000)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Withdraw.owner_tokens.mut",
+   "instruction": "Withdraw",
+   "account": "owner_tokens",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:4 of step \"withdraw 400000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:4 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:4 of step \"withdraw all (pre-funded 1000000)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Withdraw.owner_tokens.token_account",
+   "instruction": "Withdraw",
+   "account": "owner_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenMint/constraintTokenOwner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:4 of step \"withdraw 400000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:4 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:4 of step \"withdraw all (pre-funded 1000000)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  }
+ ]
+}

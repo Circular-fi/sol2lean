@@ -1,0 +1,51 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 1a7048f..734f4b1 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -11,6 +11,7 @@
+ # will likely look very different (and much more reasonable)
+ 
+ [package]
++# sol2lean: vendored for `gen/` (ConstraintGroup fields made public, see vendor/patches/0002)
+ edition = "2018"
+ name = "anchor-syn"
+ version = "0.14.0"
+diff --git a/src/lib.rs b/src/lib.rs
+index d7e45e1..a0ecfc3 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -262,20 +262,20 @@ pub struct ErrorCode {
+ // All well formed constraints on a single `Accounts` field.
+ #[derive(Debug, Default, Clone)]
+ pub struct ConstraintGroup {
+-    init: Option<ConstraintInitGroup>,
+-    zeroed: Option<ConstraintZeroed>,
+-    mutable: Option<ConstraintMut>,
+-    signer: Option<ConstraintSigner>,
+-    owner: Option<ConstraintOwner>,
+-    rent_exempt: Option<ConstraintRentExempt>,
+-    seeds: Option<ConstraintSeedsGroup>,
+-    executable: Option<ConstraintExecutable>,
+-    state: Option<ConstraintState>,
+-    has_one: Vec<ConstraintHasOne>,
+-    literal: Vec<ConstraintLiteral>,
+-    raw: Vec<ConstraintRaw>,
+-    close: Option<ConstraintClose>,
+-    address: Option<ConstraintAddress>,
++    pub init: Option<ConstraintInitGroup>,
++    pub zeroed: Option<ConstraintZeroed>,
++    pub mutable: Option<ConstraintMut>,
++    pub signer: Option<ConstraintSigner>,
++    pub owner: Option<ConstraintOwner>,
++    pub rent_exempt: Option<ConstraintRentExempt>,
++    pub seeds: Option<ConstraintSeedsGroup>,
++    pub executable: Option<ConstraintExecutable>,
++    pub state: Option<ConstraintState>,
++    pub has_one: Vec<ConstraintHasOne>,
++    pub literal: Vec<ConstraintLiteral>,
++    pub raw: Vec<ConstraintRaw>,
++    pub close: Option<ConstraintClose>,
++    pub address: Option<ConstraintAddress>,
+ }
+ 
+ impl ConstraintGroup {

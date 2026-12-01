@@ -1,0 +1,197 @@
+//! Adapter for programs parsed with anchor-syn 0.14.0 (vendored, `ConstraintGroup` fields public).
+//! Constraint order follows `codegen::accounts::constraints::linearize` of 0.14.0.
+
+use {
+    crate::model::*,
+    anchor_syn_014 as a,
+    quote::ToTokens,
+    std::{collections::BTreeMap, path::Path},
+    syn1 as syn,
+};
+
+fn s<T: ToTokens>(t: &T) -> String {
+    t.to_token_stream().to_string()
+}
+fn last(p: &syn::TypePath) -> String {
+    p.path.segments.last().map(|x| x.ident.to_string()).unwrap_or_default()
+}
+fn has_attr(attrs: &[syn::Attribute], name: &str) -> bool {
+    attrs.iter().any(|a| a.path.segments.last().is_some_and(|x| x.ident == name))
+}
+fn derives(attrs: &[syn::Attribute], name: &str) -> bool {
+    attrs.iter().filter(|a| a.path.is_ident("derive")).any(|a| s(&a.tokens).contains(name))
+}
+
+fn seeds(g: &a::ConstraintSeedsGroup) -> Seeds {
+    // 0.14: the seeds are passed to `create_program_address` as written (the bump is one of them)
+    Seeds { list: Some(g.seeds.iter().map(s).collect()), expr: None, bump: g.bump.as_ref().map(s), has_bump: g.bump.is_some(), program: None }
+}
+
+fn constraints(c: &a::ConstraintGroup) -> Vec<Constraint> {
+    let mut out = vec![];
+    if c.zeroed.is_some() {
+        out.push(Constraint::Zeroed);
+    }
+    if let Some(i) = &c.init {
+        let mut args = BTreeMap::new();
+        let kind = match &i.kind {
+            a::InitKind::Program { owner } => {
+                if let Some(o) = owner {
+                    args.insert("owner".into(), s(o));
+                }
+                "program"
+            }
+            a::InitKind::Token { owner, mint } => {
+                args.insert("authority".into(), s(owner));
+                args.insert("mint".into(), s(mint));
+                "token"
+            }
+            a::InitKind::Mint { owner, decimals } => {
+                args.insert("authority".into(), s(owner));
+                args.insert("decimals".into(), s(decimals));
+                "mint"
+            }
+        };
+        out.push(Constraint::Init {
+            if_needed: false,
+            payer: i.payer.as_ref().map(|p| p.to_string()),
+            space: i.space.as_ref().map(s),
+            seeds: i.seeds.as_ref().map(seeds),
+            init_kind: kind.into(),
+            args,
+        });
+    }
+    if let Some(sd) = &c.seeds {
+        out.push(Constraint::Seeds(seeds(sd)));
+    }
+    if c.mutable.is_some() {
+        out.push(Constraint::Mut { error: None });
+    }
+    if c.signer.is_some() {
+        out.push(Constraint::Signer { error: None });
+    }
+    for h in &c.has_one {
+        out.push(Constraint::HasOne { target: s(&h.join_target), error: None });
+    }
+    for l in &c.literal {
+        out.push(Constraint::Literal { lit: l.lit.value() });
+    }
+    for r in &c.raw {
+        out.push(Constraint::Raw { expr: s(&r.raw), error: None });
+    }
+    if let Some(o) = &c.owner {
+        out.push(Constraint::Owner { owner: s(&o.owner_target), error: None });
+    }
+    if let Some(r) = &c.rent_exempt {
+        out.push(Constraint::RentExempt { enforce: matches!(r, a::ConstraintRentExempt::Enforce) });
+    }
+    if c.executable.is_some() {
+        out.push(Constraint::Executable);
+    }
+    if let Some(st) = &c.state {
+        out.push(Constraint::State { program: st.program_target.to_string() });
+    }
+    if let Some(x) = &c.close {
+        out.push(Constraint::Close { sol_dest: x.sol_dest.to_string() });
+    }
+    if let Some(x) = &c.address {
+        out.push(Constraint::Address { address: s(&x.address), error: None });
+    }
+    out
+}
+
+fn field(af: &a::AccountField) -> Field {
+    match af {
+        a::AccountField::CompositeField(c) => Field {
+            name: c.ident.to_string(),
+            kind: "Composite".into(),
+            inner: Some(c.symbol.clone()),
+            boxed: false,
+            optional: false,
+            constraints: constraints(&c.constraints),
+        },
+        a::AccountField::Field(f) => {
+            let (kind, inner) = match &f.ty {
+                a::Ty::AccountInfo => ("AccountInfo", None),
+                a::Ty::ProgramState(_) => ("ProgramState", None),
+                a::Ty::CpiState(_) => ("CpiState", None),
+                a::Ty::ProgramAccount(t) => ("ProgramAccount", Some(last(&t.account_type_path))),
+                a::Ty::Loader(t) => ("Loader", Some(last(&t.account_type_path))),
+                a::Ty::CpiAccount(t) => ("CpiAccount", Some(last(&t.account_type_path))),
+                a::Ty::Sysvar(t) => ("Sysvar", Some(format!("{t:?}"))),
+            };
+            Field { name: f.ident.to_string(), kind: kind.into(), inner, boxed: false, optional: false, constraints: constraints(&f.constraints) }
+        }
+    }
+}
+
+fn fields_of(fs: &syn::Fields) -> Vec<Arg> {
+    fs.iter()
+        .enumerate()
+        .map(|(i, f)| Arg { name: f.ident.as_ref().map(|x| x.to_string()).unwrap_or(i.to_string()), ty: s(&f.ty), max_len: None })
+        .collect()
+}
+
+pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
+    let ctx = a::parser::context::CrateContext::parse(lib_rs)?;
+    let mut m = Model { anchor: anchor.into(), parser: "anchor-syn 0.14.0".into(), ..Default::default() };
+    for module in ctx.modules() {
+        for item in module.items() {
+            match item {
+                syn::Item::Mod(md) if has_attr(&md.attrs, "program") => {
+                    let p = a::parser::program::parse(md.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
+                    m.name = p.name.to_string();
+                    for ix in &p.ixs {
+                        m.instructions.push(Instruction {
+                            name: ix.ident.to_string(),
+                            args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None }).collect(),
+                            accounts: ix.anchor_ident.to_string(),
+                        });
+                    }
+                }
+                syn::Item::Macro(mc) if mc.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") => {
+                    let lit: syn::LitStr = mc.mac.parse_body()?;
+                    m.program_id = lit.value();
+                }
+                _ => {}
+            }
+        }
+    }
+    for st in ctx.structs() {
+        if derives(&st.attrs, "Accounts") {
+            let acc = a::parser::accounts::parse(st).map_err(|e| anyhow::anyhow!("{}: {e}", st.ident))?;
+            let ix_args = st.attrs.iter().find(|x| x.path.is_ident("instruction")).map(|x| {
+                x.parse_args_with(syn::punctuated::Punctuated::<syn::FnArg, syn::Token![,]>::parse_terminated)
+                    .map(|p| p.into_iter().filter_map(|a| match a { syn::FnArg::Typed(t) => Some(Arg { name: s(&t.pat), ty: s(&t.ty), max_len: None }), _ => None }).collect())
+            }).transpose()?;
+            m.accounts.insert(st.ident.to_string(), AccountsStruct { ix_args, fields: acc.fields.iter().map(field).collect() });
+        } else {
+            let attr = ["account", "event", "associated", "state"].iter().find(|n| has_attr(&st.attrs, n)).map(|x| x.to_string());
+            if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {
+                m.types.push(TypeDef { namespace: None, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None });
+            }
+        }
+    }
+    for en in ctx.enums() {
+        if has_attr(&en.attrs, "error") {
+            let mut e = en.clone();
+            let offset = 300; // 0.14: `#[error]` codes start at ERROR_CODE_OFFSET = 300
+            let err = a::parser::error::parse(&mut e, None);
+            m.errors = Some(Errors {
+                name: en.ident.to_string(),
+                offset,
+                codes: err.codes.iter().map(|c| ErrorCode { name: c.ident.to_string(), code: offset + c.id, msg: c.msg.clone() }).collect(),
+            });
+        } else if derives(&en.attrs, "AnchorSerialize") || derives(&en.attrs, "AnchorDeserialize") {
+            m.types.push(TypeDef {
+                namespace: None,
+                name: en.ident.to_string(),
+                init_space: false,
+                attr: None,
+                fields: vec![],
+                variants: Some(en.variants.iter().map(|v| (v.ident.to_string(), fields_of(&v.fields))).collect()),
+            });
+        }
+    }
+    Ok(m)
+}

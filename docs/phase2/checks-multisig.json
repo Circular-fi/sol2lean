@@ -1,0 +1,341 @@
+{
+ "module": "Multisig",
+ "oracle": "scenario:multisig:programs/elf/v0/multisig.so:1.2",
+ "results": [
+  {
+   "id": "CreateMultisig.multisig.zero",
+   "instruction": "CreateMultisig",
+   "account": "multisig",
+   "constraint": "zero",
+   "error": "accountDidNotDeserialize/constraintZero",
+   "result": "killed",
+   "caught_by": [
+    "create_multisig on a used account (ConstraintZero) diverge       2882      688  A=InstructionError(0, Custom(2013)) | B=InstructionError(0, Custom(999999))",
+    "create_multisig on a System account          diverge       2860      393  A=InstructionError(0, Custom(3003)) | B=InstructionError(0, Custom(3007))",
+    "DIVERGE variant split-absent:0 of step \"create_multisig A,B,C threshold 2 (200 B account)\": A=InstructionError(0, Custom(3003)) B=InstructionError(0, Custom(301"
+   ]
+  },
+  {
+   "id": "CreateMultisig.multisig.mut",
+   "instruction": "CreateMultisig",
+   "account": "multisig",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant split-readonly:0 of step \"create_multisig A,B,C threshold 2 (200 B account)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(9",
+    "DIVERGE variant split-readonly:0 of step \"create_multisig, 3 owners in a 30-byte account\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(9999",
+    "DIVERGE variant split-readonly:0 of step \"create_multisig M2 [A, S2] threshold 1\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "CreateMultisig.multisig.rent_exempt",
+   "instruction": "CreateMultisig",
+   "account": "multisig",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant underfund of step \"create_multisig A,B,C threshold 2 (200 B account)\": A=InstructionError(1, Custom(2005)) B=InstructionError(1, Custom(999999))",
+    "DIVERGE variant underfund of step \"create_multisig, 3 owners in a 30-byte account\": A=InstructionError(1, Custom(2005)) B=InstructionError(1, Custom(999999))",
+    "DIVERGE variant underfund of step \"create_multisig M2 [A, S2] threshold 1\": A=InstructionError(1, Custom(2005)) B=InstructionError(1, Custom(999999))"
+   ]
+  },
+  {
+   "id": "CreateTransaction.multisig.account",
+   "instruction": "CreateTransaction",
+   "account": "multisig",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:0 of step \"create_transaction T0: set_owners A,B,D (proposer A)\": A=InstructionError(1, Custom(3012)) B=InstructionError(1, Custom(3003))",
+    "DIVERGE variant split-absent:0 of step \"create_transaction T0: set_owners A,B,D (proposer A)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(",
+    "DIVERGE variant foreign:0 of step \"T1 created while owners = 3 (signers len 3)\": A=InstructionError(1, Custom(3002)) B=InstructionError(1, Custom(3003))"
+   ]
+  },
+  {
+   "id": "CreateTransaction.proposer.signer-type",
+   "instruction": "CreateTransaction",
+   "account": "proposer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned:2 of step \"create_transaction T0: set_owners A,B,D (proposer A)\": A=InstructionError(1, Custom(3010)) B=InstructionError(1, Custom(9999",
+    "DIVERGE variant split-unsigned:2 of step \"create_transaction T0: set_owners A,B,D (proposer A)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custo",
+    "DIVERGE variant unsigned:2 of step \"T1 created while owners = 3 (signers len 3)\": A=InstructionError(1, Custom(3010)) B=InstructionError(1, Custom(999999))"
+   ]
+  },
+  {
+   "id": "CreateTransaction.transaction.zero",
+   "instruction": "CreateTransaction",
+   "account": "transaction",
+   "constraint": "zero",
+   "error": "accountDidNotDeserialize/constraintZero",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant split-absent:1 of step \"create_transaction T0: set_owners A,B,D (proposer A)\": A=InstructionError(0, Custom(3003)) B=InstructionError(0, Custom(",
+    "DIVERGE variant split-swap-any:1 of step \"T1 created while owners = 3 (signers len 3)\": A=InstructionError(0, Custom(2013)) B=InstructionError(0, Custom(999999)",
+    "DIVERGE variant split-absent:1 of step \"T1 created while owners = 3 (signers len 3)\": A=InstructionError(0, Custom(3003)) B=InstructionError(0, Custom(3012))"
+   ]
+  },
+  {
+   "id": "CreateTransaction.transaction.mut",
+   "instruction": "CreateTransaction",
+   "account": "transaction",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant split-readonly:1 of step \"create_transaction T0: set_owners A,B,D (proposer A)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custo",
+    "DIVERGE variant split-readonly:1 of step \"T1 created while owners = 3 (signers len 3)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999)",
+    "DIVERGE variant split-readonly:1 of step \"T2: set_owners to 5 owners (grow)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "CreateTransaction.transaction.rent_exempt",
+   "instruction": "CreateTransaction",
+   "account": "transaction",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant underfund of step \"create_transaction T0: set_owners A,B,D (proposer A)\": A=InstructionError(1, Custom(2005)) B=InstructionError(1, Custom(99999",
+    "DIVERGE variant underfund of step \"T1 created while owners = 3 (signers len 3)\": A=InstructionError(1, Custom(2005)) B=InstructionError(1, Custom(999999))",
+    "DIVERGE variant underfund of step \"T2: set_owners to 5 owners (grow)\": A=InstructionError(1, Custom(2005)) B=InstructionError(1, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Approve.multisig.account",
+   "instruction": "Approve",
+   "account": "multisig",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:0 of step \"approve T0 by B\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant foreign:0 of step \"approve T2 by D\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:0 of step \"approve T2 by D\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "Approve.transaction.account",
+   "instruction": "Approve",
+   "account": "transaction",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:1 of step \"approve T0 by B\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:1 of step \"approve T2 by D\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:1 of step \"approve T1 by F (index 4 \u2265 signers len 3: Rust panics)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003"
+   ]
+  },
+  {
+   "id": "Approve.owner.signer-type",
+   "instruction": "Approve",
+   "account": "owner",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned:2 of step \"approve T0 by B\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned:2 of step \"approve T2 by D\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned:2 of step \"approve T1 by F (index 4 \u2265 signers len 3: Rust panics)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(99"
+   ]
+  },
+  {
+   "id": "Approve.transaction.mut",
+   "instruction": "Approve",
+   "account": "transaction",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:1 of step \"approve T0 by B\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:1 of step \"approve T2 by D\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:1 of step \"approve T1 by F (index 4 \u2265 signers len 3: Rust panics)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(99"
+   ]
+  },
+  {
+   "id": "Approve.transaction.has_one:multisig",
+   "instruction": "Approve",
+   "account": "transaction",
+   "constraint": "has_one:multisig",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "approve T9 (of M2) against multisig M (has_one) diverge       4539     1328  A=InstructionError(0, Custom(2001)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant absent:2 of step \"approve T9 (of M2) against multisig M (has_one)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap:0 of step \"approve on M2 with a duplicated account list\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SetOwners.multisig.account",
+   "instruction": "SetOwners",
+   "account": "multisig",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant cpi-foreign:0 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant cpi-absent:0 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant cpi-foreign:0 of step \"execute T2 (owners grow 3 \u2192 5)\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "SetOwners.multisig.mut",
+   "instruction": "SetOwners",
+   "account": "multisig",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant cpi-readonly:0 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2002))",
+    "DIVERGE variant cpi-readonly:0 of step \"execute T2 (owners grow 3 \u2192 5)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2002))",
+    "DIVERGE variant cpi-readonly:0 of step \"execute T4 (owners \u2192 [A], threshold \u2192 1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2002))"
+   ]
+  },
+  {
+   "id": "SetOwners.multisig_signer.seeds",
+   "instruction": "SetOwners",
+   "account": "multisig_signer",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant cpi-swap-any:1 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2002))",
+    "DIVERGE variant cpi-absent:1 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2002))",
+    "DIVERGE variant cpi-swap-any:1 of step \"execute T2 (owners grow 3 \u2192 5)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2002))"
+   ]
+  },
+  {
+   "id": "SetOwners.multisig_signer.signer",
+   "instruction": "SetOwners",
+   "account": "multisig_signer",
+   "constraint": "signer",
+   "error": "constraintSigner",
+   "result": "killed",
+   "caught_by": [
+    "set_owners called directly (signer not signing) diverge       4859     2090  A=InstructionError(0, Custom(2002)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant cpi-direct of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(2002)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant cpi-args-00 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(2002)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "ChangeThreshold.multisig.account",
+   "instruction": "ChangeThreshold",
+   "account": "multisig",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant cpi-foreign:0 of step \"execute T1 (change_threshold 3)\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant cpi-absent:0 of step \"execute T1 (change_threshold 3)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant cpi-foreign:0 of step \"execute T12 (threshold = owners)\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "ChangeThreshold.multisig.mut",
+   "instruction": "ChangeThreshold",
+   "account": "multisig",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant cpi-readonly:0 of step \"execute T1 (change_threshold 3)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2002))",
+    "DIVERGE variant cpi-readonly:0 of step \"execute T12 (threshold = owners)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2002))"
+   ]
+  },
+  {
+   "id": "ChangeThreshold.multisig_signer.seeds",
+   "instruction": "ChangeThreshold",
+   "account": "multisig_signer",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant cpi-swap-any:1 of step \"execute T1 (change_threshold 3)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2002))",
+    "DIVERGE variant cpi-absent:1 of step \"execute T1 (change_threshold 3)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2002))",
+    "DIVERGE variant cpi-swap-any:1 of step \"execute T12 (threshold = owners)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2002))"
+   ]
+  },
+  {
+   "id": "ChangeThreshold.multisig_signer.signer",
+   "instruction": "ChangeThreshold",
+   "account": "multisig_signer",
+   "constraint": "signer",
+   "error": "constraintSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant cpi-direct of step \"execute T1 (change_threshold 3)\": A=InstructionError(0, Custom(2002)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant cpi-args-ff of step \"execute T1 (change_threshold 3)\": A=InstructionError(0, Custom(2002)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant cpi-args-00 of step \"execute T1 (change_threshold 3)\": A=InstructionError(0, Custom(2002)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "ExecuteTransaction.multisig.account",
+   "instruction": "ExecuteTransaction",
+   "account": "multisig",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:0 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant dup:2 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:0 of step \"execute T0 again (AlreadyExecuted)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "ExecuteTransaction.transaction.account",
+   "instruction": "ExecuteTransaction",
+   "account": "transaction",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:2 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:2 of step \"execute T0 again (AlreadyExecuted)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:2 of step \"execute T2 (owners grow 3 \u2192 5)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "ExecuteTransaction.multisig_signer.seeds",
+   "instruction": "ExecuteTransaction",
+   "account": "multisig_signer",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "execute with a wrong multisig signer         diverge       6515     1188  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant absent:1 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant absent:1 of step \"execute T0 again (AlreadyExecuted)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "ExecuteTransaction.transaction.mut",
+   "instruction": "ExecuteTransaction",
+   "account": "transaction",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:2 of step \"execute T0 (owners \u2192 A,B,D)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:2 of step \"execute T0 again (AlreadyExecuted)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:2 of step \"execute T2 (owners grow 3 \u2192 5)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "ExecuteTransaction.transaction.has_one:multisig",
+   "instruction": "ExecuteTransaction",
+   "account": "transaction",
+   "constraint": "has_one:multisig",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap:2 of step \"execute T9 (inner approve is overwritten by the cached copy)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom("
+   ]
+  }
+ ]
+}

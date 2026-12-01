@@ -1,0 +1,78 @@
+# Reproduce the reports on a fresh clone. No RPC is needed: the mainnet captures are versioned
+# (compressed) and every check below is offline. The first run builds lean-svm and the Lean
+# library from scratch (tens of minutes); the caches make later runs much faster.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      S2L_WORK: ${{ github.workspace }}/.work
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Toolchains
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          rustup toolchain install stable --profile minimal
+          python3 -m pip install --user cryptography
+
+      - name: Cache Lean builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan
+            vendor/lean-svm/.lake
+            ports/.lake
+          key: lean-${{ hashFiles('ports/lean-toolchain', 'vendor/patches/*.patch', '.gitmodules') }}-${{ hashFiles('ports/**/*.lean') }}
+          restore-keys: lean-${{ hashFiles('ports/lean-toolchain', 'vendor/patches/*.patch', '.gitmodules') }}-
+
+      - name: Cache Rust builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .work/harness-target
+            .work/gen-target
+          key: rust-${{ hashFiles('harness/Cargo.lock', 'gen/Cargo.lock') }}
+          restore-keys: rust-
+
+      - name: Setup (lean-svm + patch, third-party programs, corpora, builds)
+        run: scripts/setup.sh
+
+      - name: Verify (deployed ELF hashes, transaction signatures)
+        run: scripts/verify.sh
+
+      - name: Phase 0 (hand ports, scenario differentials)
+        run: scripts/phase0.sh
+
+      - name: Phase 1 (Serum multisig, whole mainnet history)
+        run: scripts/phase1.sh
+
+      - name: Phase 2 (generated skeletons and programs)
+        run: scripts/phase2.sh
+
+      - name: Keccak syscall against Rust
+        run: |
+          mkdir -p programs/elf/probe
+          (cd ports && lake build Ports.KeccakProbe && lake exe lean-svm build Ports.KeccakProbe Ports.KeccakProbe.entrypoint -o ../programs/elf/probe/keccak.so)
+          (cd harness && cargo test --test keccak_probe)
+
+      - name: Token state the replay synthesizes, against the token programs
+        run: (cd harness && cargo test --test token_state)
+
+      - name: The optional Circular backend builds (no key, no request to Circular)
+        run: (cd harness && cargo build -q --release --features circular --bin s2l-circular)
+
+      - name: Regeneration is deterministic
+        run: git status --porcelain --ignore-submodules=dirty | tee /dev/stderr | (! grep -q .)

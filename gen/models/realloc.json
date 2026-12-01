@@ -1,0 +1,166 @@
+{
+  "anchor": "1.2.1",
+  "parser": "anchor-syn 1.2.2",
+  "name": "anchor_realloc",
+  "program_id": "Fod47xKXjdHVQDzkFPBvfdWLm8gEAV4iMSXkfUzCHiSD",
+  "instructions": [
+    {
+      "name": "initialize",
+      "args": [
+        {
+          "name": "input",
+          "ty": "String"
+        }
+      ],
+      "accounts": "Initialize"
+    },
+    {
+      "name": "update",
+      "args": [
+        {
+          "name": "input",
+          "ty": "String"
+        }
+      ],
+      "accounts": "Update"
+    }
+  ],
+  "accounts": {
+    "Initialize": {
+      "ix_args": [
+        {
+          "name": "input",
+          "ty": "String"
+        }
+      ],
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "message_account",
+          "kind": "Account",
+          "inner": "Message",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": "Message :: required_space (input . len ())",
+              "seeds": null,
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "signer",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "Update": {
+      "ix_args": [
+        {
+          "name": "input",
+          "ty": "String"
+        }
+      ],
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "message_account",
+          "kind": "Account",
+          "inner": "Message",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "realloc",
+              "space": "Message :: required_space (input . len ())",
+              "payer": "payer",
+              "zero": "true"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "Message",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "message",
+          "ty": "String"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": null,
+  "consts": {},
+  "fns": {
+    "Message::required_space": {
+      "params": [
+        "input_len"
+      ],
+      "body": "8 + 4 + input_len"
+    }
+  },
+  "logs": []
+}

@@ -1,0 +1,613 @@
+{
+  "anchor": "1.2.1",
+  "parser": "anchor-syn 1.2.2",
+  "name": "escrow",
+  "program_id": "3o3jk7aj2aGCGsbChkgeNdHcBmeEmGA7BtpnTXdVSgtr",
+  "instructions": [
+    {
+      "name": "make_offer",
+      "args": [
+        {
+          "name": "id",
+          "ty": "u64"
+        },
+        {
+          "name": "token_a_offered_amount",
+          "ty": "u64"
+        },
+        {
+          "name": "token_b_wanted_amount",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "MakeOffer"
+    },
+    {
+      "name": "take_offer",
+      "args": [],
+      "accounts": "TakeOffer"
+    },
+    {
+      "name": "refund_offer",
+      "args": [],
+      "accounts": "RefundOffer"
+    }
+  ],
+  "accounts": {
+    "MakeOffer": {
+      "ix_args": [
+        {
+          "name": "id",
+          "ty": "u64"
+        }
+      ],
+      "fields": [
+        {
+          "name": "maker",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_mint_a",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "token_mint_b",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "maker_token_account_a",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "maker",
+              "mint": "token_mint_a",
+              "token_program": "token_program"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "offer",
+          "kind": "Account",
+          "inner": "Offer",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "maker",
+              "space": "ANCHOR_DISCRIMINATOR + Offer :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "b\"offer\"",
+                  "maker . key () . as_ref ()",
+                  "id . to_le_bytes () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"offer\"",
+                "maker . key () . as_ref ()",
+                "id . to_le_bytes () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "maker",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "offer",
+                "mint": "token_mint_a",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "RefundOffer": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "maker",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_mint_a",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "maker_token_account_a",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "maker",
+              "mint": "token_mint_a",
+              "token_program": "token_program"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "offer",
+          "kind": "Account",
+          "inner": "Offer",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"offer\"",
+                "maker . key () . as_ref ()",
+                "offer . id . to_le_bytes () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "offer . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "maker",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "token_mint_a",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "maker"
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "offer",
+              "mint": "token_mint_a",
+              "token_program": "token_program"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "TakeOffer": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "taker",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "maker",
+          "kind": "SystemAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_mint_a",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "token_mint_b",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "taker_token_account_a",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "taker",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "taker",
+                "mint": "token_mint_a",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "taker_token_account_b",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "taker",
+              "mint": "token_mint_b",
+              "token_program": "token_program"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "maker_token_account_b",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "taker",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "maker",
+                "mint": "token_mint_b",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "offer",
+          "kind": "Account",
+          "inner": "Offer",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"offer\"",
+                "maker . key () . as_ref ()",
+                "offer . id . to_le_bytes () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "offer . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "maker",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "token_mint_a",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "token_mint_b",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "maker"
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "offer",
+              "mint": "token_mint_a",
+              "token_program": "token_program"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "Offer",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "u64"
+        },
+        {
+          "name": "maker",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "token_mint_a",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "token_mint_b",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "token_b_wanted_amount",
+          "ty": "u64"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": {
+    "name": "ErrorCode",
+    "offset": 6000,
+    "codes": [
+      {
+        "name": "CustomError",
+        "code": 6000,
+        "msg": "Custom error message"
+      }
+    ]
+  },
+  "consts": {
+    "ANCHOR_DISCRIMINATOR": {
+      "ty": "usize",
+      "expr": "8"
+    },
+    "SEED": {
+      "ty": "& str",
+      "expr": "\"anchor\""
+    }
+  },
+  "fns": {
+    "refund_offer": {
+      "params": [
+        "context"
+      ],
+      "body": "instructions :: refund_offer :: withdraw_and_close_vault_for_refund (context)"
+    },
+    "send_offered_tokens_to_vault": {
+      "params": [
+        "context",
+        "token_a_offered_amount"
+      ],
+      "body": "transfer_tokens (& context . accounts . maker_token_account_a , & context . accounts . vault , & token_a_offered_amount , & context . accounts . token_mint_a , & context . accounts . maker , & context . accounts . token_program ,)"
+    },
+    "send_wanted_tokens_to_maker": {
+      "params": [
+        "ctx"
+      ],
+      "body": "transfer_tokens (& ctx . accounts . taker_token_account_b , & ctx . accounts . maker_token_account_b , & ctx . accounts . offer . token_b_wanted_amount , & ctx . accounts . token_mint_b , & ctx . accounts . taker , & ctx . accounts . token_program ,)"
+    }
+  },
+  "logs": []
+}

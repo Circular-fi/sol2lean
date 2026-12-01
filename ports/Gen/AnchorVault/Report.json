@@ -1,0 +1,650 @@
+{
+ "profile": "0.32",
+ "checks": [
+  {
+   "id": "Initialize.owner.signer-type",
+   "instruction": "Initialize",
+   "account": "owner",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Initialize.mint.spl-mint",
+   "instruction": "Initialize",
+   "account": "mint",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Initialize.token_program.program",
+   "instruction": "Initialize",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Initialize.associated_token_program.program",
+   "instruction": "Initialize",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Initialize.system_program.program",
+   "instruction": "Initialize",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Initialize.vault.init-seeds",
+   "instruction": "Initialize",
+   "account": "vault",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Initialize.vault.init",
+   "instruction": "Initialize",
+   "account": "vault",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "Initialize.vault.mut",
+   "instruction": "Initialize",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Initialize.vault.rent_exempt",
+   "instruction": "Initialize",
+   "account": "vault",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "Initialize.vault_tokens.init",
+   "instruction": "Initialize",
+   "account": "vault_tokens",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "Initialize.vault_tokens.mut",
+   "instruction": "Initialize",
+   "account": "vault_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Initialize.vault_tokens.rent_exempt",
+   "instruction": "Initialize",
+   "account": "vault_tokens",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "Initialize.owner.mut",
+   "instruction": "Initialize",
+   "account": "owner",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Deposit.owner.signer-type",
+   "instruction": "Deposit",
+   "account": "owner",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Deposit.mint.spl-mint",
+   "instruction": "Deposit",
+   "account": "mint",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Deposit.vault.account",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Deposit.vault_tokens.spl-token-account",
+   "instruction": "Deposit",
+   "account": "vault_tokens",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Deposit.owner_tokens.spl-token-account",
+   "instruction": "Deposit",
+   "account": "owner_tokens",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Deposit.token_program.program",
+   "instruction": "Deposit",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Deposit.vault.seeds",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Deposit.vault.mut",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Deposit.vault.has_one:owner",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "has_one:owner",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "Deposit.vault.has_one:mint",
+   "instruction": "Deposit",
+   "account": "vault",
+   "constraint": "has_one:mint",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "Deposit.vault_tokens.mut",
+   "instruction": "Deposit",
+   "account": "vault_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Deposit.vault_tokens.token_account",
+   "instruction": "Deposit",
+   "account": "vault_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenMint/constraintTokenOwner"
+  },
+  {
+   "id": "Deposit.owner_tokens.mut",
+   "instruction": "Deposit",
+   "account": "owner_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Deposit.owner_tokens.token_account",
+   "instruction": "Deposit",
+   "account": "owner_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenMint/constraintTokenOwner"
+  },
+  {
+   "id": "Withdraw.owner.signer-type",
+   "instruction": "Withdraw",
+   "account": "owner",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Withdraw.mint.spl-mint",
+   "instruction": "Withdraw",
+   "account": "mint",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Withdraw.vault.account",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Withdraw.vault_tokens.spl-token-account",
+   "instruction": "Withdraw",
+   "account": "vault_tokens",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Withdraw.owner_tokens.spl-token-account",
+   "instruction": "Withdraw",
+   "account": "owner_tokens",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Withdraw.token_program.program",
+   "instruction": "Withdraw",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Withdraw.vault.seeds",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Withdraw.vault.mut",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Withdraw.vault.has_one:owner",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "has_one:owner",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "Withdraw.vault.has_one:mint",
+   "instruction": "Withdraw",
+   "account": "vault",
+   "constraint": "has_one:mint",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "Withdraw.vault_tokens.mut",
+   "instruction": "Withdraw",
+   "account": "vault_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Withdraw.vault_tokens.token_account",
+   "instruction": "Withdraw",
+   "account": "vault_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenMint/constraintTokenOwner"
+  },
+  {
+   "id": "Withdraw.owner_tokens.mut",
+   "instruction": "Withdraw",
+   "account": "owner_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Withdraw.owner_tokens.token_account",
+   "instruction": "Withdraw",
+   "account": "owner_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenMint/constraintTokenOwner"
+  },
+  {
+   "id": "IdlCreateAccount.system_program.program",
+   "instruction": "IdlCreateAccount",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "IdlCreateAccount.from.signer",
+   "instruction": "IdlCreateAccount",
+   "account": "from",
+   "constraint": "signer",
+   "error": "constraintSigner"
+  },
+  {
+   "id": "IdlCreateAccount.to.mut",
+   "instruction": "IdlCreateAccount",
+   "account": "to",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlCreateAccount.base.seeds",
+   "instruction": "IdlCreateAccount",
+   "account": "base",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "IdlCreateAccount.program.executable",
+   "instruction": "IdlCreateAccount",
+   "account": "program",
+   "constraint": "executable",
+   "error": "constraintExecutable"
+  },
+  {
+   "id": "IdlCreateBuffer.authority.signer-type",
+   "instruction": "IdlCreateBuffer",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlCreateBuffer.buffer.zero",
+   "instruction": "IdlCreateBuffer",
+   "account": "buffer",
+   "constraint": "zero",
+   "error": "constraintZero"
+  },
+  {
+   "id": "IdlCreateBuffer.buffer.mut",
+   "instruction": "IdlCreateBuffer",
+   "account": "buffer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlCreateBuffer.buffer.rent_exempt",
+   "instruction": "IdlCreateBuffer",
+   "account": "buffer",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "IdlCreateBuffer.authority.raw",
+   "instruction": "IdlCreateBuffer",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlWrite.idl.account",
+   "instruction": "IdlWrite",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlWrite.authority.signer-type",
+   "instruction": "IdlWrite",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlWrite.idl.mut",
+   "instruction": "IdlWrite",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlWrite.idl.has_one:authority",
+   "instruction": "IdlWrite",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlWrite.authority.raw",
+   "instruction": "IdlWrite",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlSetBuffer.buffer.account",
+   "instruction": "IdlSetBuffer",
+   "account": "buffer",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlSetBuffer.idl.account",
+   "instruction": "IdlSetBuffer",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlSetBuffer.authority.signer-type",
+   "instruction": "IdlSetBuffer",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlSetBuffer.buffer.mut",
+   "instruction": "IdlSetBuffer",
+   "account": "buffer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlSetBuffer.buffer.raw",
+   "instruction": "IdlSetBuffer",
+   "account": "buffer",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlSetBuffer.idl.mut",
+   "instruction": "IdlSetBuffer",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlSetBuffer.idl.has_one:authority",
+   "instruction": "IdlSetBuffer",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlSetBuffer.authority.raw",
+   "instruction": "IdlSetBuffer",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlSetAuthority.idl.account",
+   "instruction": "IdlSetAuthority",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlSetAuthority.authority.signer-type",
+   "instruction": "IdlSetAuthority",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlSetAuthority.idl.mut",
+   "instruction": "IdlSetAuthority",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlSetAuthority.idl.has_one:authority",
+   "instruction": "IdlSetAuthority",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlSetAuthority.authority.raw",
+   "instruction": "IdlSetAuthority",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlCloseAccount.account.account",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlCloseAccount.authority.signer-type",
+   "instruction": "IdlCloseAccount",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlCloseAccount.account.mut",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlCloseAccount.account.has_one:authority",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlCloseAccount.account.close",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "close",
+   "error": "constraintClose"
+  },
+  {
+   "id": "IdlCloseAccount.authority.raw",
+   "instruction": "IdlCloseAccount",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlCloseAccount.sol_destination.mut",
+   "instruction": "IdlCloseAccount",
+   "account": "sol_destination",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlResizeAccount.idl.account",
+   "instruction": "IdlResizeAccount",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlResizeAccount.authority.signer-type",
+   "instruction": "IdlResizeAccount",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlResizeAccount.system_program.program",
+   "instruction": "IdlResizeAccount",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "IdlResizeAccount.idl.mut",
+   "instruction": "IdlResizeAccount",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlResizeAccount.idl.has_one:authority",
+   "instruction": "IdlResizeAccount",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlResizeAccount.authority.mut",
+   "instruction": "IdlResizeAccount",
+   "account": "authority",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlResizeAccount.authority.raw",
+   "instruction": "IdlResizeAccount",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  }
+ ],
+ "holes": [],
+ "proofs": {
+  "fields_with_theorem": 13,
+  "fields": 27,
+  "not_covered": [
+   {
+    "function": "conInitialize_vault",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conInitialize_vault_tokens",
+    "first_statement": "ataCreate a5 a0 a3 a2 a1 a6 a4 0 0 0"
+   },
+   {
+    "function": "conDeposit_vault",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conWithdraw_vault",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conIdlCreateAccount_base",
+    "first_statement": "let sd \u2190 stackAlloc 64"
+   },
+   {
+    "function": "conIdlCreateAccount_program",
+    "first_statement": "requireA (\u2190 AccountView.isExecutable a4) AErr.constraintExecutable"
+   },
+   {
+    "function": "conIdlCreateBuffer_buffer",
+    "first_statement": "chkZeroDiscPanic a0"
+   },
+   {
+    "function": "conIdlCreateBuffer_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlWrite_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlSetBuffer_buffer",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (\u2190 loadU64 ctx (24 + 0)) (\u2190 loadU64 ctx (40 + 0))) (aerr AErr.constraintRaw)"
+   },
+   {
+    "function": "conIdlSetBuffer_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlSetAuthority_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlCloseAccount_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlResizeAccount_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   }
+  ]
+ },
+ "validation_codes": []
+}

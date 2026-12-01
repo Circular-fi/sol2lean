@@ -1,0 +1,4 @@
+[submodule "vendor/lean-svm"]
+	path = vendor/lean-svm
+	url = https://github.com/aeyakovenko/lean-svm
+	ignore = dirty

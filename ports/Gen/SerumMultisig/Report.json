@@ -1,0 +1,275 @@
+{
+ "profile": "0.14",
+ "checks": [
+  {
+   "id": "CreateMultisig.rent.sysvar-rent",
+   "instruction": "CreateMultisig",
+   "account": "rent",
+   "constraint": "sysvar-rent",
+   "error": "InvalidArgument"
+  },
+  {
+   "id": "CreateMultisig.multisig.zero",
+   "instruction": "CreateMultisig",
+   "account": "multisig",
+   "constraint": "zero",
+   "error": "constraintZero"
+  },
+  {
+   "id": "CreateMultisig.multisig.mut",
+   "instruction": "CreateMultisig",
+   "account": "multisig",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreateMultisig.multisig.rent_exempt",
+   "instruction": "CreateMultisig",
+   "account": "multisig",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CreateTransaction.multisig.program-account",
+   "instruction": "CreateTransaction",
+   "account": "multisig",
+   "constraint": "program-account",
+   "error": "accountNotProgramOwned/Discriminator"
+  },
+  {
+   "id": "CreateTransaction.rent.sysvar-rent",
+   "instruction": "CreateTransaction",
+   "account": "rent",
+   "constraint": "sysvar-rent",
+   "error": "InvalidArgument"
+  },
+  {
+   "id": "CreateTransaction.transaction.zero",
+   "instruction": "CreateTransaction",
+   "account": "transaction",
+   "constraint": "zero",
+   "error": "constraintZero"
+  },
+  {
+   "id": "CreateTransaction.transaction.mut",
+   "instruction": "CreateTransaction",
+   "account": "transaction",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreateTransaction.transaction.rent_exempt",
+   "instruction": "CreateTransaction",
+   "account": "transaction",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CreateTransaction.proposer.signer",
+   "instruction": "CreateTransaction",
+   "account": "proposer",
+   "constraint": "signer",
+   "error": "constraintSigner"
+  },
+  {
+   "id": "Approve.multisig.program-account",
+   "instruction": "Approve",
+   "account": "multisig",
+   "constraint": "program-account",
+   "error": "accountNotProgramOwned/Discriminator"
+  },
+  {
+   "id": "Approve.transaction.program-account",
+   "instruction": "Approve",
+   "account": "transaction",
+   "constraint": "program-account",
+   "error": "accountNotProgramOwned/Discriminator"
+  },
+  {
+   "id": "Approve.multisig.raw",
+   "instruction": "Approve",
+   "account": "multisig",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "Approve.transaction.mut",
+   "instruction": "Approve",
+   "account": "transaction",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Approve.transaction.has_one:multisig",
+   "instruction": "Approve",
+   "account": "transaction",
+   "constraint": "has_one:multisig",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "Approve.owner.signer",
+   "instruction": "Approve",
+   "account": "owner",
+   "constraint": "signer",
+   "error": "constraintSigner"
+  },
+  {
+   "id": "SetOwnersAndChangeThreshold.multisig.program-account",
+   "instruction": "SetOwnersAndChangeThreshold",
+   "account": "multisig",
+   "constraint": "program-account",
+   "error": "accountNotProgramOwned/Discriminator"
+  },
+  {
+   "id": "SetOwnersAndChangeThreshold.multisig.mut",
+   "instruction": "SetOwnersAndChangeThreshold",
+   "account": "multisig",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SetOwnersAndChangeThreshold.multisig_signer.seeds",
+   "instruction": "SetOwnersAndChangeThreshold",
+   "account": "multisig_signer",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "SetOwnersAndChangeThreshold.multisig_signer.signer",
+   "instruction": "SetOwnersAndChangeThreshold",
+   "account": "multisig_signer",
+   "constraint": "signer",
+   "error": "constraintSigner"
+  },
+  {
+   "id": "SetOwners.multisig.program-account",
+   "instruction": "SetOwners",
+   "account": "multisig",
+   "constraint": "program-account",
+   "error": "accountNotProgramOwned/Discriminator"
+  },
+  {
+   "id": "SetOwners.multisig.mut",
+   "instruction": "SetOwners",
+   "account": "multisig",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SetOwners.multisig_signer.seeds",
+   "instruction": "SetOwners",
+   "account": "multisig_signer",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "SetOwners.multisig_signer.signer",
+   "instruction": "SetOwners",
+   "account": "multisig_signer",
+   "constraint": "signer",
+   "error": "constraintSigner"
+  },
+  {
+   "id": "ChangeThreshold.multisig.program-account",
+   "instruction": "ChangeThreshold",
+   "account": "multisig",
+   "constraint": "program-account",
+   "error": "accountNotProgramOwned/Discriminator"
+  },
+  {
+   "id": "ChangeThreshold.multisig.mut",
+   "instruction": "ChangeThreshold",
+   "account": "multisig",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ChangeThreshold.multisig_signer.seeds",
+   "instruction": "ChangeThreshold",
+   "account": "multisig_signer",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "ChangeThreshold.multisig_signer.signer",
+   "instruction": "ChangeThreshold",
+   "account": "multisig_signer",
+   "constraint": "signer",
+   "error": "constraintSigner"
+  },
+  {
+   "id": "ExecuteTransaction.multisig.program-account",
+   "instruction": "ExecuteTransaction",
+   "account": "multisig",
+   "constraint": "program-account",
+   "error": "accountNotProgramOwned/Discriminator"
+  },
+  {
+   "id": "ExecuteTransaction.transaction.program-account",
+   "instruction": "ExecuteTransaction",
+   "account": "transaction",
+   "constraint": "program-account",
+   "error": "accountNotProgramOwned/Discriminator"
+  },
+  {
+   "id": "ExecuteTransaction.multisig.raw",
+   "instruction": "ExecuteTransaction",
+   "account": "multisig",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ExecuteTransaction.multisig_signer.seeds",
+   "instruction": "ExecuteTransaction",
+   "account": "multisig_signer",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "ExecuteTransaction.transaction.mut",
+   "instruction": "ExecuteTransaction",
+   "account": "transaction",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ExecuteTransaction.transaction.has_one:multisig",
+   "instruction": "ExecuteTransaction",
+   "account": "transaction",
+   "constraint": "has_one:multisig",
+   "error": "constraintHasOne"
+  }
+ ],
+ "holes": [],
+ "proofs": {
+  "fields_with_theorem": 9,
+  "fields": 15,
+  "not_covered": [
+   {
+    "function": "conCreateMultisig_multisig",
+    "first_statement": "A014.chkZeroDisc a0"
+   },
+   {
+    "function": "conCreateTransaction_transaction",
+    "first_statement": "A014.chkZeroDisc a1"
+   },
+   {
+    "function": "conSetOwnersAndChangeThreshold_multisig_signer",
+    "first_statement": "let sd \u2190 stackAlloc 80"
+   },
+   {
+    "function": "conSetOwners_multisig_signer",
+    "first_statement": "let sd \u2190 stackAlloc 80"
+   },
+   {
+    "function": "conChangeThreshold_multisig_signer",
+    "first_statement": "let sd \u2190 stackAlloc 80"
+   },
+   {
+    "function": "conExecuteTransaction_multisig_signer",
+    "first_statement": "let sd \u2190 stackAlloc 80"
+   }
+  ]
+ },
+ "validation_codes": []
+}

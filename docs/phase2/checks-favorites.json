@@ -1,0 +1,126 @@
+{
+ "module": "Favorites",
+ "oracle": "scenario:favorites:programs/elf/v0/favorites.so:1.2",
+ "results": [
+  {
+   "id": "SetFavorites.user.signer-type",
+   "instruction": "SetFavorites",
+   "account": "user",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "user not signer                              diverge       2786     4408  A=InstructionError(0, Custom(3010)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:0 of step \"set: purple, 3 hobbies (create)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:0 of step \"set: 4 hobbies (update)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SetFavorites.system_program.program",
+   "instruction": "SetFavorites",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "system program replaced                      diverge       3294     4397  A=InstructionError(0, Custom(3008)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:2 of step \"set: purple, 3 hobbies (create)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:2 of step \"set: 4 hobbies (update)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SetFavorites.favorites.init-seeds",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "someone else's PDA (seeds)                   diverge       5369     3780  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant absent:1 of step \"set: purple, 3 hobbies (create)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant absent:1 of step \"set: 4 hobbies (update)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)"
+   ]
+  },
+  {
+   "id": "SetFavorites.favorites.init",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram / discriminator",
+   "result": "killed",
+   "caught_by": [
+    "set: purple, 3 hobbies (create)              diverge      25078     4340  A=ok | B=InstructionError(0, Custom(3003))",
+    "set: 4 hobbies (update)                      diverge      24510     4443  A=ok | B=InstructionError(0, Custom(3003))",
+    "shrink: red, no hobbies (stale bytes stay)   diverge      21959     3701  A=ok | B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "SetFavorites.favorites.init-space",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init-space",
+   "error": "constraintSpace",
+   "result": "killed",
+   "caught_by": [
+    "synthetic: stored size 100                   diverge       7667     4248  A=InstructionError(0, Custom(2019)) | B=InstructionError(0, Custom(2005))",
+    "DIVERGE variant readonly-payer:0 of step \"synthetic: stored size 100\": A=InstructionError(0, Custom(2019)) B=InstructionError(0, Custom(2005))",
+    "DIVERGE variant readonly:1 of step \"synthetic: stored size 100\": A=InstructionError(0, Custom(2019)) B=InstructionError(0, Custom(2005))"
+   ]
+  },
+  {
+   "id": "SetFavorites.favorites.init-owner",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init-owner",
+   "error": "constraintOwner",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "SetFavorites.favorites.init-rent",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init-rent",
+   "error": "constraintRentExempt",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:1 of step \"synthetic: stored account under-funded\": A=InstructionError(0, Custom(2005)) B=InstructionError(0, Custom(2000))"
+   ]
+  },
+  {
+   "id": "SetFavorites.favorites.mut",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:1 of step \"set: 4 hobbies (update)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:1 of step \"shrink: red, no hobbies (stale bytes stay)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:1 of step \"exactly the space: 50-byte color, 5 \u00d7 50-byte hobbies\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999"
+   ]
+  },
+  {
+   "id": "SetFavorites.favorites.rent_exempt",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "SetFavorites.user.mut",
+   "instruction": "SetFavorites",
+   "account": "user",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly-payer:0 of step \"set: 4 hobbies (update)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly-payer:0 of step \"shrink: red, no hobbies (stale bytes stay)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly-payer:0 of step \"exactly the space: 50-byte color, 5 \u00d7 50-byte hobbies\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Cust"
+   ]
+  }
+ ]
+}

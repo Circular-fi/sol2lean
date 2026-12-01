@@ -1,0 +1,1904 @@
+#!/usr/bin/env python3
+"""s2l-gen — lean-svm skeleton of an Anchor program, from the model `s2l-model` extracts.
+
+Usage: s2l_gen.py <model.json> <Module> [--program-id <base58>] [--out ports/Gen] [--no-idl]
+
+Writes, under <out>/<Module>/:
+  Types.lean      constants (program id, discriminators, errors), Borsh layouts of the program's
+                  types as cell records (load / size / store / detach), per-instruction contexts
+  Validate.lean   per instruction: arguments, then `try_accounts` in the order the Anchor
+                  version's codegen checks it, then `exit` (re-serialization of `mut` accounts)
+  Holes.lean      constraints the generator cannot translate (`constraint = <Rust expr>` it does
+                  not understand): one function each, to write by hand (template if absent)
+  Handlers.lean   the instruction handlers (template with failing bodies if absent; never overwritten)
+  Program.lean    entrypoint: dispatch → validate → handler → exit
+  Skeleton.lean   the same entrypoint with every handler replaced by a sentinel failure
+                  (`Custom(999999)`): what the skeleton differential runs
+  Report.json     every check emitted (id, instruction, account, constraint, error) and every hole
+
+A check is emitted as a call of the Sol2Lean library chosen by the Anchor version profile.
+Each check gets an id; `--drop <id>` emits the skeleton without it (check-removal mutants).
+"""
+import hashlib, json, os, re, sys
+
+B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+SENTINEL = 999999
+
+
+def b58dec(s):
+    n = 0
+    for c in s:
+        n = n * 58 + B58.index(c)
+    b = n.to_bytes((n.bit_length() + 7) // 8, "big") if n else b""
+    return b"\0" * (len(s) - len(s.lstrip("1"))) + b
+
+
+def u64le(b):
+    return int.from_bytes(b, "little")
+
+
+def key_words(pk):
+    b = b58dec(pk)
+    assert len(b) == 32, pk
+    return [u64le(b[i:i + 8]) for i in (0, 8, 16, 24)]
+
+
+def sighash(ns, name):
+    return u64le(hashlib.sha256(f"{ns}:{name}".encode()).digest()[:8])
+
+
+def camel(s):
+    return "".join(p[:1].upper() + p[1:] for p in s.split("_"))
+
+
+def hx(v):
+    return f"0x{v:016x}"
+
+
+KNOWN_PROGRAMS = {
+    "System": "11111111111111111111111111111111",
+    "Token": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "Token2022": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "AssociatedToken": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+}
+
+# --- Anchor version profiles -----------------------------------------------------------------
+
+PROFILES = {
+    # Anchor 0.14: ProgramAccount/AccountInfo/Sysvar, `#[error]` at 300, no declared-id check,
+    # no `Instruction:` log, `&accounts[0]` (panic) for init/zero fields, IDL instructions.
+    "0.14": dict(err="AErr014", lib="A014", next="A014.next w", next_raw="nextAccPanic w",
+                 declared_id=False, ix_log=False, short_ix="instructionMissing", dup_check=False,
+                 idl="A014.idlDispatch input progId ix.ptr ix.len", event_tag=None,
+                 mut="A014.chkMut", signer="A014.chkSigner", has_one="A014.chkHasOne",
+                 zero="0.14", init_fn=None, close_fn="anchorClose"),
+    # Anchor 0.30–0.32: no duplicate-mutable check; the IDL instructions are compiled in unless the
+    # `no-idl` feature (`--no-idl`: `IdlInstructionStub`), generated from gen/anchor-idl/v030;
+    # `zero` panics under 8 bytes (`&data[..8]`), `close` panics on a lamport overflow; `init`
+    # funds with create_account, or transfer + allocate + assign. Version quirks: `quirks_of`.
+    "0.32": dict(err="AErr", lib="", next="nextAcc w", next_raw="nextAcc w",
+                 declared_id=True, ix_log=True, short_ix="instructionFallbackNotFound", dup_check=False,
+                 idl="generated", event_tag="SolanaM.fail (aerr AErr.eventInstructionStub)",
+                 mut="chkMut", signer="chkSignerConstraint", has_one="chkHasOne",
+                 zero="panic", init_fn="anchorInitAccount", close_fn="anchorClosePanic"),
+    # Anchor 1.x: duplicate-mutable check, no IDL instructions.
+    "1.2": dict(err="AErr", lib="", next="nextAcc w", next_raw="nextAcc w",
+                declared_id=True, ix_log=True, short_ix="instructionFallbackNotFound", dup_check=True,
+                idl=None, event_tag="SolanaM.fail (aerr AErr.eventInstructionStub)",
+                mut="chkMut", signer="chkSignerConstraint", has_one="chkHasOne",
+                zero="1.x", init_fn="anchorInitAccountV1", close_fn="anchorClose"),
+}
+# Anchor 0.27–0.29: anchor-syn 0.30.1's codegen for every construct the generator emits (same
+# error numbering, IDL instructions and `IdlAccount`, constraint order, `init`, `zero`, `close`,
+# events), except the entry: `data.len() < 8` returns `InstructionMissing` before the dispatch
+# (0.31 dropped that check). docs/phase2/REPORT.md, "Anchor 0.29 and 0.2x profiles".
+PROFILES["0.29"] = dict(PROFILES["0.32"], short_ix="instructionMissing")
+
+
+def profile_of(anchor):
+    """The codegen profile of an Anchor version. Only versions whose codegen was compared with the
+    generated code have one. 0.15–0.26 do not: their IDL instructions are another set
+    (`IdlAccount { authority, data: Vec<u8> }`, 5 variants) and they still dispatch `#[state]`;
+    0.15–0.21 have no declared-id check, and 0.15–0.18 number errors like 0.14."""
+    if anchor.startswith("0.14."):
+        return "0.14"
+    if anchor.startswith(("0.27.", "0.28.", "0.29.")):
+        return "0.29"
+    if anchor.startswith(("0.30.", "0.31.", "0.32.")):
+        return "0.32"
+    if anchor.startswith("1."):
+        return "1.2"
+    raise SystemExit(f"Anchor {anchor}: no codegen profile (supported: 0.14, 0.27–0.29, 0.30–0.32, 1.x)")
+
+
+def quirks_of(anchor):
+    """Differences between the versions a profile covers, as overrides of its flags."""
+    q = {}
+    if anchor.startswith("0.27."):
+        # no `EVENT_IX_TAG` arm in the dispatch (event CPI came in 0.28): the fallback answers
+        q["event_tag"] = None
+    if anchor.startswith("0.28."):
+        # `associated_token::token_program` derives the address with the classic Token program
+        # id (`get_associated_token_address`), whatever the token program (fixed in 0.29)
+        q["ata_classic_derivation"] = True
+    if anchor.startswith("0.30."):
+        # the entry still returns `InstructionMissing` under 8 bytes (dropped in 0.31)
+        q["short_ix"] = "instructionMissing"
+    if anchor.startswith("0.32."):
+        # `zero` also refuses the key of an earlier `zero` / `init` field (`ConstraintZero`)
+        q["zero_unique"] = True
+    return q
+
+
+class Unsupported(Exception):
+    pass
+
+
+# Anchor's IDL accounts structs, from anchor-syn 0.30.1 (the same in 0.27–0.32: since 0.27,
+# `IdlAccount { authority, data_len }` and the 7 variants below)
+IDL_MODEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gen", "models", "_anchor-idl-030.json")
+# `IdlInstruction` variants in order, the instruction of gen/anchor-idl/v030 for each, its log
+IDL_VARIANTS = [("idl_create_account", "IdlCreateAccount"), ("idl_create_buffer", "IdlCreateBuffer"),
+                ("idl_write", "IdlWrite"), ("idl_set_buffer", "IdlSetBuffer"), ("idl_set_authority", "IdlSetAuthority"),
+                ("idl_close_account", "IdlCloseAccount"), ("idl_resize_account", "IdlResizeAccount")]
+
+
+PATH_PREFIX = re.compile(r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*::\s*)+(?=[A-Za-z_])")
+
+
+def strip_paths(model):
+    """Type names as the crate's types are keyed: `Structs::PriceDataPayload` (a module alias,
+    `use crate::structs as Structs`), `crate::state::Vault` → the last segment. Types of one crate
+    are unique by name. Only types are rewritten (arguments, record fields, account inners), never
+    constraint or constant expressions."""
+    m = json.loads(json.dumps(model))
+    for ix in m["instructions"]:
+        for a in ix["args"]:
+            a["ty"] = PATH_PREFIX.sub("", a["ty"])
+    for st in m["accounts"].values():
+        for a in st.get("ix_args") or []:
+            a["ty"] = PATH_PREFIX.sub("", a["ty"])
+        for f in st["fields"]:
+            if f.get("inner"):
+                f["inner"] = PATH_PREFIX.sub("", f["inner"])
+    for t in m["types"]:
+        for f in t.get("fields") or []:
+            f["ty"] = PATH_PREFIX.sub("", f["ty"])
+        for _, fs in t.get("variants") or []:
+            for f in fs:
+                f["ty"] = PATH_PREFIX.sub("", f["ty"])
+    return m
+
+
+def merge_idl(model):
+    """The program's model plus Anchor's IDL instructions (`idl_variant`: the `IdlInstruction` tag),
+    their accounts structs, `IdlAccount` and `ERASED_AUTHORITY`."""
+    idl = json.load(open(IDL_MODEL))
+    m = dict(model)
+    names = {t["name"] for t in m["types"]}
+    m["types"] = m["types"] + [t for t in idl["types"] if t["name"] not in names]
+    clash = set(idl["accounts"]) & set(m["accounts"])
+    if clash:
+        raise Unsupported(f"accounts structs named like Anchor's IDL ones: {sorted(clash)}")
+    m["accounts"] = {**m["accounts"], **idl["accounts"]}
+    m["consts"] = {**idl["consts"], **(m.get("consts") or {})}
+    by = {i["name"]: i for i in idl["instructions"]}
+    m["instructions"] = m["instructions"] + [dict(by[n], idl_variant=v) for v, (n, _) in enumerate(IDL_VARIANTS)]
+    return m
+
+
+# --- Rust types ------------------------------------------------------------------------------
+
+PRIM = {"u8": 1, "i8": 1, "bool": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8,
+        "u128": 16, "i128": 16, "f32": 4, "f64": 8}
+
+
+def parse_ty(s):
+    toks = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|\d+|[<>\[\];,&']", s)
+    pos = [0]
+
+    def peek():
+        return toks[pos[0]] if pos[0] < len(toks) else None
+
+    def take(x=None):
+        t = toks[pos[0]]
+        if x is not None and t != x:
+            raise Unsupported(f"type {s}")
+        pos[0] += 1
+        return t
+
+    def ty():
+        t = take()
+        if t == "[":
+            inner = ty()
+            take(";")
+            n = int(take())
+            take("]")
+            return ("arr", inner, n)
+        # path: keep the last segment
+        while peek() == ":":
+            take()
+        if t in PRIM:
+            return ("prim", t)
+        if t in ("Pubkey", "Address"):
+            return ("pubkey",)
+        if t == "String":
+            return ("string",)
+        if t in ("Vec", "Option", "Box"):
+            take("<")
+            inner = ty()
+            take(">")
+            return {"Vec": ("vec", inner), "Option": ("opt", inner), "Box": inner}[t]
+        return ("named", t)
+
+    return ty()
+
+
+class Types:
+    """Borsh layouts of the program's types and their decoded cell records.
+
+    Cells (8 bytes each) of a decoded value:
+      integer / bool / unit enum: 1 (value; u128: 2)   Pubkey, [u8; N]: 1 (pointer)
+      Vec<T>, String: 3 (pointer to the first element, count, byte length)
+      Option<T>: 1 (tag) + cells of T                  named struct: its fields, inline
+    """
+
+    def __init__(self, model):
+        self.defs = {t["name"]: t for t in model["types"]}
+
+    def named(self, n):
+        if n not in self.defs:
+            raise Unsupported(f"type {n} not in the crate")
+        return self.defs[n]
+
+    def fixed(self, t):
+        k = t[0]
+        if k == "prim":
+            return PRIM[t[1]]
+        if k == "pubkey":
+            return 32
+        if k == "arr":
+            f = self.fixed(t[1])
+            return None if f is None else f * t[2]
+        if k in ("vec", "string", "opt"):
+            return None
+        d = self.named(t[1])
+        if d["variants"] is not None:
+            if all(not f for _, f in d["variants"]):
+                return 1
+            return None
+        sizes = [self.fixed(parse_ty(f["ty"])) for f in d["fields"]]
+        return None if None in sizes else sum(sizes)
+
+    def validates(self, t):
+        """Decoding can fail beyond running out of bytes (bool, tags, UTF-8)."""
+        k = t[0]
+        if k == "prim":
+            return t[1] == "bool"
+        if k in ("pubkey",):
+            return False
+        if k in ("string", "opt"):
+            return True
+        if k in ("vec", "arr"):
+            return self.validates(t[1])
+        d = self.named(t[1])
+        if d["variants"] is not None:
+            return True
+        return any(self.validates(parse_ty(f["ty"])) for f in d["fields"])
+
+    def cells(self, t):
+        k = t[0]
+        if k == "prim":
+            return 2 if PRIM[t[1]] == 16 else 1
+        if k in ("pubkey", "arr"):
+            return 1
+        if k in ("vec", "string"):
+            return 3
+        if k == "opt":
+            return 1 + self.cells(t[1])
+        d = self.named(t[1])
+        if d["variants"] is not None:
+            if all(not f for _, f in d["variants"]):
+                return 1
+            raise Unsupported(f"enum with data {t[1]}")
+        return sum(self.cells(parse_ty(f["ty"])) for f in d["fields"])
+
+    def init_space(self, t, max_len=None):
+        """Anchor's `#[derive(InitSpace)]` size of a type (`#[max_len]` for Vec / String)."""
+        ml = list(max_len or [])
+        k = t[0]
+        if k == "prim":
+            return PRIM[t[1]]
+        if k == "pubkey":
+            return 32
+        if k == "string":
+            return 4 + ml[0]
+        if k == "vec":
+            return 4 + ml[0] * self.init_space(t[1], ml[1:])
+        if k == "opt":
+            return 1 + self.init_space(t[1], ml)
+        if k == "arr":
+            return t[2] * self.init_space(t[1], ml)
+        d = self.named(t[1])
+        if d["variants"] is not None:
+            return 1 + max([sum(self.init_space(parse_ty(f["ty"]), f.get("max_len")) for f in fs) for _, fs in d["variants"]] or [0])
+        return sum(self.init_space(parse_ty(f["ty"]), f.get("max_len")) for f in d["fields"])
+
+    def layout(self, name):
+        """[(field, type, cell offset in bytes)] of a named struct."""
+        out, off = [], 0
+        for f in self.named(name)["fields"]:
+            t = parse_ty(f["ty"])
+            out.append((f["name"], t, off))
+            off += 8 * self.cells(t)
+        return out, off
+
+
+# --- Rust expression subset ------------------------------------------------------------------
+
+def tokenize(s):
+    return re.findall(r'b"(?:[^"\\]|\\.)*"|"(?:[^"\\]|\\.)*"|::|==|!=|<=|>=|&&|\|\||[A-Za-z_][A-Za-z0-9_]*|\d+(?:_?[a-z0-9]+)?|\S', s)
+
+
+class Parser:
+    """`a.b`, `a.f()`, `T::C`, literals, `&x`, `[x]`, arithmetic, comparisons, `&&`/`||`/`!`."""
+
+    def __init__(self, s):
+        self.t, self.i, self.src = tokenize(s), 0, s
+
+    def peek(self, k=0):
+        return self.t[self.i + k] if self.i + k < len(self.t) else None
+
+    def take(self, x=None):
+        t = self.peek()
+        if t is None or (x is not None and t != x):
+            raise Unsupported(f"expression {self.src!r}")
+        self.i += 1
+        return t
+
+    def parse(self):
+        e = self.expr()
+        if self.peek() is not None:
+            raise Unsupported(f"expression {self.src!r}")
+        return e
+
+    def expr(self, prec=0):
+        ops = [("||",), ("&&",), ("==", "!=", "<", "<=", ">", ">="), ("+", "-"), ("*", "/", "%")]
+        if prec == len(ops):
+            return self.unary()
+        e = self.expr(prec + 1)
+        while self.peek() in ops[prec]:
+            op = self.take()
+            e = ("bin", op, e, self.expr(prec + 1))
+        return e
+
+    def unary(self):
+        if self.peek() in ("!", "&", "*"):
+            op = self.take()
+            if op == "&" and self.peek() == "mut":
+                self.take()
+            return ("un", op, self.unary())
+        return self.postfix(self.primary())
+
+    def primary(self):
+        t = self.take()
+        if t == "(":
+            e = self.expr()
+            self.take(")")
+            return e
+        if t == "[":
+            items = []
+            while self.peek() != "]":
+                items.append(self.expr())
+                if self.peek() == ",":
+                    self.take()
+            self.take("]")
+            return ("arr", items)
+        if t.startswith('b"'):
+            return ("bytes", bytes(t[2:-1], "utf-8").decode("unicode_escape").encode("latin-1"))
+        if re.fullmatch(r"\d+(?:_?[a-z0-9]+)?", t):
+            return ("int", int(re.match(r"\d+", t.replace("_", "")).group()))
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", t):
+            path = [t]
+            while self.peek() == "::":
+                self.take()
+                if self.peek() == "<":  # turbofish
+                    raise Unsupported(f"expression {self.src!r}")
+                path.append(self.take())
+            if self.peek() == "(":
+                return ("fn", path, self.args())
+            return ("path", path)
+        raise Unsupported(f"expression {self.src!r}")
+
+    def args(self):
+        self.take("(")
+        a = []
+        while self.peek() != ")":
+            a.append(self.expr())
+            if self.peek() == ",":
+                self.take()
+        self.take(")")
+        return a
+
+    def postfix(self, e):
+        while self.peek() in (".", "["):
+            if self.take() == "[":
+                idx = self.expr()
+                self.take("]")
+                e = ("index", e, idx)
+                continue
+            name = self.take()
+            if self.peek() == "(":
+                e = ("call", e, name, self.args())
+            else:
+                e = ("field", e, name)
+        return e
+
+
+# --- Emission ---------------------------------------------------------------------------------
+
+class Gen:
+    def __init__(self, model, module, program_id=None, drop=(), no_idl=False):
+        self.m = model = strip_paths(model)
+        self.mod = module
+        self.ns = f"Gen.{module}"
+        self.prof_name = profile_of(model["anchor"])
+        self.p = dict(PROFILES[self.prof_name], **quirks_of(model["anchor"]))
+        if self.p["idl"] == "generated":
+            if no_idl:
+                self.p["idl"] = "SolanaM.fail (aerr AErr.idlInstructionStub)"
+            else:
+                self.m = model = merge_idl(model)
+        self.E = self.p["err"]
+        self.T = Types(model)
+        self.pid = program_id or model["program_id"]
+        if not self.pid:
+            raise SystemExit("the model has no declare_id!: pass --program-id")
+        self.drop = set(drop)
+        self.checks = []  # Report: every emitted check
+        self.holes = []   # constraints left to Holes.lean
+        self.notes = []
+        self.field_fns = []
+        self.validation_codes = set()  # program error codes raised by constraints (`@ MyError`)
+        self.proof_stats = {}
+
+    # helpers
+    def err(self, name):
+        return f"{self.E}.{name}"
+
+    def key_const(self, expr):
+        """A constant `Pubkey` (`address = …`): the four LE words of its 32 bytes. Accepts the
+        program's own `ID`, a const or literal `Pubkey::new_from_array([..])`, `pubkey!("..")`,
+        `Pubkey::from_str("..")`, and the known program ids."""
+        e = expr.replace(" ", "")
+        for _ in range(4):  # resolve constants
+            name = e.split("::")[-1]
+            c = (self.m.get("consts") or {}).get(e) or (self.m.get("consts") or {}).get(name)
+            if not c:
+                break
+            e = c["expr"].replace(" ", "")
+        path = e.split("::")
+        if path[-1] in ("ID", "id()"):
+            # `system_program::ID`, `anchor_spl::token_2022::ID`: a known program; else the
+            # program's own (`ID`, `crate::ID`)
+            mod = path[-2].replace("_program", "").replace("spl_", "").replace("_", "").lower() if len(path) > 1 else ""
+            for k_, pk in KNOWN_PROGRAMS.items():
+                if mod == k_.lower():
+                    return key_words(pk)
+            return key_words(self.pid)
+        m = re.search(r"new_from_array\(\[([0-9]+)(?:u8)?;32\]\)", e)
+        if m:
+            return [u64le(bytes([int(m.group(1))] * 32)[i:i + 8]) for i in (0, 8, 16, 24)]
+        m = re.search(r"new_from_array\(\[([0-9,]+)\]\)", e)
+        if m:
+            b = bytes(int(x) for x in m.group(1).split(",") if x)
+            assert len(b) == 32, expr
+            return [u64le(b[i:i + 8]) for i in (0, 8, 16, 24)]
+        m = re.search(r'(?:pubkey!|from_str)\("([1-9A-HJ-NP-Za-km-z]+)"\)', e)
+        if m:
+            return key_words(m.group(1))
+        for k_, pk in KNOWN_PROGRAMS.items():
+            if e.split("::")[0].replace("_program", "").replace("_", "").lower() == k_.lower() and e.endswith("ID"):
+                return key_words(pk)
+        raise Unsupported(f"address {expr}")
+
+    # --- Rust's `size_of::<T>()` (account `space` written as Rust memory sizes) ---
+    RUST_PRIM = {"bool": (1, 1), "u8": (1, 1), "i8": (1, 1), "u16": (2, 2), "i16": (2, 2), "u32": (4, 4), "i32": (4, 4),
+                 "f32": (4, 4), "u64": (8, 8), "i64": (8, 8), "f64": (8, 8), "usize": (8, 8), "isize": (8, 8),
+                 "u128": (16, 8), "i128": (16, 8), "Pubkey": (32, 1)}
+
+    def rust_size(self, ty):
+        """(size, align) of a Rust type on the sBPF target (64-bit; `u128` aligned to 8, as the
+        Solana platform tools lay it out: checked on deployed accounts' lengths). A
+        `repr(Rust)` struct: rustc orders fields by decreasing alignment, so its size is the sum
+        of its fields' rounded up to its largest alignment; a zero-copy (`repr(C)`) one keeps the
+        declaration order with padding. Checked against deployed accounts' lengths (docs)."""
+        t = re.sub(r"\s+", "", ty)
+        up = lambda n, a: (n + a - 1) // a * a
+        if t in self.RUST_PRIM:
+            return self.RUST_PRIM[t]
+        m = re.fullmatch(r"\[(.+);(\d+)\]", t)
+        if m:
+            sz, al = self.rust_size(m.group(1))
+            return sz * int(m.group(2)), al
+        if t.startswith("Vec<") or t == "String":
+            return 24, 8
+        m = re.fullmatch(r"Option<(.+)>", t)
+        if m:
+            inner = m.group(1)
+            sz, al = self.rust_size(inner)
+            niche = inner == "bool" or inner.startswith("Vec<") or inner == "String" or self.unit_enum(inner)
+            return (sz, al) if niche else (up(al + sz, al), al)
+        d = self.T.defs.get(t)
+        if d is None:
+            raise Unsupported(f"size_of::<{ty}>()")
+        if d.get("variants") is not None:
+            if all(not fs for _, fs in d["variants"]) and len(d["variants"]) <= 256:
+                return 1, 1
+            raise Unsupported(f"size_of::<{ty}>() of an enum with fields")
+        fields = [self.rust_size(f["ty"]) for f in d.get("fields") or []]
+        al = max([a for _, a in fields] or [1])
+        if d.get("attr") == "zero_copy":
+            off = 0
+            for sz, a in fields:
+                off = up(off, a) + sz
+            return up(off, al), al
+        return up(sum(sz for sz, _ in fields), al), al
+
+    def unit_enum(self, ty):
+        d = self.T.defs.get(re.sub(r"\s+", "", ty))
+        return bool(d and d.get("variants") is not None and all(not fs for _, fs in d["variants"]))
+
+    def rust_sizes(self, expr):
+        """`size_of::<T>()` / `std::mem::size_of::<T>()` replaced by its value."""
+        def one(m):
+            return str(self.rust_size(PATH_PREFIX.sub("", m.group(1)))[0])
+        return re.sub(r"(?:[A-Za-z_]\w*\s*::\s*)*size_of\s*::\s*<\s*(.+?)\s*>\s*\(\s*\)", one, expr)
+
+    def user_err(self, expr):
+        """`@ MyError::Variant` → the program's error code (as a `UInt64` program error)."""
+        name = expr.replace(" ", "").split("::")[-1]
+        for c in (self.m.get("errors") or {}).get("codes", []):
+            if c["name"] == name:
+                self.validation_codes.add(c["code"])
+                return f"(aerr {c['code']})"
+        raise Unsupported(f"error {expr}")
+
+    def acct_types(self):
+        return [t for t in self.m["types"] if t["attr"] == "account"]
+
+    def check(self, ix, field, what, err, line):
+        """Register a check; return its lines (or a comment if dropped)."""
+        cid = f"{ix}.{field}.{what}"
+        n = sum(1 for c in self.checks if c["id"] == cid or c["id"].startswith(cid + "#"))
+        if n:
+            cid = f"{cid}#{n}"
+        self.checks.append({"id": cid, "instruction": ix, "account": field, "constraint": what, "error": err})
+        if cid in self.drop:
+            return [f"  -- dropped check {cid}"]
+        return [f"  -- check {cid}"] + ([line] if isinstance(line, str) else line)
+
+    # --- Types.lean ---
+    def types_lean(self):
+        L = [f"/- Generated by tools/s2l_gen.py from the model of `{self.m['name']}` (Anchor {self.m['anchor']},",
+             f"   profile {self.prof_name}). Do not edit: regenerate. -/",
+             "import Sol2Lean", "", "open LeanSVM", "open Sol2Lean", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}", ""]
+        w = key_words(self.pid)
+        L.append(f"/-- `{self.pid}` -/")
+        for i in range(4):
+            L.append(f"abbrev programW{i} : UInt64 := {hx(w[i])}")
+        L.append("")
+        for ix in self.m["instructions"]:
+            L.append(f"abbrev ix{camel(ix['name'])} : UInt64 := {hx(sighash('global', ix['name']))}")
+        for t in self.acct_types():
+            L.append(f"abbrev acct{t['name']} : UInt64 := {hx(sighash(t.get('namespace') or 'account', t['name']))}")
+        for t in self.m["types"]:
+            if t["attr"] == "event":
+                L.append(f"abbrev event{t['name']} : UInt64 := {hx(sighash('event', t['name']))}")
+        if self.m.get("errors"):
+            L.append("")
+            for c in self.m["errors"]["codes"]:
+                L.append(f"abbrev err{c['name']} : UInt32 := {c['code']}")
+        L += ["", "/-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/", "",
+              "abbrev walkCap : UInt64 := 256",
+              "abbrev heapWalker : Ptr := heapBase",
+              "abbrev heapDetachTop : Ptr := heapBase + 0xff8   -- bump pointer of `detach`",
+              "abbrev heapScratch : Ptr := heapBase + 0x1000",
+              "abbrev scratchSize : UInt64 := 0x3000",
+              "abbrev heapDetach : Ptr := heapBase + 0x4000",
+              "abbrev heapUser : Ptr := heapBase + 0x6000", ""]
+        L += self.layouts()
+        L += self.contexts()
+        L += self.msg_literals()
+        L += ["", f"end {self.ns}", ""]
+        return "\n".join(L)
+
+    def layouts(self):
+        L = ["/-! ### Borsh layouts (decoded as cell records) -/", ""]
+        done = set()
+        for t in self.ordered_types():
+            if t["variants"] is not None:
+                continue
+            name = t["name"]
+            lay, size = self.T.layout(name)
+            L.append(f"/-- `{name}`: {', '.join(f'[{o}] {f}' for f, _, o in lay)} ({size} bytes). -/")
+            for f, ty, o in lay:
+                L.append(f"abbrev {name}.f_{f} : UInt64 := {o}")
+            L.append(f"abbrev {name}.cells : UInt64 := {max(size, 8)}")
+            L.append("")
+            # load
+            L.append(f"@[noinline] def {name}.load (r rec : Ptr) (err : UInt64) : SolanaM Unit := do")
+            body = []
+            for f, ty, o in lay:
+                body += self.read_lines(ty, "r", f"rec + {o}", f"{name}.{f}")
+            L += body or ["  pure ()"]
+            L.append("")
+            # skip (validate + advance), and skipN for vectors of it
+            if self.T.validates(("named", name)):
+                L.append(f"@[noinline] def {name}.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do")
+                L.append(f"  let tmp ← stackAlloc {max(size, 8)}")
+                L.append(f"  {name}.load r tmp err")
+                L.append("")
+                L += [f"def {name}.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do",
+                      "  if h : n = 0 then return ()", "  else",
+                      f"    {name}.skip r err", f"    {name}.skipN r err (n - 1)",
+                      "termination_by n.toNat", "decreasing_by exact fuel_dec h", ""]
+            # size
+            L.append(f"@[noinline] def {name}.size (rec : Ptr) : SolanaM UInt64 := do")
+            fixed, dyn = 0, []
+            for f, ty, o in lay:
+                a, d = self.size_parts(ty, o)
+                fixed += a
+                dyn += d
+            L.append("  return " + " + ".join([str(fixed)] + dyn))
+            L.append("")
+            # store
+            L.append(f"@[noinline] def {name}.store (w rec : Ptr) : SolanaM Unit := do")
+            body = []
+            for f, ty, o in lay:
+                body += self.write_lines(ty, "w", f"rec + {o}")
+            L += body or ["  pure ()"]
+            L.append("")
+            # detach: copy every dynamic field out of the account (Anchor's cached copy)
+            dyn_fields = [(f, ty, o) for f, ty, o in lay if ty[0] in ("vec", "string", "pubkey", "arr")]
+            L.append(f"/-- Point every borrowed field of a `{name}` record at a private copy (Anchor works on a")
+            L.append("    deserialized copy: call it before a CPI that may rewrite the account). -/")
+            L.append(f"@[noinline] def {name}.detach (rec : Ptr) : SolanaM Unit := do")
+            body = []
+            for f, ty, o in dyn_fields:
+                n = "(← loadU64 rec " + str(o + 16) + ")" if ty[0] in ("vec", "string") else str(self.T.fixed(ty))
+                body += [f"  detachCell (rec + {o}) {n}"]
+            L += body or ["  pure ()"]
+            L.append("")
+            if t["attr"] == "event":
+                L += [f"/-- `emit!({name} {{ .. }})`: `sol_log_data` of the discriminator and the Borsh body. -/",
+                      f"@[noinline] def {name}.emit (rec : Ptr) : SolanaM Unit := do",
+                      "  let w ← stackAlloc 16",
+                      "  storeU64 w 0 heapScratch",
+                      "  storeU64 w 8 (heapScratch + scratchSize)",
+                      f"  wrU64 w event{name}",
+                      f"  {name}.store w rec",
+                      "  emitEvent heapScratch ((← loadU64 w 0) - heapScratch)", ""]
+            if t["attr"] == "account":
+                L += [f"/-- Decode the account's body (after the discriminator) into a `{name}` record. -/",
+                      f"@[noinline] def {name}.loadAcc (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
+                      "  let r ← stackAlloc 24",
+                      "  let dp := AccountView.dataPtr acc",
+                      "  rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))",
+                      f"  {name}.load r rec (aerr {self.err('accountDidNotDeserialize')})", "",
+                      ] + self.inplace_lines(name, lay) + [
+                      f"/-- `exit`: serialize the record (discriminator first) into the account; it must fit.",
+                      f"    In place when every borrowed field is already where it goes, else through the scratch. -/",
+                      f"@[noinline] def {name}.exit (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
+                      f"  let total := 8 + (← {name}.size rec)",
+                      "  let dp := AccountView.dataPtr acc",
+                      "  let len ← AccountView.dataLen acc",
+                      f"  requireA (total <= len) {self.err('accountDidNotSerialize')}",
+                      "  let w ← stackAlloc 16",
+                      f"  if ← {name}.inPlace rec dp len then",
+                      "    storeU64 w 0 dp",
+                      "    storeU64 w 8 (dp + len)",
+                      f"    wrU64 w acct{name}",
+                      f"    {name}.store w rec",
+                      "  else",
+                      f"    requireA (total <= scratchSize) {self.err('accountDidNotSerialize')}",
+                      "    storeU64 w 0 heapScratch",
+                      "    storeU64 w 8 (heapScratch + scratchSize)",
+                      f"    wrU64 w acct{name}",
+                      f"    {name}.store w rec",
+                      "    memcpy dp heapScratch total", ""]
+            done.add(name)
+        # shared helper for detach
+        L.insert(2, "\n".join([
+            "/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. -/",
+            "@[noinline] def detachCell (cell n : Ptr) : SolanaM Unit := do",
+            "  let top ← loadU64 heapDetachTop 0",
+            "  let dst := if top == 0 then heapDetach else top",
+            "  memcpy dst (← loadU64 cell 0) n",
+            "  storeU64 cell 0 dst",
+            "  storeU64 heapDetachTop 0 (dst + ((n + 7) &&& 0xfffffffffffffff8))", ""]))
+        return L
+
+    def ordered_types(self):
+        """The crate's types, each after the types its fields use."""
+        out, seen = [], set()
+
+        def names(ty):
+            if ty[0] == "named":
+                yield ty[1]
+            elif ty[0] in ("vec", "opt", "arr"):
+                yield from names(ty[1])
+
+        def visit(t):
+            if t["name"] in seen:
+                return
+            seen.add(t["name"])
+            for f in t["fields"]:
+                for n in names(parse_ty(f["ty"])):
+                    if n in self.T.defs:
+                        visit(self.T.defs[n])
+            out.append(t)
+
+        for t in self.m["types"]:
+            visit(t)
+        return out
+
+    def inplace_lines(self, name, lay):
+        """`T.inPlace rec dp len`: every pointer field that points into the account data sits
+        exactly where the encoding puts it (so writing in order never clobbers a later source)."""
+        L = [f"@[noinline] def {name}.inPlace (rec dp len : Ptr) : SolanaM Bool := do",
+             "  let c0 := dp + 8"]
+        conds, cur, i = [], "c0", 0
+        for _, ty, o in lay:
+            k = ty[0]
+            if k in ("pubkey", "arr", "vec", "string"):
+                pre = 4 if k in ("vec", "string") else 0
+                L.append(f"  let p{i} ← loadU64 rec {o}")
+                conds.append(f"(p{i} < dp || p{i} >= dp + len || p{i} == {cur} + {pre})")
+            fixed = self.T.fixed(ty)
+            if fixed is not None:
+                nxt = f"{cur} + {fixed}"
+            elif k in ("vec", "string"):
+                nxt = f"{cur} + 4 + (← loadU64 rec {o + 16})"
+            else:
+                a, d = self.size_parts(ty, o)
+                nxt = " + ".join([cur, str(a)] + d)
+            L.append(f"  let c{i + 1} := {nxt}")
+            cur = f"c{i + 1}"
+            i += 1
+        L.append("  return " + (" && ".join(conds) if conds else "true"))
+        L.append("")
+        return L
+
+    def read_lines(self, ty, r, dst, what):
+        k = ty[0]
+        if k == "prim":
+            n = ty[1]
+            sz = PRIM[n]
+            if n == "bool":
+                return [f"  storeU64 ({dst}) 0 (if (← rdBool {r} err) then 1 else 0)"]
+            if sz == 1:
+                return [f"  storeU64 ({dst}) 0 (← rdU8 {r} err).toUInt64"]
+            if sz == 2:
+                return [f"  storeU64 ({dst}) 0 (← rdU16 {r} err)"]
+            if sz == 4:
+                return [f"  storeU64 ({dst}) 0 (← rdU32 {r} err)"]
+            if sz == 8:
+                return [f"  storeU64 ({dst}) 0 (← rdU64 {r} err)"]
+            return [f"  storeU64 ({dst}) 0 (← rdU64 {r} err)", f"  storeU64 ({dst}) 8 (← rdU64 {r} err)"]
+        if k == "pubkey":
+            return [f"  storeU64 ({dst}) 0 (← rdBytes {r} 32 err)"]
+        if k == "arr":
+            f = self.T.fixed(ty)
+            if f is None or self.T.validates(ty):
+                raise Unsupported(f"array {ty}")
+            return [f"  storeU64 ({dst}) 0 (← rdBytes {r} {f} err)"]
+        if k == "string":
+            return [f"  rdString {r} ({dst}) err", f"  storeU64 ({dst}) 16 (← loadU64 ({dst}) 8)",
+                    f"  storeU64 ({dst}) 8 (← loadU64 ({dst}) 16)"]
+        if k == "vec":
+            el = ty[1]
+            f = self.T.fixed(el)
+            if el == ("prim", "bool"):
+                return [f"  let n ← rdU32 {r} err", f"  let p ← loadU64 {r} 0", f"  rdBools {r} err n",
+                        f"  storeU64 ({dst}) 0 p", f"  storeU64 ({dst}) 8 n", f"  storeU64 ({dst}) 16 n"]
+            if f is not None and not self.T.validates(el):
+                return [f"  let n ← rdU32 {r} err", f"  let p ← rdBytes {r} ({f} * n) err",
+                        f"  storeU64 ({dst}) 0 p", f"  storeU64 ({dst}) 8 n", f"  storeU64 ({dst}) 16 ({f} * n)"]
+            if el[0] == "named":
+                return [f"  let n ← rdU32 {r} err", f"  let p ← loadU64 {r} 0", f"  {el[1]}.skipN {r} err n",
+                        f"  storeU64 ({dst}) 0 p", f"  storeU64 ({dst}) 8 n",
+                        f"  storeU64 ({dst}) 16 ((← loadU64 {r} 0) - p)"]
+            if el == ("string",):
+                return [f"  let tmp ← stackAlloc 24", f"  rdVecString {r} tmp err",
+                        f"  storeU64 ({dst}) 0 ((← loadU64 tmp 0) + 4)", f"  storeU64 ({dst}) 8 (← loadU64 tmp 16)",
+                        f"  storeU64 ({dst}) 16 ((← loadU64 tmp 8) - 4)"]
+            raise Unsupported(f"vector {ty}")
+        if k == "opt":
+            inner = self.read_lines(ty[1], r, f"{dst} + 8", what)
+            return [f"  let tag ← rdU8 {r} err", f"  SolanaM.require (tag <= 1) err",
+                    f"  storeU64 ({dst}) 0 tag.toUInt64", "  if tag == 1 then"] + ["  " + x for x in inner]
+        if k == "named":
+            d = self.T.named(ty[1])
+            if d["variants"] is not None:
+                nv = len(d["variants"])
+                if any(f for _, f in d["variants"]):
+                    raise Unsupported(f"enum with data {ty[1]}")
+                return [f"  let tag ← rdU8 {r} err", f"  SolanaM.require (tag.toUInt64 < {nv}) err",
+                        f"  storeU64 ({dst}) 0 tag.toUInt64"]
+            lay, _ = self.T.layout(ty[1])
+            out = []
+            for f, t2, o in lay:
+                out += self.read_lines(t2, r, f"{dst} + {o}", f"{what}.{f}")
+            return out
+        raise Unsupported(f"type {ty}")
+
+    def size_parts(self, ty, o):
+        k = ty[0]
+        f = self.T.fixed(ty)
+        if f is not None and k != "named":
+            return f, []
+        if k in ("vec", "string"):
+            return 4, [f"(← loadU64 rec {o + 16})"]
+        if k == "opt":
+            fi = self.T.fixed(ty[1])
+            if fi is None:
+                raise Unsupported(f"option of dynamic {ty}")
+            return 1, [f"(if (← loadU64 rec {o}) == 1 then {fi} else 0)"]
+        if k == "named":
+            if f is not None:
+                return f, []
+            lay, _ = self.T.layout(ty[1])
+            a, d = 0, []
+            for _, t2, o2 in lay:
+                x, y = self.size_parts(t2, o + o2)
+                a += x
+                d += y
+            return a, d
+        raise Unsupported(f"size of {ty}")
+
+    def write_lines(self, ty, w, src):
+        k = ty[0]
+        if k == "prim":
+            sz = PRIM[ty[1]]
+            fn = {1: "wrU8", 2: "wrU16", 4: "wrU32", 8: "wrU64"}.get(sz)
+            if fn:
+                return [f"  {fn} {w} (← loadU64 ({src}) 0)"]
+            return [f"  wrU64 {w} (← loadU64 ({src}) 0)", f"  wrU64 {w} (← loadU64 ({src}) 8)"]
+        if k in ("pubkey", "arr"):
+            return [f"  wrBytesKeep {w} (← loadU64 ({src}) 0) {self.T.fixed(ty)}"]
+        if k in ("vec", "string"):
+            return [f"  wrU32 {w} (← loadU64 ({src}) 8)", f"  wrBytesKeep {w} (← loadU64 ({src}) 0) (← loadU64 ({src}) 16)"]
+        if k == "opt":
+            inner = self.write_lines(ty[1], w, f"{src} + 8")
+            return [f"  wrU8 {w} (← loadU64 ({src}) 0)", f"  if (← loadU64 ({src}) 0) == 1 then"] + ["  " + x for x in inner]
+        if k == "named":
+            d = self.T.named(ty[1])
+            if d["variants"] is not None:
+                return [f"  wrU8 {w} (← loadU64 ({src}) 0)"]
+            lay, _ = self.T.layout(ty[1])
+            out = []
+            for _, t2, o in lay:
+                out += self.write_lines(t2, w, f"{src} + {o}")
+            return out
+        raise Unsupported(f"write {ty}")
+
+    # --- contexts ---
+    def ctx_layout(self, ix):
+        """Cells of an instruction's context: accounts, decoded records, arguments, bumps."""
+        acc = self.m["accounts"][ix["accounts"]]
+        lay, off = {}, 0
+        for f in acc["fields"]:
+            lay[f["name"]] = off
+            off += 8
+        for f in acc["fields"]:
+            rt = self.record_type(f)
+            if rt:
+                lay[f["name"] + "Rec"] = off
+                off += self.T.layout(rt)[1] or 8
+        for a in ix["args"]:
+            lay["arg_" + a["name"]] = off
+            off += 8 * self.T.cells(parse_ty(a["ty"]))
+        for f in acc["fields"]:
+            if any(c["kind"] == "seeds" or (c["kind"] == "init" and c.get("seeds")) for c in f["constraints"]):
+                lay["bump_" + f["name"]] = off
+                off += 8
+        return lay, off
+
+    def record_type(self, f):
+        if f["kind"] in ("Account", "ProgramAccount", "AccountLoader") and f["inner"] in {t["name"] for t in self.acct_types()}:
+            return f["inner"]
+        return None
+
+    def contexts(self):
+        L = ["/-! ### Instruction contexts (cells at `ctx`) -/", ""]
+        for ix in self.m["instructions"]:
+            n = camel(ix["name"])
+            lay, size = self.ctx_layout(ix)
+            L.append(f"/-- `{ix['name']}` ({ix['accounts']}). -/")
+            for k, o in lay.items():
+                L.append(f"abbrev Ctx{n}.{k} : UInt64 := {o}")
+            L.append(f"abbrev Ctx{n}.size : UInt64 := {max(size, 8)}")
+            L.append("")
+        return L
+
+    # --- expressions ---
+    def lower(self, e, env, pre, want=None):
+        """Lower an expression to (lean, kind); kind ∈ u64, bool, key (32-byte pointer),
+        bytes (pointer, length), acct (AccountView). `pre` collects statements."""
+        k = e[0]
+        if k == "int":
+            return str(e[1]), "u64"
+        if k == "bytes":
+            b = e[1]
+            v = f"lit{len(pre)}"
+            pre.append(f"  let {v} ← stackAlloc {max(8, (len(b) + 7) // 8 * 8)}")
+            for i in range(0, len(b), 8):
+                pre.append(f"  storeU64 {v} {i} {hx(u64le(b[i:i + 8].ljust(8, b'\0')))}")
+            return (v, str(len(b))), "bytes"
+        if k == "un" and e[1] == "&":
+            return self.lower(e[2], env, pre, want)
+        if k == "un" and e[1] == "!":
+            x, kd = self.lower(e[2], env, pre)
+            return f"(!{x})", "bool"
+        if k == "path":
+            p = e[1]
+            if len(p) == 1 and p[0] in env.get("subst", {}):
+                return env["subst"][p[0]]
+            if len(p) == 2 and p[1] == "INIT_SPACE" and p[0] in self.T.defs and self.T.defs[p[0]].get("init_space"):
+                return str(self.T.init_space(("named", p[0]))), "u64"
+            if p in (["true"], ["false"]):
+                return ("true" if p[0] == "true" else "false"), "bool"
+            if len(p) == 1 and p[0] in env["accounts"]:
+                return env["accounts"][p[0]], "acct"
+            if len(p) == 1 and p[0] in env["args"]:
+                return self.arg_value(p[0], env)
+            name = "::".join(p)
+            c = self.m["consts"].get(name) or self.m["consts"].get(p[-1])
+            if c and c.get("ty", "").replace(" ", "") == "Pubkey":
+                # a constant address: its 32 bytes on the stack
+                w = self.key_const(name)
+                v = f"kc{len(pre)}"
+                pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(w)]
+                return v, "key"
+            if c:
+                return self.lower(Parser(c["expr"]).parse(), env, pre, want)
+            raise Unsupported(f"name {name}")
+        if k == "field":
+            base, f = e[1], e[2]
+            if base[0] == "call" and base[2] == "to_account_info":
+                base = base[1]
+            if f == "key":  # 0.14 `AccountInfo.key`
+                x, kd = self.lower(base, env, pre)
+                if kd == "acct":
+                    return f"(AccountView.keyPtr {x})", "key"
+            # a field of a struct argument (`#[instruction(payload: Payload)]`), or of a nested
+            # struct field: cells at a known offset of the context
+            rec = self.struct_at(base, env)
+            if rec and not (base[0] == "path" and len(base[1]) == 1 and base[1][0] in env["records"]):
+                rt, off = rec
+                lay, _ = self.T.layout(rt)
+                for fn, ty, o in lay:
+                    if fn == f:
+                        return self.cell_value(f"{off} + {o}", ty, want)
+            if base[0] == "path" and len(base[1]) == 1 and base[1][0] in env["records"]:
+                acc = base[1][0]
+                rt, off = env["records"][acc]
+                lay, _ = self.T.layout(rt)
+                for fn, ty, o in lay:
+                    if fn == f:
+                        cell = f"(← loadU64 ctx ({off} + {o}))"
+                        if ty[0] == "pubkey":
+                            return cell, "key"
+                        if ty[0] == "prim":
+                            return cell, "bool" if ty[1] == "bool" and want == "bool" else "u64"
+                        if ty[0] == "arr" and ty[1] == ("prim", "u8"):
+                            return (cell, str(ty[2])), "bytes"  # `[u8; N]`: a pointer to its bytes
+                        if ty[0] in ("string", "vec", "named"):
+                            return self.cell_value(f"{off} + {o}", ty, want)
+                        raise Unsupported(f"field {acc}.{f} of type {ty}")
+            raise Unsupported(f"field {f}")
+        if k == "call":
+            base, meth = e[1], e[2]
+            if meth in ("to_account_info", "as_ref", "as_bytes", "clone", "deref", "borrow"):
+                return self.lower(base, env, pre, want)
+            if meth == "key":
+                x, kd = self.lower(base, env, pre)
+                if kd == "acct":
+                    return f"(AccountView.keyPtr {x})", "key"
+                if kd == "key":
+                    return x, "key"
+            if meth == "to_le_bytes":
+                # as many bytes as the integer's Rust type has (`u8` → 1, …); the first bytes of
+                # a little-endian u64 are those of the narrower value
+                x, kd = self.lower(base, env, pre)
+                w = self.int_width(base, env)
+                v = f"le{len(pre)}"
+                if w == 16:
+                    pre += [f"  let {v} ← stackAlloc 16", f"  storeU64 {v} 0 {x}", f"  storeU64 {v} 8 0"]
+                else:
+                    pre += [f"  let {v} ← stackAlloc 8", f"  storeU64 {v} 0 {x}"]
+                return (v, str(w)), "bytes"
+            if meth == "len":
+                x, kd = self.lower(base, env, pre)
+                if kd == "bytes":
+                    return x[1], "u64"
+                if kd == "vec":  # `Vec<T>::len()`: the element count
+                    return x, "u64"
+            raise Unsupported(f"method {meth}")
+        if k == "fn":
+            name = "::".join(e[1])
+            f = self.m.get("fns", {}).get(name) or self.m.get("fns", {}).get("::".join(e[1][-2:]))
+            if f and len(f["params"]) == len(e[2]):
+                sub = dict(env.get("subst", {}))
+                for prm, arg in zip(f["params"], e[2]):
+                    sub[prm] = self.lower(arg, env, pre)
+                return self.lower(Parser(f["body"]).parse(), {**env, "subst": sub}, pre, want)
+            raise Unsupported(f"call {name}")
+        if k == "arr" and len(e[1]) == 1:
+            x, kd = self.lower(e[1][0], env, pre)
+            if kd == "u64":
+                v = f"b{len(pre)}"
+                pre += [f"  let {v} ← stackAlloc 8", f"  storeU8 {v} 0 ({x}).toUInt8"]
+                return (v, "1"), "bytes"
+        if k == "bin":
+            op = e[1]
+            a, ka = self.lower(e[2], env, pre)
+            b, kb = self.lower(e[3], env, pre)
+            if op in ("==", "!=") and "key" in (ka, kb):
+                if ka == "acct":
+                    a = f"(AccountView.keyPtr {a})"
+                if kb == "acct":
+                    b = f"(AccountView.keyPtr {b})"
+                eq = f"(← pubkeyEq {a} {b})"
+                return (eq if op == "==" else f"(!{eq})"), "bool"
+            if op in ("==", "!=", "<", "<=", ">", ">="):
+                return f"({a} {op} {b})", "bool"
+            if op in ("&&", "||"):
+                return f"({a} {op} {b})", "bool"
+            if op in ("+", "-", "*", "/", "%"):
+                return f"({a} {op} {b})", "u64"
+        raise Unsupported(f"expression {e}")
+
+    INT_WIDTH = {"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8, "usize": 8, "isize": 8,
+                 "u128": 16, "i128": 16}
+
+    def int_width(self, e, env):
+        """Bytes of the integer type of `e`, when the model knows it (an argument, a record field, a
+        typed literal); 8 otherwise."""
+        ty = None
+        if e[0] == "path" and len(e[1]) == 1 and e[1][0] in env["args"]:
+            ty = env["args"][e[1][0]][1]
+        elif e[0] == "field":
+            rec = self.struct_at(e[1], env)
+            if rec:
+                for fn, t, _ in self.T.layout(rec[0])[0]:
+                    if fn == e[2]:
+                        ty = t
+        elif e[0] == "int":
+            m = re.search(r"(u8|i8|u16|i16|u32|i32|u64|i64|u128|i128|usize|isize)$", str(e[1]))
+            ty = ("prim", m.group(1)) if m else None
+        if ty and ty[0] == "prim" and ty[1] in self.INT_WIDTH:
+            return self.INT_WIDTH[ty[1]]
+        return 8
+
+    def struct_at(self, e, env):
+        """(struct type, context offset) when `e` names a struct value held in context cells: an
+        account record, a struct argument, or a struct field of either."""
+        if e[0] == "path" and len(e[1]) == 1:
+            n = e[1][0]
+            if n in env["records"]:
+                return env["records"][n]
+            if n in env["args"] and env["args"][n][1][0] == "named" and self.T.defs.get(env["args"][n][1][1], {}).get("fields") is not None:
+                return env["args"][n][1][1], env["args"][n][0]
+        if e[0] == "field":
+            outer = self.struct_at(e[1], env)
+            if outer:
+                lay, _ = self.T.layout(outer[0])
+                for fn, ty, o in lay:
+                    if fn == e[2] and ty[0] == "named" and self.T.defs.get(ty[1], {}).get("fields") is not None:
+                        return ty[1], f"{outer[1]} + {o}"
+        return None
+
+    def cell_value(self, off, ty, want=None):
+        """The value of type `ty` whose cells start at context offset `off`."""
+        cell = lambda d: f"(← loadU64 ctx ({off} + {d}))"
+        if ty[0] == "pubkey":
+            return cell(0), "key"
+        if ty[0] == "prim":
+            return cell(0), "bool" if ty[1] == "bool" and want == "bool" else "u64"
+        if ty[0] == "arr" and ty[1] == ("prim", "u8"):
+            return (cell(0), str(ty[2])), "bytes"
+        if ty[0] == "string" or (ty[0] == "vec" and ty[1] == ("prim", "u8")):
+            return (cell(0), cell(16)), "bytes"
+        if ty[0] == "vec":
+            return cell(8), "vec"  # cells [ptr, count, byte length]: the count
+        raise Unsupported(f"value of type {ty}")
+
+    def arg_value(self, name, env):
+        off, ty = env["args"][name]
+        if ty[0] == "pubkey":
+            return f"(← loadU64 ctx {off})", "key"
+        if ty[0] in ("string", "vec"):
+            return (f"(← loadU64 ctx {off})", f"(← loadU64 ctx {off + 16})"), "bytes"
+        if ty[0] == "arr" and ty[1] == ("prim", "u8"):
+            # `[u8; N]`: one cell, a pointer to its N bytes
+            return (f"(← loadU64 ctx {off})", str(ty[2])), "bytes"
+        if ty[0] == "prim":
+            return f"(← loadU64 ctx {off})", "u64"
+        raise Unsupported(f"argument {name}")
+
+    def as_seed(self, s, env, pre):
+        x, kd = self.lower(Parser(s).parse(), env, pre)
+        if kd == "key":
+            return x, "32"
+        if kd == "acct":
+            return f"(AccountView.keyPtr {x})", "32"
+        if kd == "bytes":
+            return x
+        raise Unsupported(f"seed {s}")
+
+    # --- `msg!` texts ---
+    def msg_literals(self):
+        """One writer per text piece of the crate's `msg!` format strings (`logBuf` needs runtime
+        buffers; lean-svm allows string literals only in `LeanSVM.log`)."""
+        logs = self.m.get("logs") or []
+        pieces = []  # (text, format)
+        for fmt in logs:
+            parts, cur, i, holes = [], "", 0, 0
+            while i < len(fmt):
+                c = fmt[i]
+                if fmt.startswith("{{", i) or fmt.startswith("}}", i):
+                    cur += c
+                    i += 2
+                elif c == "{":
+                    j = fmt.find("}", i)
+                    parts.append(cur)
+                    cur = ""
+                    holes += 1
+                    i = j + 1 if j >= 0 else len(fmt)
+                else:
+                    cur += c
+                    i += 1
+            parts.append(cur)
+            if holes:
+                pieces += [(p, fmt) for p in parts if p]
+        if not pieces:
+            return []
+        L = ["", "/-! ### `msg!` texts of the Rust source",
+             "Every `msg!` format string with placeholders, cut at them; one writer per text piece:",
+             "`lit… (buf off : UInt64) : SolanaM UInt64` writes the UTF-8 bytes at `buf + off` and returns",
+             "the new offset, like `fmtU64` / `fmtBase58` / `fmtDebugStr`. Build the line in a buffer, then",
+             "`logBuf buf len`. A `msg!` without placeholders is a constant line: `LeanSVM.log \"…\"`. -/", ""]
+        names, done = set(), {}
+        sym = {"!": "Bang", "%": "Pct", ".": "Dot", ",": "Comma", ":": "Colon", " ": "Sp", "-": "Dash", "?": "Q",
+               "(": "Paren", ")": "Paren", "'": "Quote", '"': "Quote", "=": "Eq", "/": "Slash", "[": "Br", "]": "Br"}
+        for text, fmt in pieces:
+            if text in done:
+                continue
+            words = re.findall(r"[A-Za-z0-9]+", text)
+            base = "lit" + ("".join(w[:1].upper() + w[1:] for w in words[:4]) if words
+                            else "".join(sym.get(ch, "Sym") for ch in text.strip() or " ")[:24])
+            name, k = base, 2
+            while name in names:
+                name, k = f"{base}{k}", k + 1
+            names.add(name)
+            done[text] = name
+            b = text.encode()
+            esc = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+            fesc = fmt.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+            L.append(f'/-- `{name} buf off`: "{esc}" ({len(b)} bytes), in `msg!("{fesc}")` -/')
+            L.append(f"@[noinline] def {name} (buf off : UInt64) : SolanaM UInt64 := do")
+            p = 0
+            while p + 8 <= len(b):
+                L.append(f"  storeU64 (buf + off) {p} {hx(u64le(b[p:p + 8]))}")
+                p += 8
+            for w, st in ((4, "storeU32"), (2, "storeU16"), (1, "storeU8")):
+                if p + w <= len(b):
+                    L.append(f"  {st} (buf + off) {p} {int.from_bytes(b[p:p + w], 'little'):#x}")
+                    p += w
+            L += [f"  return off + {len(b)}", ""]
+        return L
+
+    # --- Validate.lean ---
+    def validate_lean(self):
+        L = [f"/- Generated by tools/s2l_gen.py (profile {self.prof_name}). Do not edit: regenerate. -/",
+             f"import Gen.{self.mod}.Types", f"import Gen.{self.mod}.Holes", "", "open LeanSVM", "open Sol2Lean",
+             "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}", ""]
+        for ix in self.m["instructions"]:
+            L += self.validate_ix(ix)
+        L += [f"end {self.ns}", ""]
+        return "\n".join(L)
+
+    def deser(self, ixn, f, a, env):
+        """Typed `try_accounts` of one field (deserialization checks)."""
+        k, inner, name = f["kind"], f["inner"], f["name"]
+        out = []
+        P = self.prof_name
+        if k == "Signer":
+            out += self.check(ixn, name, "signer-type", "accountNotSigner", f"  chkSigner {a}")
+        elif k in ("Account", "ProgramAccount"):
+            rt = self.record_type(f)
+            if rt:
+                if P == "0.14":
+                    out += self.check(ixn, name, "program-account", "accountNotProgramOwned/Discriminator",
+                                      f"  A014.chkProgramAccount {a} progId acct{rt} true")
+                else:
+                    out += self.check(ixn, name, "account", "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+                                      f"  chkProgramAccount {a} progId acct{rt} 0 true")
+                out += [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
+            elif inner == "Mint":
+                out += self.check(ixn, name, "spl-mint", "accountOwnedByWrongProgram/DidNotDeserialize", f"  chkSplMint {a}")
+            elif inner == "TokenAccount":
+                out += self.check(ixn, name, "spl-token-account", "accountOwnedByWrongProgram/DidNotDeserialize",
+                                  f"  chkSplTokenAccount {a}")
+            else:
+                raise Unsupported(f"Account<{inner}>")
+        elif k == "InterfaceAccount":
+            fn = {"Mint": "chkIfaceMint", "TokenAccount": "chkIfaceTokenAccount"}.get(inner)
+            if not fn:
+                raise Unsupported(f"InterfaceAccount<{inner}>")
+            out += self.check(ixn, name, "interface-account", "accountOwnedByWrongProgram/DidNotDeserialize", f"  {fn} {a}")
+        elif k == "Program":
+            pk = KNOWN_PROGRAMS.get(inner)
+            if not pk:
+                raise Unsupported(f"Program<{inner}>")
+            w = key_words(pk)
+            out += self.check(ixn, name, "program", "invalidProgramId",
+                              f"  chkProgram {a} {' '.join(hx(x) for x in w)}")
+        elif k == "Interface":
+            out += self.check(ixn, name, "interface", "invalidProgramId", f"  chkTokenInterface {a}")
+        elif k == "SystemAccount":
+            out += self.check(ixn, name, "system-account", "accountNotSystemOwned", f"  chkSystemAccount {a}")
+        elif k == "Sysvar":
+            if inner == "Rent" and P == "0.14":
+                out += self.check(ixn, name, "sysvar-rent", "InvalidArgument", f"  A014.chkRentSysvar {a}")
+            else:
+                raise Unsupported(f"Sysvar<{inner}>")
+        elif k in ("UncheckedAccount", "AccountInfo"):
+            pass
+        else:
+            raise Unsupported(f"account kind {k}")
+        return out
+
+    def constraint(self, ixn, f, c, a, env):
+        k, name = c["kind"], f["name"]
+        P = self.p
+        if k == "zeroed":
+            rt = self.record_type(f)
+            if P["zero"] == "0.14":
+                lines = self.check(ixn, name, "zero", "constraintZero", f"  A014.chkZeroDisc {a}")
+                lines += [f"  A014.chkProgramAccount {a} progId acct{rt} false"]
+            elif P["zero"] == "panic":
+                # 0.27–0.32: `&__data[..8]` panics under 8 bytes; 0.32 then refuses the key of an
+                # earlier `zero` / `init` field (`ConstraintZero`)
+                lines = self.check(ixn, name, "zero", "constraintZero", f"  chkZeroDiscPanic {a}")
+                if P.get("zero_unique"):
+                    for o in env["fields"][:[x["name"] for x in env["fields"]].index(name)]:
+                        if any(x["kind"] in ("zeroed", "init") for x in o["constraints"]):
+                            lines += [f"  requireA (!(← pubkeyEq (AccountView.keyPtr {a}) (AccountView.keyPtr {env['accounts'][o['name']]}))) {self.err('constraintZero')}"]
+                lines += [f"  chkProgramAccount {a} progId acct{rt} 0 false"]
+            else:
+                lines = self.check(ixn, name, "zero", "accountDidNotDeserialize/constraintZero", f"  chkZeroDisc {a}")
+                lines += [f"  chkProgramAccount {a} progId acct{rt} 0 false"]
+            lines += [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
+            return lines
+        if k == "mut":
+            return self.check(ixn, name, "mut", "constraintMut", f"  {P['mut']} {a}")
+        if k == "signer":
+            return self.check(ixn, name, "signer", "constraintSigner", f"  {P['signer']} {a}")
+        if k == "has_one":
+            rt, off = env["records"][name]
+            lay, _ = self.T.layout(rt)
+            o = next(o for fn, _, o in lay if fn == c["target"])
+            tgt = env["accounts"][c["target"]]
+            return self.check(ixn, name, f"has_one:{c['target']}", "constraintHasOne",
+                              f"  {P['has_one']} (← loadU64 ctx ({off} + {o})) {tgt}")
+        if k == "raw":
+            fail = f"(aerr {self.err('constraintRaw')})"
+            if c.get("error"):
+                fail = self.user_err(c["error"])
+            pre = []
+            try:
+                x, kd = self.lower(Parser(c["expr"]).parse(), env, pre, want="bool")
+                body = pre + [f"  SolanaM.require {x} {fail}"]
+            except Unsupported as ex:
+                hn = f"hole{camel(ixn)}{camel(name)}{len(self.holes)}"
+                self.holes.append({"name": hn, "instruction": ixn, "account": name, "expr": c["expr"], "why": str(ex)})
+                body = [f"  SolanaM.require (← {hn} ctx progId) {fail}"]
+            return self.check(ixn, name, "raw", "constraintRaw", body)
+        if k == "rent_exempt":
+            if not c["enforce"]:
+                return []
+            fn = "A014.chkRentExempt" if self.prof_name == "0.14" else "chkRentExempt"
+            return self.check(ixn, name, "rent_exempt", "constraintRentExempt", f"  {fn} {a}")
+        if k == "associated_token":
+            wallet, mint = self.acct_ref(c["wallet"], env), self.acct_ref(c["mint"], env)
+            if c.get("token_program") and P.get("ata_classic_derivation"):
+                raise Unsupported("associated_token::token_program in 0.28 (address derived with the classic Token id)")
+            if c.get("token_program"):
+                tok = self.acct_ref(c["token_program"], env)
+                return self.check(ixn, name, "associated_token", "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+                                  f"  chkAssociated {a} {wallet} {mint} {tok}")
+            return self.check(ixn, name, "associated_token", "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+                              f"  chkAssociatedClassic {a} {wallet} {mint}")
+        if k == "token_account":
+            if not (c.get("mint") and c.get("authority")) or c.get("token_program"):
+                raise Unsupported("token:: constraints other than mint + authority")
+            return self.check(ixn, name, "token_account", "constraintTokenMint/constraintTokenOwner",
+                              f"  chkTokenMintAuthority {a} {self.acct_ref(c['mint'], env)} {self.acct_ref(c['authority'], env)}")
+        if k == "mint":
+            if set(c["args"]) != {"token_program"}:
+                raise Unsupported(f"mint:: constraints {sorted(c['args'])}")
+            return self.check(ixn, name, "mint", "constraintMintTokenProgram",
+                              f"  chkMintTokenProgram {a} {self.acct_ref(c['args']['token_program'], env)}")
+        if k == "executable":
+            return self.check(ixn, name, "executable", "constraintExecutable",
+                              f"  requireA (← AccountView.isExecutable {a}) {self.err('constraintExecutable')}")
+        if k == "address":
+            fail = self.user_err(c["error"]) if c.get("error") else self.err("constraintAddress")
+            try:
+                w = self.key_const(c["address"])
+            except Unsupported:
+                # an address the accounts hold (`address = config.game_verifier`)
+                pre = []
+                x, kd = self.lower(Parser(c["address"]).parse(), env, pre)
+                if kd != "key":
+                    raise
+                test = f"(← pubkeyEq (AccountView.keyPtr {a}) {x})"
+                return self.check(ixn, name, "address", "constraintAddress",
+                                  pre + [f"  SolanaM.require {test} {fail}" if c.get("error") else f"  requireA {test} {fail}"])
+            return self.check(ixn, name, "address", "constraintAddress",
+                              f"  requireA (← keyIs (AccountView.keyPtr {a}) {' '.join(hx(x) for x in w)}) {fail}"
+                              if not c.get("error") else
+                              f"  SolanaM.require (← keyIs (AccountView.keyPtr {a}) {' '.join(hx(x) for x in w)}) {fail}")
+        if k == "owner":
+            # `owner = <constant>`: the account's owner program (`ConstraintOwner`, or `@ err`)
+            w = " ".join(hx(x) for x in self.key_const(c["owner"]))
+            test = f"(← keyIs (AccountView.ownerPtr {a}) {w})"
+            return self.check(ixn, name, "owner", "constraintOwner",
+                              f"  SolanaM.require {test} {self.user_err(c['error'])}" if c.get("error") else
+                              f"  requireA {test} {self.err('constraintOwner')}")
+        if k == "close":
+            dest = self.acct_ref(c["sol_dest"], env)
+            return self.check(ixn, name, "close", "constraintClose",
+                              f"  requireA (!(← pubkeyEq (AccountView.keyPtr {a}) (AccountView.keyPtr {dest}))) {self.err('constraintClose')}")
+        if k == "seeds" and any(x["kind"] == "init" and x.get("seeds") for x in f["constraints"]):
+            return []  # checked by `init` (1.x and 0.32 codegen emit nothing here)
+        if k == "init":
+            return self.init_lines(ixn, f, c, a, env)
+        if k == "realloc":
+            if self.prof_name == "0.14":
+                raise Unsupported("realloc in 0.14")
+            pre = []
+            sp, _ = self.lower(Parser(self.rust_sizes(c["space"])).parse(), env, pre)
+            payer = env["accounts"][c["payer"]]
+            return self.check(ixn, name, "realloc", "accountReallocExceedsLimit/…", pre + [f"  anchorRealloc {env['system']} {payer} {a} ({sp})"])
+        if k == "seeds":
+            pre = []
+            seeds = c["list"]
+            if seeds is None:
+                raise Unsupported("seeds expression")
+            parts = [self.as_seed(s, env, pre) for s in seeds]
+            n = len(parts)
+            bump = c.get("bump")
+            lines = pre + [f"  let sd ← stackAlloc {16 * (n + 1) + 48}"]
+            for i, (p, ln) in enumerate(parts):
+                lines.append(f"  seedAt sd {i} {p} {ln}")
+            pda = f"(sd + {16 * (n + 1)})"
+            if bump is not None:
+                bx, _ = self.lower(Parser(bump).parse(), env, lines)
+                lines += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 ({bx}).toUInt8",
+                          f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
+                          f"  requireA (← createPda sd {n + 1} progId {pda}) {self.err('constraintSeeds')}"]
+            else:
+                lines += [f"  let bump ← findPda sd {n} progId {pda}",
+                          f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
+            lines.append(f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}")
+            return self.check(ixn, name, "seeds", "constraintSeeds", lines)
+        raise Unsupported(f"constraint {k}")
+
+    def seeds_buffer(self, seeds, env, lines):
+        """Seeds at `sd` (16 bytes each, one spare slot for the bump), PDA address at `sd + 16 * (n + 1)`,
+        bump byte at `sd + 16 * (n + 1) + 40`. Returns n."""
+        parts = [self.as_seed(x, env, lines) for x in seeds]
+        n = len(parts)
+        lines.append(f"  let sd ← stackAlloc {16 * (n + 1) + 48}")
+        for i, (p, ln) in enumerate(parts):
+            lines.append(f"  seedAt sd {i} {p} {ln}")
+        return n
+
+    def init_lines(self, ixn, f, c, a, env):
+        """`#[account(init | init_if_needed, payer, space, seeds?)]` of an account of this program."""
+        name = f["name"]
+        if self.prof_name == "0.14":
+            raise Unsupported("init in 0.14")
+        if c["init_kind"] == "associated_token":
+            return self.init_ata(ixn, f, c, a, env)
+        if c["init_kind"] == "mint":
+            return self.init_mint(ixn, f, c, a, env)
+        if c["init_kind"] != "program":
+            raise Unsupported(f"init of kind {c['init_kind']}")
+        rt = self.record_type(f)
+        if not rt:
+            raise Unsupported(f"init of {f['kind']}<{f['inner']}>")
+        init_fn = self.p["init_fn"]
+        payer = env["accounts"][c["payer"]]
+        out, signer = [], "0"
+        sd = c.get("seeds")
+        if sd:
+            if sd["list"] is None:
+                raise Unsupported("seeds expression")
+            lines = []
+            n = self.seeds_buffer(sd["list"], env, lines)
+            pda = f"(sd + {16 * (n + 1)})"
+            # the derivation is needed by the CPI (signer seeds); only the comparisons are checks
+            out += lines + [f"  let bump ← findPda sd {n} progId {pda}",
+                            f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
+            cmp = [f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}"]
+            if sd.get("bump"):
+                bx, _ = self.lower(Parser(sd["bump"]).parse(), env, cmp)
+                cmp.append(f"  requireA (bump.toUInt64 == ({bx})) {self.err('constraintSeeds')}")
+            out += self.check(ixn, name, "init-seeds", "constraintSeeds", cmp)
+            out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
+                    "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
+            signer = "signer"
+        if not c.get("space"):
+            raise Unsupported("init without space")
+        pre = []
+        sp, _ = self.lower(Parser(self.rust_sizes(c["space"])).parse(), env, pre)
+        out += pre + [f"  let space := {sp}"]
+        rec = f"(ctx + {env['records'][name][1]})"
+        if c["if_needed"]:
+            out += self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram / discriminator", [
+                f"  if ← isSystemKey (AccountView.ownerPtr {a}) then",
+                f"    {init_fn} {env['system']} {payer} {a} space progId {signer}",
+                f"    chkProgramAccount {a} progId acct{rt} 0 false",
+                "  else",
+                f"    chkProgramAccount {a} progId acct{rt} 0 true"])
+            out += [f"  {rt}.loadAcc {a} {rec}"]
+            out += self.check(ixn, name, "init-space", "constraintSpace",
+                              f"  requireA ((← AccountView.dataLen {a}) == space) {self.err('constraintSpace')}")
+            out += self.check(ixn, name, "init-owner", "constraintOwner",
+                              f"  requireA (← pubkeyEq (AccountView.ownerPtr {a}) progId) {self.err('constraintOwner')}")
+            out += self.check(ixn, name, "init-rent", "constraintRentExempt",
+                              f"  requireA ((← AccountView.lamports {a}) >= (← rentMinBalance space)) {self.err('constraintRentExempt')}")
+        else:
+            out += self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram", [
+                f"  {init_fn} {env['system']} {payer} {a} space progId {signer}",
+                f"  chkProgramAccount {a} progId acct{rt} 0 false"])
+            out += [f"  {rt}.loadAcc {a} {rec}"]
+        return out
+
+    def acct_ref(self, expr, env):
+        x, kd = self.lower(Parser(expr).parse(), env, [])
+        if kd != "acct":
+            raise Unsupported(f"account reference {expr}")
+        return x
+
+    def token_deser(self, f, a):
+        if f["kind"] == "InterfaceAccount":
+            return {"TokenAccount": "chkIfaceTokenAccount", "Mint": "chkIfaceMint"}[f["inner"]] + f" {a}"
+        return {"TokenAccount": "chkSplTokenAccount", "Mint": "chkSplMint"}[f["inner"]] + f" {a}"
+
+    def tok_program(self, c, env):
+        if c["args"].get("token_program"):
+            return self.acct_ref(c["args"]["token_program"], env)
+        return env["token_program"]
+
+    def init_ata(self, ixn, f, c, a, env):
+        """`init` / `init_if_needed` + `associated_token::mint/authority` (1.x and 0.32 codegen):
+        `Create` through the ATA program (when System-owned, for `init_if_needed`), then
+        `try_from_unchecked`, then, for `init_if_needed`, the live associated-token checks."""
+        name = f["name"]
+        if c["args"].get("token_program") and self.p.get("ata_classic_derivation"):
+            raise Unsupported("associated_token::token_program in 0.28 (address derived with the classic Token id)")
+        payer, wallet, mint = env["accounts"][c["payer"]], self.acct_ref(c["args"]["authority"], env), self.acct_ref(c["args"]["mint"], env)
+        tok = self.tok_program(c, env)
+        create = f"ataCreate {env['ata_program']} {payer} {a} {wallet} {mint} {env['system']} {tok} 0 0 0"
+        if c["if_needed"]:
+            out = self.check(ixn, name, "init", "ATA Create / token account deserialization",
+                             [f"  if ← isSystemKey (AccountView.ownerPtr {a}) then", f"    {create}", f"  {self.token_deser(f, a)}"])
+            out += self.check(ixn, name, "init-associated", "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+                              f"  chkAssociatedInit {a} {wallet} {mint} {tok}")
+            return out
+        return self.check(ixn, name, "init", "ATA Create / token account deserialization", [f"  {create}", f"  {self.token_deser(f, a)}"])
+
+    def init_mint(self, ixn, f, c, a, env):
+        """`init` + `mint::decimals`, `mint::authority` (1.x): the account is created owned by the
+        token program (PDA-signed when `seeds`), `InitializeMint2`, then `try_from_unchecked`."""
+        name = f["name"]
+        if self.prof_name != "1.2" or c["if_needed"] or set(c["args"]) - {"authority", "decimals", "token_program"}:
+            raise Unsupported("mint init other than 1.x init + decimals + authority")
+        payer = env["accounts"][c["payer"]]
+        tok = self.tok_program(c, env)
+        auth = self.acct_ref(c["args"]["authority"], env)
+        dec, _ = self.lower(Parser(c["args"]["decimals"]).parse(), env, [])
+        out, signer = [], "0"
+        sd = c.get("seeds")
+        if sd:
+            lines = []
+            n = self.seeds_buffer(sd["list"], env, lines)
+            pda = f"(sd + {16 * (n + 1)})"
+            out += lines + [f"  let bump ← findPda sd {n} progId {pda}", f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
+            out += self.check(ixn, name, "init-seeds", "constraintSeeds",
+                              f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}")
+            out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
+                    "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
+            signer = "signer"
+        out += self.check(ixn, name, "init", "system CreateAccount / InitializeMint2 / mint deserialization", [
+            f"  anchorInitAccountV1 {env['system']} {payer} {a} 82 (AccountView.keyPtr {tok}) {signer}",
+            f"  tokInitializeMint2 {tok} {a} ({dec}).toUInt8 (AccountView.keyPtr {auth})",
+            f"  {self.token_deser(f, a)}"])
+        return out
+
+    def field_fn(self, n, f, lines):
+        """`con<Ix>_<field> ctx progId`: one field's constraints, its accounts read back from the
+        context. When every statement is a read-only check, a theorem says what success implies."""
+        name = f"con{n}_{f['name']}"
+        used = sorted({int(x) for x in re.findall(r"\ba(\d+)\b", "\n".join(lines))})
+        hdr = [f"  let a{i} ← loadU64 ctx {8 * i}" for i in used]
+        body = hdr + lines
+        self.field_fns.append((name, body))
+        return name, [f"/-- `{f['name']}`: its constraints, in codegen order. -/",
+                      f"@[noinline] def {name} (ctx progId : Ptr) : SolanaM Unit := do"] + body + [""]
+
+    def proofs_lean(self):
+        """Per-field theorems: when a field's constraint function succeeds, the state is unchanged
+        and every Anchor predicate it checks holds. Only read-only checks are covered."""
+        mut_l = {"chkMut": "chkMut_ok", "A014.chkMut": "A014_chkMut_ok"}
+        sig_l = {"chkSignerConstraint": "chkSignerConstraint_ok", "A014.chkSigner": "A014_chkSigner_ok"}
+        ho_l = {"chkHasOne": "chkHasOne_ok", "A014.chkHasOne": "A014_chkHasOne_ok"}
+        L = [f"/- Generated by tools/s2l_gen.py. Theorems on the read-only constraint functions of",
+             f"   Gen.{self.mod}.Validate (see Sol2Lean.Spec for the per-check lemmas). Do not edit. -/",
+             f"import Gen.{self.mod}.Validate", "import Sol2Lean.Spec", "", "open LeanSVM", "open Sol2Lean",
+             "open Sol2Lean.Spec", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}", ""]
+        covered, skipped = 0, []
+        for name, body in self.field_fns:
+            acts, props = [], []   # actions: (kind, lemma) ; props: (statement, proof term)
+            accv = {}
+            ok = True
+            for ln in body:
+                t = ln.strip()
+                if not t or t.startswith("--"):
+                    continue
+                m = re.fullmatch(r"let a(\d+) ← loadU64 ctx (\d+)", t)
+                if m:
+                    accv["a" + m.group(1)] = f"(s.readU64 (ctx + {m.group(2)}))"
+                    acts.append(("load", None))
+                    continue
+                m = re.fullmatch(r"(\S+) (a\d+)", t)
+                if m and (m.group(1) in mut_l or m.group(1) in sig_l):
+                    is_mut = m.group(1) in mut_l
+                    lem = (mut_l if is_mut else sig_l)[m.group(1)]
+                    hp = f"hp{len(props)}"
+                    acts.append(("check", (lem, hp)))
+                    props.append((f"{'isWritable' if is_mut else 'isSigner'} s {accv[m.group(2)]}", hp))
+                    continue
+                m = re.fullmatch(r"chkTokenMintAuthority (a\d+) (a\d+) (a\d+)", t)
+                if m:
+                    hp = f"hp{len(props)}"
+                    acts.append(("check3", ("chkTokenMintAuthority_ok", hp)))
+                    tk, mn, au = (accv[x] for x in m.groups())
+                    props.append((f"keyEq s (tokOwnerPtr {tk}) (AccountView.keyPtr {au}) ∧ keyEq s (tokMintPtr {tk}) (AccountView.keyPtr {mn})", hp))
+                    continue
+                m = re.fullmatch(r"chkMintTokenProgram (a\d+) (a\d+)", t)
+                if m:
+                    hp = f"hp{len(props)}"
+                    acts.append(("check", ("chkMintTokenProgram_ok", hp)))
+                    props.append((f"keyEq s (AccountView.ownerPtr {accv[m.group(1)]}) (AccountView.keyPtr {accv[m.group(2)]})", hp))
+                    continue
+                m = re.fullmatch(r"(\S+) \(← loadU64 ctx \(([^()]*)\)\) (a\d+)", t)
+                if m and m.group(1) in ho_l:
+                    hp = f"hp{len(props)}"
+                    acts += [("load", None), ("check", (ho_l[m.group(1)], hp))]
+                    props.append((f"keyEq s (s.readU64 (ctx + ({m.group(2)}))) (AccountView.keyPtr {accv[m.group(3)]})", hp))
+                    continue
+                m = re.fullmatch(r"(?:requireA|SolanaM.require) \(\(← loadU64 ctx \(([^()]*)\)\) == \(← loadU64 ctx \(([^()]*)\)\)\) .*", t)
+                if m and t.startswith("requireA"):
+                    hp = f"hp{len(props)}"
+                    acts += [("load", None), ("load", None), ("check", ("requireA_beq_ok", hp))]
+                    props.append((f"s.readU64 (ctx + ({m.group(1)})) = s.readU64 (ctx + ({m.group(2)}))", hp))
+                    continue
+                if m:
+                    hp = f"hp{len(props)}"
+                    acts += [("load", None), ("load", None), ("check", ("require_beq_ok", hp))]
+                    props.append((f"s.readU64 (ctx + ({m.group(1)})) = s.readU64 (ctx + ({m.group(2)}))", hp))
+                    continue
+                m = re.fullmatch(r"requireA \(!\(← pubkeyEq \(AccountView.keyPtr (a\d+)\) \(AccountView.keyPtr (a\d+)\)\)\) .*", t)
+                if m:
+                    hp = f"hp{len(props)}"
+                    acts += [("pkey", hp), ("check", ("requireA_notKey_ok", hp + "b"))]
+                    props.append((f"¬ keyEq s (AccountView.keyPtr {accv[m.group(1)]}) (AccountView.keyPtr {accv[m.group(2)]})",
+                                  f"(fun hk => absurd ({hp}.mpr hk) (by simp [{hp}b]))"))
+                    continue
+                ok = False
+                skipped.append((name, t))
+                break
+            if not ok or not props:
+                continue
+            covered += 1
+            stmt = " ∧\n    ".join(["s' = s"] + [p for p, _ in props])
+            L += [f"theorem {name}_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)",
+                  f"    (h : {name} ctx progId s = .ok v s') :", f"    {stmt} := by", f"  unfold {name} at h"]
+            cur = "h"
+            for i, (kind, arg) in enumerate(acts):
+                last = i == len(acts) - 1
+                tgt = cur if last else f"h{i}"
+                if not last:
+                    # a fresh name for the continuation: `rfl` patterns reorder the context
+                    L.append(f"  obtain ⟨_, _, h{i}, k{i}⟩ := bind_ok {cur}")
+                    cur = f"k{i}"
+                if kind == "load":
+                    L.append(f"  obtain ⟨rfl, rfl⟩ := loadU64_ok {tgt}")
+                elif kind == "pkey":
+                    L.append(f"  obtain ⟨rfl, {arg}⟩ := pubkeyEq_ok {tgt}")
+                elif kind == "check3":
+                    lem, hp = arg
+                    L.append(f"  obtain ⟨rfl, {hp}a, {hp}b⟩ := {lem} {tgt}")
+                    L.append(f"  have {hp} := And.intro {hp}a {hp}b")
+                else:
+                    lem, hp = arg
+                    L.append(f"  obtain ⟨rfl, {hp}⟩ := {lem} {tgt}")
+            L.append("  exact ⟨rfl, " + ", ".join(pr if pr.startswith("(") else pr for _, pr in props) + "⟩")
+            L.append("")
+        L += [f"end {self.ns}", ""]
+        self.proof_stats = {"fields_with_theorem": covered, "fields": len(self.field_fns),
+                            "not_covered": [{"function": a, "first_statement": b} for a, b in skipped]}
+        return "\n".join(L)
+
+    def validate_ix(self, ix):
+        n = camel(ix["name"])
+        acc = self.m["accounts"][ix["accounts"]]
+        lay, _ = self.ctx_layout(ix)
+        env = {"accounts": {}, "records": {}, "args": {}, "bumps": {}, "fields": acc["fields"]}
+        for i, f in enumerate(acc["fields"]):
+            env["accounts"][f["name"]] = f"a{i}"
+            rt = self.record_type(f)
+            if rt:
+                env["records"][f["name"]] = (rt, lay[f["name"] + "Rec"])
+            if "bump_" + f["name"] in lay:
+                env["bumps"][f["name"]] = lay["bump_" + f["name"]]
+        for a in ix["args"]:
+            env["args"][a["name"]] = (lay["arg_" + a["name"]], parse_ty(a["ty"]))
+        # `#[instruction(...)]` names the leading arguments (possibly differently)
+        for a2, a in zip(acc.get("ix_args") or [], ix["args"]):
+            env["args"].setdefault(a2["name"], env["args"][a["name"]])
+        env["system"] = next((env["accounts"][f["name"]] for f in acc["fields"] if f["kind"] == "Program" and f["inner"] == "System"), "0")
+        env["token_program"] = next((env["accounts"][f["name"]] for f in acc["fields"] if (f["kind"] == "Program" and f["inner"] in ("Token", "Token2022")) or f["kind"] == "Interface"), "0")
+        env["ata_program"] = next((env["accounts"][f["name"]] for f in acc["fields"] if f["kind"] == "Program" and f["inner"] == "AssociatedToken"), "0")
+        L = [f"/-- `{ix['name']}`: arguments, then `{ix['accounts']}::try_accounts`. -/",
+             f"@[noinline] def validate{n} (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do"]
+        # arguments
+        if ix["args"]:
+            L += ["  let r ← stackAlloc 24", "  rdInit r (ixPtr + 8) (ixPtr + ixLen)",
+                  f"  let err := aerr {self.err('instructionDidNotDeserialize')}"]
+            for a in ix["args"]:
+                L += self.read_lines(parse_ty(a["ty"]), "r", f"ctx + {lay['arg_' + a['name']]}", a["name"])
+        L += ["  let w := heapWalker", "  walkInitCap w input walkCap"]
+        fields = acc["fields"]
+        is_init = lambda f: any(c["kind"] == "init" for c in f["constraints"])
+        is_zero = lambda f: any(c["kind"] == "zeroed" for c in f["constraints"])
+        # 1. deserialization, in field order
+        for i, f in enumerate(fields):
+            a = env["accounts"][f["name"]]
+            if f.get("optional"):
+                # `Option<Account<..>>` (0.27+): the program id stands for `None`; not generated
+                raise Unsupported(f"optional account {ix['accounts']}.{f['name']}")
+            L.append(f"  -- {f['name']}: {f['kind']}{'<' + f['inner'] + '>' if f['inner'] else ''}")
+            if is_init(f) or is_zero(f):
+                L.append(f"  let {a} ← {self.p['next_raw']}")
+            else:
+                L.append(f"  let {a} ← {self.p['next']}")
+            L.append(f"  storeU64 ctx {lay[f['name']]} {a}")
+            if not (is_init(f) or is_zero(f)):
+                L += self.deser(n, f, a, env)
+        # 2. init fields' constraints, 3. duplicate mutable accounts, 4. the other fields' constraints
+        # (each field's constraints are a function of their own: `con<Ix>_<field>`, see `field_fn`)
+        pre_defs = []
+
+        def field_constraints(f):
+            lines = []
+            for c in f["constraints"]:
+                lines += self.constraint(n, f, c, env["accounts"][f["name"]], env)
+            if not any(not x.strip().startswith("--") for x in lines):
+                return lines  # nothing but comments (dropped checks)
+            fname, fdef = self.field_fn(n, f, lines)
+            pre_defs.extend(fdef)
+            return [f"  {fname} ctx progId"]
+
+        for f in fields:
+            if is_init(f):
+                L += field_constraints(f)
+        if self.p["dup_check"]:
+            cand = [f for f in fields if any(c["kind"] == "mut" for c in f["constraints"])
+                    and not any(c["kind"] == "dup" for c in f["constraints"])
+                    and not any(c["kind"] == "init" and not c["if_needed"] for c in f["constraints"])
+                    and f["kind"] in ("Account", "InterfaceAccount", "LazyAccount", "Migration")]
+            if len(cand) > 1:
+                L += [f"  let dups ← stackAlloc {8 * len(cand)}"]
+                L += [f"  storeU64 dups {8 * i} {env['accounts'][f['name']]}" for i, f in enumerate(cand)]
+                L += self.check(n, "*", "dup-mut", "constraintDuplicateMutableAccount",
+                                f"  chkNoDupMutArr dups {len(cand)}")
+        for f in fields:
+            if not is_init(f):
+                L += field_constraints(f)
+        L.append("")
+        L = pre_defs + L
+        # exit: re-serialize every `mut` / `init` record, in field order
+        L.append(f"/-- `{ix['accounts']}::exit`: serialize every mutable account record, in field order. -/")
+        L.append(f"@[noinline] def exit{n} (ctx : Ptr) : SolanaM Unit := do")
+        ex = []
+        for f in fields:
+            rt = self.record_type(f)
+            close = next((c for c in f["constraints"] if c["kind"] == "close"), None)
+            if close:
+                ex.append(f"  {self.p['close_fn']} (← loadU64 ctx {lay[f['name']]}) (← loadU64 ctx {lay[close['sol_dest']]})")
+            elif rt and any(c["kind"] in ("mut", "init", "zeroed") for c in f["constraints"]):
+                ex.append(f"  {rt}.exit (← loadU64 ctx {lay[f['name']]}) (ctx + {lay[f['name'] + 'Rec']})")
+        L += ex or ["  pure ()"]
+        L.append("")
+        return L
+
+    # --- Holes / Handlers / Program / Skeleton ---
+    def holes_lean(self):
+        L = [f"/- Constraints `tools/s2l_gen.py` could not translate, for `{self.m['name']}`: write each body.",
+             "   (Template generated once; never overwritten.) -/",
+             f"import Gen.{self.mod}.Types", "", "open LeanSVM", "open Sol2Lean", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}", ""]
+        for h in self.holes:
+            L += [f"/-- `{h['instruction']}`, account `{h['account']}`: `constraint = {h['expr']}`",
+                  f"    (not translated: {h['why']}). -/",
+                  f"@[noinline] def {h['name']} (ctx progId : Ptr) : SolanaM Bool := do",
+                  "  pure false  -- TODO", ""]
+        L += [f"end {self.ns}", ""]
+        return "\n".join(L)
+
+    def handlers_lean(self):
+        L = [f"/- Handlers of `{self.m['name']}`: the instruction bodies, over the context cells of",
+             f"   Gen.{self.mod}.Types (accounts, decoded records, arguments). Template generated once. -/",
+             f"import Gen.{self.mod}.Types", "", "open LeanSVM", "open Sol2Lean", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}", ""]
+        for ix in self.m["instructions"]:
+            if "idl_variant" in ix:
+                continue
+            L += [f"@[noinline] def handle{camel(ix['name'])} (ctx progId : Ptr) : SolanaM Unit := do",
+                  f"  SolanaM.fail (aerr {SENTINEL})  -- TODO", ""]
+        L += [f"end {self.ns}", ""]
+        return "\n".join(L)
+
+    def entry_lean(self, sentinel):
+        name = "Skeleton" if sentinel else "Program"
+        L = [f"/- Generated by tools/s2l_gen.py (profile {self.prof_name}). Do not edit: regenerate.",
+             "   " + ("Every handler is replaced by a sentinel failure `Custom(999999)`: the skeleton differential."
+                     if sentinel else "dispatch → validate → handler → exit.") + " -/",
+             f"import Gen.{self.mod}.Validate"] + ([] if sentinel else [f"import Gen.{self.mod}.Handlers"]) + \
+            ([f"import Gen.{self.mod}.Idl"] if self.p["idl"] == "generated" else []) + \
+            ["", "open LeanSVM", "open Sol2Lean", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}.{name}", "", f"open {self.ns}", ""]
+        for ix in self.m["instructions"]:
+            n = camel(ix["name"])
+            L.append(f"@[noinline] def run{n} (input progId ixPtr ixLen : Ptr) : SolanaM Unit := do")
+            if "idl_variant" in ix:
+                # Anchor's own: no dispatch log (the body logs), run in full in the skeleton too
+                L += [f"  let ctx ← stackAlloc Ctx{n}.size", f"  validate{n} input progId ixPtr ixLen ctx",
+                      f"  idlHandle{n} ctx progId", f"  exit{n} ctx", ""]
+                continue
+            if self.p["ix_log"]:
+                L.append(f'  LeanSVM.log "Instruction: {n}"')
+            L += [f"  let ctx ← stackAlloc Ctx{n}.size", f"  validate{n} input progId ixPtr ixLen ctx"]
+            if sentinel:
+                L.append(f"  SolanaM.fail (aerr {SENTINEL})")
+            else:
+                L += [f"  handle{n} ctx progId", f"  exit{n} ctx"]
+            L.append("")
+        P = self.p
+        L += ["def entrypoint (input : Ptr) : SolanaM Unit := do", "  let (ix, progId) ← Input.parse0 input"]
+        if P["declared_id"]:
+            L.append(f"  requireA (← keyIs progId programW0 programW1 programW2 programW3) {self.err('declaredProgramIdMismatch')}")
+        L += [f"  requireA (ix.len >= 8) {self.err(P['short_ix'])}", "  let d ← ixDisc ix"]
+        idl_ixs = [ix for ix in self.m["instructions"] if "idl_variant" in ix]
+        if idl_ixs:
+            # `IdlInstruction::deserialize(&data[8..])`: the variant byte, then its fields (the
+            # generated argument decoding starts 8 bytes in: shift by the variant byte)
+            R = ["/-- `__idl_dispatch`: the `IdlInstruction` variant after the 8-byte tag. -/",
+                 "@[noinline] def runIdl (input progId ixPtr ixLen : Ptr) : SolanaM Unit := do",
+                 f"  requireA (ixLen >= 9) {self.err('instructionDidNotDeserialize')}",
+                 "  let v ← loadU8 ixPtr 8"]
+            for k, ix in enumerate(sorted(idl_ixs, key=lambda i: i["idl_variant"])):
+                R += [f"  {'if' if k == 0 else 'else if'} v == {ix['idl_variant']} then",
+                      f"    run{camel(ix['name'])} input progId (ixPtr + 1) (ixLen - 1)"]
+            R += ["  else", f"    SolanaM.fail (aerr {self.err('instructionDidNotDeserialize')})", ""]
+            at = L.index("def entrypoint (input : Ptr) : SolanaM Unit := do")
+            L[at:at] = R
+        first = True
+        for ix in self.m["instructions"]:
+            if "idl_variant" in ix:
+                continue
+            n = camel(ix["name"])
+            L += [f"  {'if' if first else 'else if'} d == ix{n} then", f"    run{n} input progId ix.ptr ix.len"]
+            first = False
+        if P["idl"] == "generated":
+            L += ["  else if d == idlIxTag then", "    runIdl input progId ix.ptr ix.len"]
+        elif P["idl"]:
+            L += ["  else if d == idlIxTag then", f"    {P['idl']}"]
+        if P["event_tag"]:
+            L += ["  else if d == eventIxTag then", f"    {P['event_tag']}"]
+        L += ["  else", f"    SolanaM.fail (aerr {self.err('instructionFallbackNotFound')})", "",
+              f"end {self.ns}.{name}", ""]
+        return "\n".join(L)
+
+
+IDL_BODIES = {
+    "IdlCreateAccount": [
+        '  LeanSVM.log "Instruction: IdlCreateAccount"',
+        "  let prog ← loadU64 ctx CtxIdlCreateAccount.program",
+        "  requireA (← pubkeyEq progId (AccountView.keyPtr prog)) AErr.idlInstructionInvalidProgram",
+        "  Idl.createAccount (← loadU64 ctx CtxIdlCreateAccount.from) (← loadU64 ctx CtxIdlCreateAccount.to)",
+        "    (← loadU64 ctx CtxIdlCreateAccount.base) (← loadU64 ctx CtxIdlCreateAccount.system_program) progId",
+        "    (← loadU64 ctx CtxIdlCreateAccount.arg_data_len)"],
+    "IdlCreateBuffer": [
+        '  LeanSVM.log "Instruction: IdlCreateBuffer"',
+        "  storeU64 (ctx + CtxIdlCreateBuffer.bufferRec) IdlAccount.f_authority",
+        "    (AccountView.keyPtr (← loadU64 ctx CtxIdlCreateBuffer.authority))"],
+    "IdlWrite": [
+        '  LeanSVM.log "Instruction: IdlWrite"',
+        "  Idl.write (← loadU64 ctx CtxIdlWrite.idl) (ctx + CtxIdlWrite.idlRec + IdlAccount.f_data_len)",
+        "    (← loadU64 ctx CtxIdlWrite.arg_data) (← loadU64 ctx (CtxIdlWrite.arg_data + 8))"],
+    "IdlSetBuffer": [
+        '  LeanSVM.log "Instruction: IdlSetBuffer"',
+        "  Idl.setBuffer (← loadU64 ctx CtxIdlSetBuffer.buffer) (← loadU64 ctx CtxIdlSetBuffer.idl)",
+        "    (ctx + CtxIdlSetBuffer.bufferRec + IdlAccount.f_data_len) (ctx + CtxIdlSetBuffer.idlRec + IdlAccount.f_data_len)"],
+    "IdlSetAuthority": [
+        '  LeanSVM.log "Instruction: IdlSetAuthority"',
+        "  storeU64 (ctx + CtxIdlSetAuthority.idlRec) IdlAccount.f_authority (← loadU64 ctx CtxIdlSetAuthority.arg_new_authority)"],
+    "IdlCloseAccount": [
+        '  LeanSVM.log "Instruction: IdlCloseAccount"'],
+    "IdlResizeAccount": [
+        '  LeanSVM.log "Instruction: IdlResizeAccount"',
+        "  Idl.resize (← loadU64 ctx CtxIdlResizeAccount.idl) (← loadU64 ctx CtxIdlResizeAccount.authority)",
+        "    (← loadU64 ctx CtxIdlResizeAccount.system_program) (ctx + CtxIdlResizeAccount.idlRec + IdlAccount.f_data_len)",
+        "    (← loadU64 ctx CtxIdlResizeAccount.arg_data_len)"],
+}
+
+
+def idl_lean(g):
+    """Anchor's IDL instruction bodies over the generated contexts (`Sol2Lean.AnchorIdl`)."""
+    L = [f"/- Generated by tools/s2l_gen.py. Do not edit: regenerate.",
+         "   The bodies of Anchor 0.27–0.32's IDL instructions (anchor-syn 0.30.1 codegen/program/idl.rs);",
+         "   validation and exit are in Validate.lean, like the program's. -/",
+         f"import Gen.{g.mod}.Validate", "", "open LeanSVM", "open Sol2Lean", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {g.ns}", ""]
+    for _, n in IDL_VARIANTS:
+        L += [f"@[noinline] def idlHandle{n} (ctx progId : Ptr) : SolanaM Unit := do"] + IDL_BODIES[n] + [""]
+    L += [f"end {g.ns}", ""]
+    return "\n".join(L)
+
+
+def main():
+    a = sys.argv[1:]
+    if len(a) < 2:
+        raise SystemExit(__doc__)
+    opt = lambda n, d=None: a[a.index(n) + 1] if n in a else d
+    model = json.load(open(a[0]))
+    mod = a[1]
+    drop = opt("--drop", "")
+    g = Gen(model, mod, opt("--program-id"), [x for x in drop.split(",") if x], "--no-idl" in a)
+    out = os.path.join(opt("--out", "ports/Gen"), mod)
+    os.makedirs(out, exist_ok=True)
+    files = {"Types.lean": g.types_lean(), "Validate.lean": g.validate_lean(),
+             "Program.lean": g.entry_lean(False), "Skeleton.lean": g.entry_lean(True)}
+    files["Proofs.lean"] = g.proofs_lean()
+    if g.p["idl"] == "generated":
+        files["Idl.lean"] = idl_lean(g)
+    for fn, text in files.items():
+        open(os.path.join(out, fn), "w").write(text)
+    for fn, text in (("Holes.lean", g.holes_lean()), ("Handlers.lean", g.handlers_lean())):
+        p = os.path.join(out, fn)
+        if not os.path.exists(p):
+            open(p, "w").write(text)
+    json.dump({"profile": g.prof_name, "checks": g.checks, "holes": g.holes, "proofs": g.proof_stats,
+               "validation_codes": sorted(g.validation_codes)},
+              open(os.path.join(out, "Report.json"), "w"), indent=1)
+    print(f"{mod}: profile {g.prof_name}, {len(g.checks)} checks, {len(g.holes)} holes, "
+          f"theorems for {g.proof_stats['fields_with_theorem']}/{g.proof_stats['fields']} field constraint functions → {out}")
+
+
+if __name__ == "__main__":
+    main()

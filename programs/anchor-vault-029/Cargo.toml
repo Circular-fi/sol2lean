@@ -1,0 +1,35 @@
+# programs/anchor-vault (src is a link to its src) built with anchor-lang 0.29.0: a program with
+# `init` + seeds, an associated token account `init`, `token::` and `has_one` constraints, a stored
+# bump, events and Anchor's IDL instructions, for the 0.29 profile (scripts/anchor029.sh). The ELF
+# is versioned: programs/elf/v0/anchor_vault-029.so (platform-tools v1.57, `--arch v0`).
+[package]
+name = "anchor-vault"
+version = "0.1.0"
+edition = "2021"
+description = "programs/anchor-vault built with anchor-lang 0.29.0"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "anchor_vault"
+
+[features]
+default = []
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+
+[dependencies]
+anchor-lang = "=0.29.0"
+anchor-spl = { version = "=0.29.0", default-features = false, features = ["token", "associated_token"] }
+# today's platform tools: the newest solana-program 0.29 accepts, an ahash that still compiles
+solana-program = "=1.18.26"
+ahash = "=0.8.7"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+
+[workspace]

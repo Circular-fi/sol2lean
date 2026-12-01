@@ -1,0 +1,80 @@
+//! `s2l-diff <scenario> <original.so> <lean.so> [--json out.json] [--rent mainnet]`
+//!
+//! Runs a scenario on both ELFs and prints the comparison. Exit code 1 on any hard divergence.
+
+use {
+    sol2lean_harness::{print_report, scenarios, Pair},
+    std::process::ExitCode,
+};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 4 {
+        eprintln!("usage: s2l-diff <scenario> <original.so> <lean.so> [--json out.json] [--rent mainnet] [--strict-logs]");
+        eprintln!("scenarios: anchor-vault, escrow, token-swap, favorites, realloc, multisig");
+        return ExitCode::from(2);
+    }
+    let (scenario, pa, pb) = (&args[1], &args[2], &args[3]);
+    let ea = std::fs::read(pa).expect("read ELF A");
+    let eb = std::fs::read(pb).expect("read ELF B");
+    let json = args.iter().position(|a| a == "--json").map(|i| args[i + 1].clone());
+    let mainnet_rent = args.windows(2).any(|w| w[0] == "--rent" && w[1] == "mainnet");
+    let strict_logs = args.iter().any(|a| a == "--strict-logs");
+
+    let program_id = match scenario.as_str() {
+        "anchor-vault" => scenarios::anchor_vault::PROGRAM_ID,
+        "escrow" => scenarios::escrow::PROGRAM_ID,
+        "token-swap" => scenarios::token_swap::PROGRAM_ID,
+        "favorites" => scenarios::dynamic::FAVORITES_ID,
+        "realloc" => scenarios::dynamic::REALLOC_ID,
+        "multisig" => scenarios::multisig::PROGRAM_ID,
+        other => {
+            eprintln!("unknown scenario {other}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut p = Pair::new(scenario, program_id, (pa, &ea), (pb, &eb));
+    p.strict_logs = strict_logs;
+    p.variants = if args.iter().any(|a| a == "--variants-all") { 2 } else if args.iter().any(|a| a == "--variants") { 1 } else { 0 };
+    if p.variants > 0 {
+        // variants carry made-up signatures
+        p.a = p.a.clone().with_sigverify(false);
+        p.b = p.b.clone().with_sigverify(false);
+    }
+    if let Some(i) = args.iter().position(|a| a == "--skeleton") {
+        let extra = codes(&args);
+        p.skeleton = Some(sol2lean_harness::replay::Skeleton::for_profile(&args[i + 1], 999999, &extra));
+    }
+    if mainnet_rent {
+        // Mainnet's Rent sysvar: 2540 lamports/byte-year at threshold 2.0 (5080 per byte).
+        p.both(|svm| {
+            #[allow(deprecated)]
+            svm.set_sysvar(&solana_rent::Rent { lamports_per_byte: 2540, exemption_threshold: 2.0f64.to_le_bytes(), burn_percent: 50 })
+        });
+        p.report.scenario.push_str(" (mainnet rent)");
+    }
+    match scenario.as_str() {
+        "anchor-vault" => scenarios::anchor_vault::run(&mut p),
+        "escrow" => scenarios::escrow::run(&mut p),
+        "token-swap" => scenarios::token_swap::run(&mut p),
+        "favorites" => scenarios::dynamic::run_favorites(&mut p),
+        "realloc" => scenarios::dynamic::run_realloc(&mut p),
+        "multisig" => scenarios::multisig::run(&mut p),
+        _ => unreachable!(),
+    }
+    print_report(&p.report);
+    if let Some(path) = json {
+        std::fs::write(&path, serde_json::to_string_pretty(&p.report).unwrap()).unwrap();
+    }
+    if p.report.hard_divergences() == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}
+
+/// `--validation-codes 6000,6003`: program error codes raised by constraints (`@ MyError`), which
+/// the skeleton rule must count as validation failures (the generator lists them in Report.json).
+fn codes(args: &[String]) -> Vec<(u32, u32)> {
+    args.iter()
+        .position(|a| a == "--validation-codes")
+        .and_then(|i| args.get(i + 1))
+        .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).map(|c| (c, c)).collect())
+        .unwrap_or_default()
+}

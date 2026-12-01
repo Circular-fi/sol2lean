@@ -1,0 +1,87 @@
+{
+ "profile": "1.2",
+ "checks": [
+  {
+   "id": "SetFavorites.user.signer-type",
+   "instruction": "SetFavorites",
+   "account": "user",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "SetFavorites.system_program.program",
+   "instruction": "SetFavorites",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "SetFavorites.favorites.init-seeds",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "SetFavorites.favorites.init",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram / discriminator"
+  },
+  {
+   "id": "SetFavorites.favorites.init-space",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init-space",
+   "error": "constraintSpace"
+  },
+  {
+   "id": "SetFavorites.favorites.init-owner",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init-owner",
+   "error": "constraintOwner"
+  },
+  {
+   "id": "SetFavorites.favorites.init-rent",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "init-rent",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "SetFavorites.favorites.mut",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SetFavorites.favorites.rent_exempt",
+   "instruction": "SetFavorites",
+   "account": "favorites",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "SetFavorites.user.mut",
+   "instruction": "SetFavorites",
+   "account": "user",
+   "constraint": "mut",
+   "error": "constraintMut"
+  }
+ ],
+ "holes": [],
+ "proofs": {
+  "fields_with_theorem": 1,
+  "fields": 2,
+  "not_covered": [
+   {
+    "function": "conSetFavorites_favorites",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   }
+  ]
+ },
+ "validation_codes": []
+}

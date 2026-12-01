@@ -1,0 +1,1347 @@
+{
+  "anchor": "1.2.1",
+  "parser": "anchor-syn 1.2.2",
+  "name": "swap_example",
+  "program_id": "UPxp2moQFWsGqfFd3ynqG2W9mj9CTjH68NN2bYUAqV1",
+  "instructions": [
+    {
+      "name": "create_amm",
+      "args": [
+        {
+          "name": "id",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "fee",
+          "ty": "u16"
+        }
+      ],
+      "accounts": "CreateAmm"
+    },
+    {
+      "name": "create_pool",
+      "args": [],
+      "accounts": "CreatePool"
+    },
+    {
+      "name": "deposit_liquidity",
+      "args": [
+        {
+          "name": "amount_a",
+          "ty": "u64"
+        },
+        {
+          "name": "amount_b",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "DepositLiquidity"
+    },
+    {
+      "name": "withdraw_liquidity",
+      "args": [
+        {
+          "name": "amount",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "WithdrawLiquidity"
+    },
+    {
+      "name": "swap_exact_tokens_for_tokens",
+      "args": [
+        {
+          "name": "swap_a",
+          "ty": "bool"
+        },
+        {
+          "name": "input_amount",
+          "ty": "u64"
+        },
+        {
+          "name": "min_output_amount",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "SwapExactTokensForTokens"
+    }
+  ],
+  "accounts": {
+    "CreateAmm": {
+      "ix_args": [
+        {
+          "name": "id",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "fee",
+          "ty": "u16"
+        }
+      ],
+      "fields": [
+        {
+          "name": "amm",
+          "kind": "Account",
+          "inner": "Amm",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": "Amm :: LEN",
+              "seeds": {
+                "list": [
+                  "id . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "id . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "fee < 10000",
+              "error": "TutorialError :: InvalidFee"
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "admin",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "CreatePool": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "amm",
+          "kind": "Account",
+          "inner": "Amm",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "amm . id . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "pool",
+          "kind": "Account",
+          "inner": "Pool",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": "Pool :: LEN",
+              "seeds": {
+                "list": [
+                  "amm . key () . as_ref ()",
+                  "mint_a . key () . as_ref ()",
+                  "mint_b . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "amm . key () . as_ref ()",
+                "mint_a . key () . as_ref ()",
+                "mint_b . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "pool_authority",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "amm . key () . as_ref ()",
+                "mint_a . key () . as_ref ()",
+                "mint_b . key () . as_ref ()",
+                "AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "mint_liquidity",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": null,
+              "seeds": {
+                "list": [
+                  "amm . key () . as_ref ()",
+                  "mint_a . key () . as_ref ()",
+                  "mint_b . key () . as_ref ()",
+                  "LIQUIDITY_SEED"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "mint",
+              "args": {
+                "authority": "pool_authority",
+                "decimals": "6"
+              }
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "amm . key () . as_ref ()",
+                "mint_a . key () . as_ref ()",
+                "mint_b . key () . as_ref ()",
+                "LIQUIDITY_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "mint_a",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "mint_b",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "pool_account_a",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "pool_authority",
+                "mint": "mint_a"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "pool_account_b",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "pool_authority",
+                "mint": "mint_b"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "DepositLiquidity": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "pool",
+          "kind": "Account",
+          "inner": "Pool",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "pool . amm . as_ref ()",
+                "pool . mint_a . key () . as_ref ()",
+                "pool . mint_b . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "has_one",
+              "target": "mint_a",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "mint_b",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "pool_authority",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "pool . amm . as_ref ()",
+                "mint_a . key () . as_ref ()",
+                "mint_b . key () . as_ref ()",
+                "AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "depositor",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "mint_liquidity",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "pool . amm . as_ref ()",
+                "mint_a . key () . as_ref ()",
+                "mint_b . key () . as_ref ()",
+                "LIQUIDITY_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "mint_a",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "mint_b",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "pool_account_a",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "pool_authority",
+              "mint": "mint_a",
+              "token_program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "pool_account_b",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "pool_authority",
+              "mint": "mint_b",
+              "token_program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "depositor_account_liquidity",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "payer",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "depositor",
+                "mint": "mint_liquidity"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "depositor_account_a",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "depositor",
+              "mint": "mint_a",
+              "token_program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "depositor_account_b",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "depositor",
+              "mint": "mint_b",
+              "token_program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "SwapExactTokensForTokens": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "amm",
+          "kind": "Account",
+          "inner": "Amm",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "amm . id . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "pool",
+          "kind": "Account",
+          "inner": "Pool",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "pool . amm . as_ref ()",
+                "pool . mint_a . key () . as_ref ()",
+                "pool . mint_b . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "has_one",
+              "target": "amm",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "mint_a",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "mint_b",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "pool_authority",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "pool . amm . as_ref ()",
+                "mint_a . key () . as_ref ()",
+                "mint_b . key () . as_ref ()",
+                "AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "trader",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "mint_a",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "mint_b",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "pool_account_a",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "pool_authority",
+              "mint": "mint_a",
+              "token_program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "pool_account_b",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "pool_authority",
+              "mint": "mint_b",
+              "token_program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "trader_account_a",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "payer",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "trader",
+                "mint": "mint_a"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "trader_account_b",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "payer",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "trader",
+                "mint": "mint_b"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "WithdrawLiquidity": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "amm",
+          "kind": "Account",
+          "inner": "Amm",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "amm . id . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "pool",
+          "kind": "Account",
+          "inner": "Pool",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "pool . amm . as_ref ()",
+                "pool . mint_a . key () . as_ref ()",
+                "pool . mint_b . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "has_one",
+              "target": "mint_a",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "mint_b",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "pool_authority",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "pool . amm . as_ref ()",
+                "mint_a . key () . as_ref ()",
+                "mint_b . key () . as_ref ()",
+                "AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "depositor",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "mint_liquidity",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "pool . amm . as_ref ()",
+                "mint_a . key () . as_ref ()",
+                "mint_b . key () . as_ref ()",
+                "LIQUIDITY_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "mint_a",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "mint_b",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "pool_account_a",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "pool_authority",
+              "mint": "mint_a",
+              "token_program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "pool_account_b",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "pool_authority",
+              "mint": "mint_b",
+              "token_program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "depositor_account_liquidity",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "depositor",
+              "mint": "mint_liquidity",
+              "token_program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "depositor_account_a",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "payer",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "depositor",
+                "mint": "mint_a"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "depositor_account_b",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "payer",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "depositor",
+                "mint": "mint_b"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "Amm",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "admin",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "fee",
+          "ty": "u16"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Pool",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "amm",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "mint_a",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "mint_b",
+          "ty": "Pubkey"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": {
+    "name": "TutorialError",
+    "offset": 6000,
+    "codes": [
+      {
+        "name": "InvalidFee",
+        "code": 6000,
+        "msg": "Invalid fee value"
+      },
+      {
+        "name": "InvalidMint",
+        "code": 6001,
+        "msg": "Invalid mint for the pool"
+      },
+      {
+        "name": "DepositTooSmall",
+        "code": 6002,
+        "msg": "Depositing too little liquidity"
+      },
+      {
+        "name": "OutputTooSmall",
+        "code": 6003,
+        "msg": "Output is below the minimum expected"
+      },
+      {
+        "name": "InvariantViolated",
+        "code": 6004,
+        "msg": "Invariant does not hold"
+      },
+      {
+        "name": "MathOverflow",
+        "code": 6005,
+        "msg": "Math overflowed"
+      },
+      {
+        "name": "InvalidPoolState",
+        "code": 6006,
+        "msg": "Pool must have reserves of both tokens"
+      }
+    ]
+  },
+  "consts": {
+    "AUTHORITY_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"authority\""
+    },
+    "Amm::LEN": {
+      "ty": "usize",
+      "expr": "8 + 32 + 32 + 2"
+    },
+    "LIQUIDITY_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"liquidity\""
+    },
+    "MINIMUM_LIQUIDITY": {
+      "ty": "u64",
+      "expr": "100"
+    },
+    "Pool::LEN": {
+      "ty": "usize",
+      "expr": "8 + 32 + 32 + 32"
+    }
+  },
+  "fns": {
+    "create_amm": {
+      "params": [
+        "ctx",
+        "id",
+        "fee"
+      ],
+      "body": "instructions :: create_amm (ctx , id , fee)"
+    },
+    "create_pool": {
+      "params": [
+        "ctx"
+      ],
+      "body": "instructions :: create_pool (ctx)"
+    },
+    "deposit_liquidity": {
+      "params": [
+        "ctx",
+        "amount_a",
+        "amount_b"
+      ],
+      "body": "instructions :: deposit_liquidity (ctx , amount_a , amount_b)"
+    },
+    "swap_exact_tokens_for_tokens": {
+      "params": [
+        "ctx",
+        "swap_a",
+        "input_amount",
+        "min_output_amount"
+      ],
+      "body": "instructions :: swap_exact_tokens_for_tokens (ctx , swap_a , input_amount , min_output_amount)"
+    },
+    "withdraw_liquidity": {
+      "params": [
+        "ctx",
+        "amount"
+      ],
+      "body": "instructions :: withdraw_liquidity (ctx , amount)"
+    }
+  },
+  "logs": [
+    "Traded {} tokens ({} after fees) for {}"
+  ]
+}

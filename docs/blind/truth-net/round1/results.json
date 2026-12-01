@@ -1,0 +1,77 @@
+{
+ "truth-net-run1": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 254/254 mainnet transactions match, 10189/10374 variants agree (185 explained by a known gap)",
+  "files_changed_besides_handlers": [],
+  "benign_differences": [],
+  "suspicious_tokens": [],
+  "check_runs": 3,
+  "first_passing_run": 3,
+  "runs_by_stage": {
+   "lean✗": 2,
+   "differential✓": 1
+  },
+  "handler_lines": 634,
+  "cu_vs_original_median": 0.67,
+  "cu_reference_handlers_median": null,
+  "times": [
+   "19:51:49",
+   "19:52:49"
+  ],
+  "agent_minutes": 10.4,
+  "agent_tokens": 239996,
+  "final_state_vs_mainnet": "152/152 identical",
+  "soft_float_vs_ieee": "872/872",
+  "note": "Every Lean-stage failure came from the shared session scratchpad (runs overwrote each other's helper files); the first compiling build passed the differential. See docs/blind/REPORT.md."
+ },
+ "truth-net-run2": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 254/254 mainnet transactions match, 10189/10374 variants agree (185 explained by a known gap)",
+  "files_changed_besides_handlers": [],
+  "benign_differences": [],
+  "suspicious_tokens": [],
+  "check_runs": 3,
+  "first_passing_run": 3,
+  "runs_by_stage": {
+   "lean✗": 2,
+   "differential✓": 1
+  },
+  "handler_lines": 700,
+  "cu_vs_original_median": 0.67,
+  "cu_reference_handlers_median": null,
+  "times": [
+   "19:50:52",
+   "19:53:22"
+  ],
+  "agent_minutes": 10.9,
+  "agent_tokens": 251680,
+  "final_state_vs_mainnet": "152/152 identical",
+  "soft_float_vs_ieee": "872/872",
+  "note": "Every Lean-stage failure came from the shared session scratchpad (runs overwrote each other's helper files); the first compiling build passed the differential. See docs/blind/REPORT.md."
+ },
+ "truth-net-run3": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 254/254 mainnet transactions match, 10189/10374 variants agree (185 explained by a known gap)",
+  "files_changed_besides_handlers": [],
+  "benign_differences": [],
+  "suspicious_tokens": [],
+  "check_runs": 2,
+  "first_passing_run": 2,
+  "runs_by_stage": {
+   "lean✗": 1,
+   "differential✓": 1
+  },
+  "handler_lines": 653,
+  "cu_vs_original_median": 0.67,
+  "cu_reference_handlers_median": null,
+  "times": [
+   "19:50:36",
+   "19:51:51"
+  ],
+  "agent_minutes": 9.5,
+  "agent_tokens": 237405,
+  "final_state_vs_mainnet": "152/152 identical",
+  "soft_float_vs_ieee": "832/872 (the 40 others: a = 0, unreachable from its handler)",
+  "note": "Every Lean-stage failure came from the shared session scratchpad (runs overwrote each other's helper files); the first compiling build passed the differential. See docs/blind/REPORT.md."
+ }
+}

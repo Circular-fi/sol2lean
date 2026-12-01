@@ -1,0 +1,102 @@
+[
+ {
+  "id": "R1",
+  "what": "realloc: no refund when shrinking",
+  "file": "Sol2Lean/Constraints.lean",
+  "find": "      AccountView.setLamports payer (pl + amt)\n      AccountView.setLamports acc ((\u2190 AccountView.lamports acc) - amt)\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "update \"hi\" (shrink)",
+   "update \"ho\" (same size)",
+   "update \"\" (empty)"
+  ]
+ },
+ {
+  "id": "R2",
+  "what": "realloc: growth tops up the full minimum",
+  "file": "Sol2Lean/Constraints.lean",
+  "find": "        sysTransfer sys payer acc (minBal - lam) 0 0\n",
+  "replace": "        sysTransfer sys payer acc minBal 0 0\n",
+  "result": "killed",
+  "caught_by": [
+   "update \"hello world\" (grow)",
+   "update 1000 bytes",
+   "update valid multi-byte"
+  ]
+ },
+ {
+  "id": "R3",
+  "what": "realloc: payer == account allowed",
+  "file": "Sol2Lean/Constraints.lean",
+  "find": "    SolanaM.require (!same) Err.invalidArgument\n    let minBal \u2190 rentMinBalance space\n    let lam \u2190 AccountView.lamports acc\n",
+  "replace": "    let minBal \u2190 rentMinBalance space\n    let lam \u2190 AccountView.lamports acc\n",
+  "result": "killed",
+  "caught_by": [
+   "update, payer is the message account (grow)"
+  ]
+ },
+ {
+  "id": "R4",
+  "what": "resize: growth not zero-filled",
+  "file": "Sol2Lean/Constraints.lean",
+  "find": "      memset (AccountView.dataPtr acc + old) 0 (newLen - old)\n",
+  "replace": "      pure ()\n",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "R5",
+  "what": "init: ConstraintSigner removed",
+  "find": "  chkSignerConstraint msg\n",
+  "replace": "",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "R6",
+  "what": "update: stored message not validated",
+  "find": "  chkProgramAccount msg progId discAcctMessage 0 true\n  validateMessage msg\n",
+  "replace": "  chkProgramAccount msg progId discAcctMessage 0 true\n",
+  "result": "killed",
+  "caught_by": [
+   "synthetic: stored length past the end",
+   "synthetic: stored invalid UTF-8",
+   "synthetic: shrink an under-funded account (Rust panics) diverge"
+  ]
+ },
+ {
+  "id": "R7",
+  "what": "panic replaced by an error code",
+  "file": "Sol2Lean/Core.lean",
+  "find": "  LeanSVM.abort\n  SolanaM.fail 1\n",
+  "replace": "  SolanaM.fail Err.arithmeticOverflow\n",
+  "result": "killed",
+  "caught_by": [
+   "synthetic: shrink an under-funded account (Rust panics) diverge"
+  ]
+ },
+ {
+  "id": "R8",
+  "what": "space without the length prefix",
+  "find": "@[inline] def requiredSpace (len : UInt64) : UInt64 := 12 + len",
+  "replace": "@[inline] def requiredSpace (len : UInt64) : UInt64 := 8 + len",
+  "result": "killed",
+  "caught_by": [
+   "initialize \"hello\"",
+   "update \"hello world\" (grow)",
+   "update \"hi\" (shrink)"
+  ]
+ },
+ {
+  "id": "R9",
+  "what": "update: mut check removed",
+  "find": "  anchorRealloc sys payer msg (requiredSpace n)\n  chkMut msg\n",
+  "replace": "  anchorRealloc sys payer msg (requiredSpace n)\n",
+  "result": "killed",
+  "caught_by": [
+   "update, message read-only (same size)",
+   "update, message read-only (shrink)"
+  ]
+ }
+]

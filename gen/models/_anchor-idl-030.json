@@ -1,0 +1,441 @@
+{
+  "anchor": "0.30.1",
+  "parser": "anchor-syn 1.2.2",
+  "name": "anchor_idl",
+  "program_id": "11111111111111111111111111111111",
+  "instructions": [
+    {
+      "name": "idl_create_account",
+      "args": [
+        {
+          "name": "data_len",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "IdlCreateAccounts"
+    },
+    {
+      "name": "idl_create_buffer",
+      "args": [],
+      "accounts": "IdlCreateBuffer"
+    },
+    {
+      "name": "idl_write",
+      "args": [
+        {
+          "name": "data",
+          "ty": "Vec < u8 >"
+        }
+      ],
+      "accounts": "IdlAccounts"
+    },
+    {
+      "name": "idl_set_buffer",
+      "args": [],
+      "accounts": "IdlSetBuffer"
+    },
+    {
+      "name": "idl_set_authority",
+      "args": [
+        {
+          "name": "new_authority",
+          "ty": "Pubkey"
+        }
+      ],
+      "accounts": "IdlAccounts"
+    },
+    {
+      "name": "idl_close_account",
+      "args": [],
+      "accounts": "IdlCloseAccount"
+    },
+    {
+      "name": "idl_resize_account",
+      "args": [
+        {
+          "name": "data_len",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "IdlResizeAccount"
+    }
+  ],
+  "accounts": {
+    "IdlAccounts": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "idl",
+          "kind": "Account",
+          "inner": "IdlAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "authority . key != & ERASED_AUTHORITY",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "IdlCloseAccount": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "account",
+          "kind": "Account",
+          "inner": "IdlAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "sol_destination"
+            }
+          ]
+        },
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "authority . key != & ERASED_AUTHORITY",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "sol_destination",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "IdlCreateAccounts": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "from",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "signer",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "to",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "base",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "program",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "executable"
+            }
+          ]
+        }
+      ]
+    },
+    "IdlCreateBuffer": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "buffer",
+          "kind": "Account",
+          "inner": "IdlAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "zeroed"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "authority . key != & ERASED_AUTHORITY",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "IdlResizeAccount": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "idl",
+          "kind": "Account",
+          "inner": "IdlAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "authority . key != & ERASED_AUTHORITY",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "IdlSetBuffer": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "buffer",
+          "kind": "Account",
+          "inner": "IdlAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "buffer . authority == idl . authority",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "idl",
+          "kind": "Account",
+          "inner": "IdlAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "authority . key != & ERASED_AUTHORITY",
+              "error": null
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "IdlAccount",
+      "init_space": false,
+      "attr": "account",
+      "namespace": "internal",
+      "fields": [
+        {
+          "name": "authority",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "data_len",
+          "ty": "u32"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": null,
+  "consts": {
+    "ERASED_AUTHORITY": {
+      "ty": "Pubkey",
+      "expr": "Pubkey :: new_from_array ([0u8 ; 32])"
+    }
+  },
+  "fns": {
+    "idl_close_account": {
+      "params": [
+        "ctx"
+      ],
+      "body": "Ok (())"
+    },
+    "idl_create_account": {
+      "params": [
+        "ctx",
+        "data_len"
+      ],
+      "body": "Ok (())"
+    },
+    "idl_create_buffer": {
+      "params": [
+        "ctx"
+      ],
+      "body": "Ok (())"
+    },
+    "idl_resize_account": {
+      "params": [
+        "ctx",
+        "data_len"
+      ],
+      "body": "Ok (())"
+    },
+    "idl_set_authority": {
+      "params": [
+        "ctx",
+        "new_authority"
+      ],
+      "body": "Ok (())"
+    },
+    "idl_set_buffer": {
+      "params": [
+        "ctx"
+      ],
+      "body": "Ok (())"
+    },
+    "idl_write": {
+      "params": [
+        "ctx",
+        "data"
+      ],
+      "body": "Ok (())"
+    }
+  }
+}

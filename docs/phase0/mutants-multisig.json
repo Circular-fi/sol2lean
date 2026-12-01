@@ -1,0 +1,14 @@
+[
+ {"id":"MS1","what":"set_owners: threshold/nonce written at their old offsets (no shift)","find":"  wrBytes wr owners' (32 * n')\n  wrU64 wr th'\n  wrU8 wr nonce.toUInt8\n","replace":"  wrBytes wr owners' (32 * n')\n  let thAddr ← loadU64 m 32\n  storeU64 thAddr 0 th'\n  storeU8 thAddr 8 nonce.toUInt8\n"},
+ {"id":"MS2","what":"approve: no bound check (writes past signers)","find":"  if idx >= (← loadU64 t 40) then rustPanic\n","replace":""},
+ {"id":"MS3","what":"execute: no cached-copy write-back (in-place did_execute only)","find":"  memcpy dp snap snapLen\n  storeU8 dp (snapLen - 1) 1\n","replace":"  storeU8 dp (snapLen - 1) 1\n"},
+ {"id":"MS4","what":"execute: multisig signer keeps its stored flags","find":"    if ← pubkeyEq e signerKey then\n      storeU8 mp 8 0\n      storeU8 mp 9 1\n    else\n","replace":"    if false then\n      storeU8 mp 8 0\n      storeU8 mp 9 1\n    else\n"},
+ {"id":"MS5","what":"stored bools not validated","file":"Sol2Lean/Borsh.lean","find":"  let b ← rdU8 r err\n  SolanaM.require (b <= 1) err\n  return b == 1\n","replace":"  let b ← rdU8 r err\n  return b == 1\n"},
+ {"id":"MS6","what":"zero constraint: discriminator not checked","file":"Sol2Lean/Accounts.lean","find":"  requireA ((← AccountView.readDataU64 acc 0) == 0) AErr.constraintZero\n","replace":""},
+ {"id":"MS7","what":"set_owners: threshold not lowered","find":"  let th' := if n' < th then n' else th\n","replace":"  let th' := th\n"},
+ {"id":"MS8","what":"execute: every signer slot counted","find":"    countTrue p (i + 1) (if b == 1 then acc + 1 else acc) (s - 1)\n","replace":"    countTrue p (i + 1) (acc + 1) (s - 1)\n"},
+ {"id":"MS9","what":"approve: has_one multisig removed","find":"  chkMut tx\n  chkHasOne (AccountView.dataPtr tx + 8) ms\n  -- handler: `signers[owner_index] = true`","replace":"  chkMut tx\n  -- handler: `signers[owner_index] = true`"},
+ {"id":"MS10","what":"create_transaction: proposer not pre-approved","find":"  storeU8 sig idx 1\n","replace":""},
+ {"id":"MS11","what":"execute: last remaining account not passed","find":"  writeInfos w infos 0 rem\n","replace":"  writeInfos w infos 0 (rem - 1)\n"},
+ {"id":"MS12","what":"change_threshold: bound uses < instead of <=","find":"  requireA (th <= (← loadU64 m 0)) errInvalidThreshold\n","replace":"  requireA (th < (← loadU64 m 0)) errInvalidThreshold\n"}
+]

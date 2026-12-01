@@ -1,0 +1,124 @@
+/-
+  Sol2Lean.Core
+  Basics shared by every port: Anchor error codes as program results, constant-key comparisons,
+  and the account walker that reproduces Anchor's sequential `try_accounts` consumption,
+  duplicates included.
+-/
+import LeanSVM
+import Sol2Lean.Ids
+import Sol2Lean.Anchor.ErrorCode
+
+open LeanSVM
+
+namespace Sol2Lean
+
+/-- Anchor `ErrorCode` / user `#[error_code]` number as the program's `u64` result
+    (`ProgramError::Custom(code)`). -/
+@[inline] def aerr (code : UInt32) : UInt64 := Err.custom code
+
+/-- Fail with Anchor error `code` unless `cond`. -/
+@[inline] def requireA (cond : Bool) (code : UInt32) : SolanaM Unit :=
+  SolanaM.require cond (aerr code)
+
+/-- The 32-byte key at `p` equals the constant `w0..w3` (little-endian words). -/
+@[inline] def keyIs (p : Ptr) (w0 w1 w2 w3 : UInt64) : SolanaM Bool := do
+  let a ← loadU64 p 0
+  let b ← loadU64 p 8
+  let c ← loadU64 p 16
+  let d ← loadU64 p 24
+  return a == w0 && b == w1 && c == w2 && d == w3
+
+@[inline] def isSystemKey (p : Ptr) : SolanaM Bool := keyIs p Ids.systemW0 Ids.systemW1 Ids.systemW2 Ids.systemW3
+@[inline] def isTokenKey (p : Ptr) : SolanaM Bool := keyIs p Ids.tokenW0 Ids.tokenW1 Ids.tokenW2 Ids.tokenW3
+@[inline] def isToken2022Key (p : Ptr) : SolanaM Bool :=
+  keyIs p Ids.token2022W0 Ids.token2022W1 Ids.token2022W2 Ids.token2022W3
+@[inline] def isAtaKey (p : Ptr) : SolanaM Bool := keyIs p Ids.ataW0 Ids.ataW1 Ids.ataW2 Ids.ataW3
+
+/-- Write the constant key `w0..w3` at `dst`. -/
+@[inline] def storeKey (dst : Ptr) (w0 w1 w2 w3 : UInt64) : SolanaM Unit := do
+  storeU64 dst 0 w0
+  storeU64 dst 8 w1
+  storeU64 dst 16 w2
+  storeU64 dst 24 w3
+
+/-! ### Account walker
+
+Anchor consumes `accounts[0]`, `accounts[1]`, … in field order and fails with
+`AccountNotEnoughKeys` when the slice runs out. A serialized duplicate entry (`dup != 0xFF`)
+designates the account at an earlier index, so the walker keeps a table of resolved views.
+
+Walker buffer layout (`walkBytes` bytes, on the caller's stack, or `walkBytesFor n` anywhere):
+`[0] capacity · [8] cursor · [16] index · [24] remaining · [32 + 8*i] view of account i`. -/
+
+/-- Accounts a walker can resolve (Anchor structs of up to 24 accounts). -/
+abbrev walkMax : UInt64 := 24
+abbrev walkBytes : UInt64 := 32 + 8 * 24
+
+/-- Bytes of a walker that can resolve `n` accounts. -/
+@[inline] def walkBytesFor (n : UInt64) : UInt64 := 32 + 8 * n
+
+/-- Start walking the accounts of the serialized `input`, resolving up to `cap` of them
+    (duplicates refer to earlier indices, so `cap` only bounds how far the walk goes). -/
+@[inline] def walkInitCap (w input cap : Ptr) : SolanaM Unit := do
+  let n ← loadU64 input 0
+  storeU64 w 0 cap
+  storeU64 w 8 (input + 8)
+  storeU64 w 16 0
+  storeU64 w 24 n
+
+/-- Start walking the accounts of the serialized `input` (capacity `walkMax`). -/
+@[inline] def walkInit (w input : Ptr) : SolanaM Unit := do
+  let n ← loadU64 input 0
+  storeU64 w 0 walkMax
+  storeU64 w 8 (input + 8)
+  storeU64 w 16 0
+  storeU64 w 24 n
+
+/-- Next account, resolving duplicates; fails with `err` when none is left. -/
+@[noinline] def nextAccE (w : Ptr) (err : UInt64) : SolanaM AccountView := do
+  let rem ← loadU64 w 24
+  SolanaM.require (rem != 0) err
+  let cur ← loadU64 w 8
+  let idx ← loadU64 w 16
+  SolanaM.require (idx < (← loadU64 w 0)) Err.notEnoughAccountKeys
+  let d ← loadU8 cur 0
+  let acc ← if d == ABI.nonDupMarker then pure cur else loadU64 (w + 32) (d.toUInt64 * 8)
+  storeU64 (w + 32) (idx * 8) acc
+  let nxt ← AccountView.nextCursor cur
+  storeU64 w 8 nxt
+  storeU64 w 16 (idx + 1)
+  storeU64 w 24 (rem - 1)
+  return acc
+
+/-! ### Rust panics -/
+
+/-- Where the Rust program would panic (`unwrap` on `None`, failed `checked_*().unwrap()`, …):
+    the `abort` syscall (patched into lean-svm) ends the instruction with
+    `ProgramFailedToComplete`, as a Rust panic does. In the `SvmState` model it is a failure. -/
+@[noinline] def rustPanic : SolanaM Unit := do
+  LeanSVM.abort
+  SolanaM.fail 1
+
+/-- Accounts left after the declared ones (`ctx.remaining_accounts.len()`). -/
+@[inline] def walkRemaining (w : Ptr) : SolanaM UInt64 := loadU64 w 24
+
+/-- Next account; `AccountNotEnoughKeys` (Anchor ≥ 0.29 numbering, 3005) when none is left. -/
+@[inline] def nextAcc (w : Ptr) : SolanaM AccountView := nextAccE w (aerr AErr.accountNotEnoughKeys)
+
+/-- `&accounts[0]` without a length check (old Anchor codegen for `init`/`zero` fields): a Rust
+    index panic when no account is left. -/
+@[noinline] def nextAccPanic (w : Ptr) : SolanaM AccountView := do
+  if (← loadU64 w 24) == 0 then rustPanic
+  nextAccE w 1
+
+/-! ### Instruction data -/
+
+/-- Little-endian `u64` of the first 8 bytes of instruction data (callers check `len ≥ 8`). -/
+@[inline] def ixDisc (ix : LeanSVM.ByteSlice) : SolanaM UInt64 := loadU64 ix.ptr 0
+
+/-- Anchor's IDL instruction tag (`anchor_lang::idl::IDL_IX_TAG`, LE). -/
+abbrev idlIxTag : UInt64 := 0x0a69e9a778bcf440
+/-- Anchor's event-CPI instruction tag (`anchor_lang::event::EVENT_IX_TAG`, LE). -/
+abbrev eventIxTag : UInt64 := 0x1d9acb512ea545e4
+
+end Sol2Lean

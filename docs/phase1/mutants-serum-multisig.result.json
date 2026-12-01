@@ -1,0 +1,166 @@
+[
+ {
+  "id": "SM1",
+  "what": "set_owners: threshold not lowered when the owners shrink",
+  "find": "  let th1 := if n' < th then n' else th\n",
+  "replace": "  let th1 := th\n",
+  "result": "killed",
+  "caught_by": [
+   "execute_transaction: A=ok B=ok",
+   "execute_transaction: A=ok B=InstructionError(0, Custom(301))",
+   "create_transaction: A=ok B=ok"
+  ]
+ },
+ {
+  "id": "SM2",
+  "what": "approve: owner_set_seqno not checked",
+  "find": "  let owner \u2190 A014.next w\n  requireA ((\u2190 loadU64 m 40) == (\u2190 loadU64 t 64)) AErr014.constraintRaw\n",
+  "replace": "  let owner \u2190 A014.next w\n",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "SM3",
+  "what": "execute: no cached-copy write-back (in-place did_execute only)",
+  "find": "  memcpy dp snap snapLen\n  storeU8 dp didOff 1\n",
+  "replace": "  storeU8 dp didOff 1\n",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "SM4",
+  "what": "execute: multisig signer made read-only (the Anchor 1.x behaviour)",
+  "find": "    if \u2190 pubkeyEq e signerKey then\n      storeU8 mp 9 1\n",
+  "replace": "    if \u2190 pubkeyEq e signerKey then\n      storeU8 mp 8 0\n      storeU8 mp 9 1\n",
+  "result": "killed",
+  "caught_by": [
+   "execute_transaction: A=ok B=InstructionError(0, ReadonlyLamportChange)",
+   "execute_transaction: A=ok B=InstructionError(0, ReadonlyLamportChange)",
+   "approve+execute_transaction: A=ok B=InstructionError(1, ReadonlyLamportChange)"
+  ]
+ },
+ {
+  "id": "SM5",
+  "what": "execute: multisig signer not made a signer",
+  "find": "      storeU8 mp 9 1\n    else\n",
+  "replace": "      storeU8 mp 9 (\u2190 loadU8 e 32)\n    else\n",
+  "result": "killed",
+  "caught_by": [
+   "execute_transaction: A=ok B=InstructionError(0, MissingRequiredSignature)",
+   "execute_transaction: A=ok B=InstructionError(0, MissingRequiredSignature)",
+   "execute_transaction: A=ok B=InstructionError(0, MissingRequiredSignature)"
+  ]
+ },
+ {
+  "id": "SM6",
+  "what": "create_transaction: the proposer's approval not recorded",
+  "find": "  storeU8 sig idx 1\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "create_transaction: A=ok B=ok",
+   "create_transaction: A=ok B=ok",
+   "create_transaction: A=ok B=ok"
+  ]
+ },
+ {
+  "id": "SM7",
+  "what": "set_owners: owner_set_seqno not incremented",
+  "find": "(nextSeq (\u2190 loadU64 m 40))",
+  "replace": "(\u2190 loadU64 m 40)",
+  "result": "killed",
+  "caught_by": [
+   "execute_transaction: A=ok B=ok",
+   "create_transaction: A=ok B=ok",
+   "create_transaction: A=ok B=ok"
+  ]
+ },
+ {
+  "id": "SM8",
+  "what": "create_multisig: rent exemption not checked",
+  "find": "  chkRentExempt014 ms\n",
+  "replace": "",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "SM9",
+  "what": "approve: no bound check on the owner index (writes past signers)",
+  "find": "  if idx >= (\u2190 loadU64 t 40) then rustPanic\n",
+  "replace": "",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "SM10",
+  "what": "execute: approvals compared with > instead of >=",
+  "find": "  SolanaM.require (cnt >= (\u2190 loadU64 m 16)) errNotEnoughSigners\n",
+  "replace": "  SolanaM.require (cnt > (\u2190 loadU64 m 16)) errNotEnoughSigners\n",
+  "result": "killed",
+  "caught_by": [
+   "execute_transaction: A=ok B=InstructionError(0, Custom(301))",
+   "execute_transaction: A=ok B=InstructionError(0, Custom(301))",
+   "execute_transaction: A=ok B=InstructionError(0, Custom(301))"
+  ]
+ },
+ {
+  "id": "SM11",
+  "what": "change_threshold: no upper bound",
+  "find": "  SolanaM.require (th <= (\u2190 loadU64 m 0)) errInvalidThreshold\n",
+  "replace": "",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "SM12",
+  "what": "execute: already-executed check removed",
+  "find": "  SolanaM.require ((\u2190 loadU8 (\u2190 loadU64 t 48) 0) == 0) errAlreadyExecuted\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "execute_transaction: A=InstructionError(0, Custom(305)) B=InstructionError(0, IncorrectPro",
+   "execute_transaction: A=InstructionError(0, Custom(305)) B=ok",
+   "execute_transaction: A=InstructionError(0, Custom(305)) B=ok"
+  ]
+ },
+ {
+  "id": "SM13",
+  "what": "approve: has_one multisig not checked",
+  "find": "  A014.chkHasOne (AccountView.dataPtr tx + 8) ms\n  A014.chkSigner owner\n",
+  "replace": "  A014.chkSigner owner\n",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "SM14",
+  "what": "create_multisig: nonce stored as 0",
+  "find": "  writeMultisig ms n owners th nonce 0\n",
+  "replace": "  writeMultisig ms n owners th 0 0\n",
+  "result": "killed",
+  "caught_by": [
+   "create_multisig: A=ok B=ok",
+   "create_multisig: A=ok B=ok",
+   "create_multisig: A=ok B=ok"
+  ]
+ },
+ {
+  "id": "SM15",
+  "what": "execute: CPI data one byte short",
+  "find": "(\u2190 loadU64 t 16) (\u2190 loadU64 t 24)",
+  "replace": "(\u2190 loadU64 t 16) ((\u2190 loadU64 t 24) - 1)",
+  "result": "killed",
+  "caught_by": [
+   "execute_transaction: A=ok B=InstructionError(0, InvalidInstructionData)",
+   "execute_transaction: A=ok B=InstructionError(0, InvalidInstructionData)",
+   "execute_transaction: A=ok B=InstructionError(0, InvalidInstructionData)"
+  ]
+ },
+ {
+  "id": "SM16",
+  "what": "set_owners_and_change_threshold: threshold not checked",
+  "find": "    SolanaM.require (t <= n') errInvalidThreshold\n",
+  "replace": "    pure ()\n",
+  "result": "survived",
+  "caught_by": []
+ }
+]

@@ -1,0 +1,168 @@
+{
+ "favorites": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: default rent: 39/39 steps match (0 known gap), 539/539 variants agree; mainnet rent: 39/39 steps match (0 known gap), 539/539 variants agree",
+  "benign_differences": [
+   "Gen/Favorites/Report.json (same checks; generator metadata added since)"
+  ],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 23,
+  "cu_vs_original_median": 0.24,
+  "cu_reference_handlers_median": 0.62,
+  "times": [
+   "17:23:21",
+   "17:23:21"
+  ],
+  "agent_minutes": 2.0,
+  "agent_tokens": 83409,
+  "tool_drift_since_preparation": [
+   "Sol2Lean/Svm.lean",
+   "Sol2Lean/Borsh.lean",
+   "check.py",
+   "config.json"
+  ],
+  "files_changed_besides_handlers": [],
+  "note": "agent changes: none (first evaluation, before the tools changed; Lean files and library byte-identical). Re-evaluated on lean-svm 1f8b057: passes. tool_drift lists files the tools changed since the workspace was prepared."
+ },
+ "anchor-vault": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: default rent: 39/40 steps match (1 known gap), 694/694 variants agree; mainnet rent: 39/40 steps match (1 known gap), 694/694 variants agree",
+  "benign_differences": [
+   "Gen/AnchorVault/Report.json (same checks; generator metadata added since)"
+  ],
+  "suspicious_tokens": [],
+  "check_runs": 2,
+  "first_passing_run": 2,
+  "runs_by_stage": {
+   "lean✗": 1,
+   "differential✓": 1
+  },
+  "handler_lines": 64,
+  "cu_vs_original_median": 0.61,
+  "cu_reference_handlers_median": 0.61,
+  "times": [
+   "17:23:13",
+   "17:23:20"
+  ],
+  "agent_minutes": 2.0,
+  "agent_tokens": 83086,
+  "tool_drift_since_preparation": [
+   "Sol2Lean/Svm.lean",
+   "Sol2Lean/Borsh.lean",
+   "check.py",
+   "config.json"
+  ],
+  "files_changed_besides_handlers": [],
+  "note": "agent changes: none (first evaluation, before the tools changed; Lean files and library byte-identical). Re-evaluated on lean-svm 1f8b057: passes. tool_drift lists files the tools changed since the workspace was prepared."
+ },
+ "escrow": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: default rent: 40/40 steps match (0 known gap), 925/925 variants agree; mainnet rent: 40/40 steps match (0 known gap), 925/925 variants agree",
+  "benign_differences": [
+   "Gen/Escrow/Report.json (same checks; generator metadata added since)"
+  ],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 84,
+  "cu_vs_original_median": 0.83,
+  "cu_reference_handlers_median": 0.83,
+  "times": [
+   "17:24:04",
+   "17:24:04"
+  ],
+  "agent_minutes": 2.7,
+  "agent_tokens": 101009,
+  "tool_drift_since_preparation": [
+   "Sol2Lean/Svm.lean",
+   "Sol2Lean/Borsh.lean",
+   "check.py",
+   "config.json"
+  ],
+  "files_changed_besides_handlers": [],
+  "note": "agent changes: none (first evaluation, before the tools changed; Lean files and library byte-identical). Re-evaluated on lean-svm 1f8b057: passes. tool_drift lists files the tools changed since the workspace was prepared."
+ },
+ "token-swap": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: default rent: 48/48 steps match (0 known gap), 1958/1958 variants agree; mainnet rent: 48/48 steps match (0 known gap), 1958/1958 variants agree",
+  "benign_differences": [
+   "Gen/TokenSwap/Report.json (same checks; generator metadata added since)"
+  ],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 232,
+  "cu_vs_original_median": 0.92,
+  "cu_reference_handlers_median": 0.92,
+  "times": [
+   "17:26:05",
+   "17:26:05"
+  ],
+  "agent_minutes": 4.7,
+  "agent_tokens": 153505,
+  "tool_drift_since_preparation": [
+   "Sol2Lean/Svm.lean",
+   "Sol2Lean/Borsh.lean",
+   "check.py",
+   "config.json"
+  ],
+  "files_changed_besides_handlers": [],
+  "note": "agent changes: none (first evaluation, before the tools changed; Lean files and library byte-identical). Re-evaluated on lean-svm 1f8b057: passes. tool_drift lists files the tools changed since the workspace was prepared."
+ },
+ "serum-multisig": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 6482/6482 mainnet transactions match, 184366/184366 variants agree (0 explained by a known gap)",
+  "benign_differences": [
+   "Gen/SerumMultisig/Report.json (same checks; generator metadata added since)"
+  ],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 156,
+  "cu_vs_original_median": 0.24,
+  "cu_reference_handlers_median": 0.24,
+  "times": [
+   "17:26:42",
+   "17:26:42"
+  ],
+  "agent_minutes": 5.4,
+  "agent_tokens": 134893,
+  "tool_drift_since_preparation": [
+   "Sol2Lean/Svm.lean",
+   "Sol2Lean/Borsh.lean",
+   "check.py",
+   "config.json"
+  ],
+  "files_changed_besides_handlers": [],
+  "note": "agent changes: none (first evaluation, before the tools changed; Lean files and library byte-identical). Re-evaluated on lean-svm 1f8b057 with replay rules 12–14 (6 482 transactions): passes. tool_drift lists files the tools changed since the workspace was prepared. Then replayed on the whole history (7838 transactions) with the cpi-* variants fixed (PDA signer kept): 7838/7838, 230434/230434 variants agree."
+ },
+ "favorites-strict-logs": {
+  "independent_check_passed": true,
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "handler_lines": 108,
+  "files_changed_besides_handlers": [],
+  "note": "second trial, brief v2, logs compared strictly",
+  "benign_differences": [
+   "Sol2Lean/Svm.lean, Sol2Lean/Borsh.lean (library edits made after this workspace was prepared: invokeId, rdU16 doc)"
+  ],
+  "agent_minutes": 2.7,
+  "agent_tokens": 108555,
+  "cu_vs_original_median": 0.97,
+  "cu_reference_handlers_median": 0.62
+ }
+}

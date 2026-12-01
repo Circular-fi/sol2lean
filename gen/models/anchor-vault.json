@@ -1,0 +1,329 @@
+{
+  "anchor": "0.32.1",
+  "parser": "anchor-syn 1.2.2",
+  "name": "anchor_vault",
+  "program_id": "7Ygt9ghxooFNu4aH8TbsNpvXVTZUxQx45Dm6dvYQHKYJ",
+  "instructions": [
+    {
+      "name": "initialize",
+      "args": [],
+      "accounts": "Initialize"
+    },
+    {
+      "name": "deposit",
+      "args": [
+        {
+          "name": "amount",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "Move"
+    },
+    {
+      "name": "withdraw",
+      "args": [
+        {
+          "name": "amount",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "Move"
+    }
+  ],
+  "accounts": {
+    "Initialize": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "owner",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "mint",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "vault",
+          "kind": "Account",
+          "inner": "Vault",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "owner",
+              "space": "8 + Vault :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "b\"vault\"",
+                  "mint . key () . as_ref ()",
+                  "owner . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vault\"",
+                "mint . key () . as_ref ()",
+                "owner . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "vault_tokens",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "owner",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "vault",
+                "mint": "mint"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "Move": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "owner",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "mint",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "vault",
+          "kind": "Account",
+          "inner": "Vault",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vault\"",
+                "mint . key () . as_ref ()",
+                "owner . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "vault . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "owner",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "mint",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "vault_tokens",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "token_account",
+              "mint": "mint",
+              "authority": "vault",
+              "token_program": null
+            }
+          ]
+        },
+        {
+          "name": "owner_tokens",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "token_account",
+              "mint": "mint",
+              "authority": "owner",
+              "token_program": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "Vault",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "owner",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "mint",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "deposited",
+          "ty": "u64"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Moved",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "vault",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "amount",
+          "ty": "u64"
+        },
+        {
+          "name": "deposited",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": {
+    "name": "VaultError",
+    "offset": 6000,
+    "codes": [
+      {
+        "name": "Overflow",
+        "code": 6000,
+        "msg": "the deposit total would overflow"
+      },
+      {
+        "name": "TooMuch",
+        "code": 6001,
+        "msg": "the vault does not hold that much"
+      }
+    ]
+  },
+  "consts": {},
+  "fns": {},
+  "logs": []
+}

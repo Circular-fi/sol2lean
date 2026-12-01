@@ -1,0 +1,2 @@
+{"attempt": 1, "time": "19:50:36", "seconds": 8.5, "stage": "lean", "passed": false, "summary": "4 error line(s)"}
+{"attempt": 2, "time": "19:51:51", "seconds": 7.3, "stage": "differential", "passed": true, "summary": "254/254 mainnet transactions match, 10189/10374 variants agree (185 explained by a known gap)"}

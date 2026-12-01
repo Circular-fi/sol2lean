@@ -1,0 +1,16 @@
+{
+ "name": "truth-net",
+ "program_id": "4sC1fceX7osnaP8JkY4AfgK5tSFSfS44rXMhX361WEPF",
+ "repo": "https://github.com/Vermont-Secure-Computing/truth-net",
+ "commit": "29a0b1c5a256af08f8ac7d76585b30fb05a7e72f",
+ "crate": "programs/blind/truth-net/programs/truth-project",
+ "workspace": "programs/blind/truth-net",
+ "module": "TruthNet",
+ "elf": "truth-net",
+ "oracle": "replay:truth-net:4sC1fceX7osnaP8JkY4AfgK5tSFSfS44rXMhX361WEPF",
+ "gen_args": [
+  "--program-id",
+  "4sC1fceX7osnaP8JkY4AfgK5tSFSfS44rXMhX361WEPF"
+ ],
+ "elf_sha256": "eec7f19830005b79070f34fcd78cae66282e9388617826bd5649b88f9d7609a7"
+}

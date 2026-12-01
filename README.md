@@ -1,0 +1,248 @@
+# sol2lean
+
+Move deployed Solana programs (Rust / Anchor) to Lean 4 compiled to sBPF with
+[lean-svm](https://github.com/aeyakovenko/lean-svm), and check that the result behaves like the
+original.
+
+sol2lean is not a transpiler. It generates the Anchor layer of a program from its source:
+dispatch, argument decoding, account validation, Borsh records, `exit`, events and Anchor's IDL
+instructions. Part of the generated checks come with machine-checked theorems on what they
+enforce. The instruction bodies are the only part left to write, by hand or by an agent. A port is accepted when its ELF does what the original ELF
+does on the same transactions, compared byte for byte:
+
+- results and errors;
+- every account;
+- lamports;
+- events and return data.
+
+The transactions are the program's own mainnet history, plus adversarial variants of each one,
+or hand-written scenarios.
+
+```
+Anchor crate ──s2l-model──▶ model.json ──s2l_gen.py──▶ Lean: Types · Validate · Proofs · Idl · Skeleton
+                                                             + Handlers.lean (the instruction bodies)
+                                                                  │ lean-svm
+mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ original ELF  vs  Lean ELF
+                                         (A = A first: the replay context reproduces the chain)
+```
+
+## Results
+
+| Phase | What | Result |
+|---|---|---|
+| 0 | Hand-port three Anchor programs; catalogue Anchor → lean-svm | 127/128 scenario steps match (1 known gap), 28/32 mutants killed ([report](docs/phase0/REPORT.md), [catalogue](docs/phase0/CATALOG.md)) |
+| 0b, 0c | Gates: dynamic Borsh data without a heap; collections mutated in place, dynamic CPI | passed ([dynamic data](docs/phase0/GATE-DYNAMIC.md), [mutation](docs/phase0/GATE-MUTATION.md)) |
+| 1 | Replay a deployed program's whole mainnet history on its ELF and on the port | Serum multisig (Anchor 0.14): 7 838/7 838 transactions equal; final state of its 2 913 accounts identical to mainnet; 21 969 variants equal; 14/16 mutants killed ([report](docs/phase1/REPORT.md)) |
+| 1b | Replay a program with SPL token state: real token programs, token accounts and mints rebuilt from the chain's token balances | protected-reserve (Anchor 1.1.2, Token-2022): 268/268 transactions reproduced, token balances as on chain on all 268, final state of its 265 accounts identical to mainnet; its generated skeleton equal on 268/268 and 16 150 variants ([report](docs/phase1/REPORT.md#token-state-rules-19-to-23)) |
+| 1c | Optional backend: recent transactions on their exact mainnet state ([Circular Replay](https://docs.circular.fi/v2/replay)), no history and no replay-context rule | a lending protocol (Anchor 1.1.2): its 76 most recent transactions, every snapshot checked against the chain (signatures, balances, clock, bytecode); 76/76 reproduced, with every loaded account ending as recorded; its generated skeleton equal on 76/76 and 8 380 variants ([report](docs/circular/REPORT.md)) |
+| 2 | Generate the Anchor layer from the source, with proofs | 7 programs, 3 Anchor versions, no hand-written constraint; 271 of 325 check removals are caught by the differential, the other 54 checks cannot fail; theorems for 34 of 94 field-constraint functions ([report](docs/phase2/REPORT.md)) |
+| 2b | A codegen profile for Anchor 0.27–0.29, from anchor-syn 0.29's sources | Aquadoge presale (deployed, Anchor 0.29.0): the generated skeleton matches the deployed ELF on all 1 206 mainnet transactions and 31 873 variants, no divergence (3 774 known `rust-heap` gaps); anchor-vault built with 0.29: 40/40 steps, 694 variants, skeleton and whole program. Also fixes 0.30's short-instruction error ([report](docs/phase2/REPORT.md#anchor-029-and-02x-profiles)) |
+| 3 | Agents write the handlers, gated by lean-svm and the differential | 5/5 programs accepted with no human edit ([report](docs/phase3/REPORT.md)) |
+| 3b | Blind trial: a deployed program nobody had ported, its history as the only oracle | truth-net (Anchor 0.30.1): 6/6 agent runs equal to the deployed ELF, each leaving the program's 152 accounts identical to mainnet; the 3 isolated runs passed on their first gate run, ~7 min each ([report](docs/blind/REPORT.md)) |
+| 4 | Proofs: handler properties, and equivalence with the original through a formal runtime model (see Related work) | research |
+
+## Requirements
+
+- Linux or macOS, `git`, Python ≥ 3.10.
+- [elan](https://github.com/leanprover/elan). The Lean toolchain pinned in `ports/lean-toolchain`
+  is installed on first build.
+- Rust (stable) with `cargo`.
+- Optional:
+  - Solana's platform tools (`cargo build-sbf`), only to rebuild the original ELFs
+    (`scripts/phase0.sh originals`); the built ELFs are versioned in `programs/elf/v0`;
+  - an RPC endpoint (`RPC_URL`) for new captures. The public mainnet endpoint works but is slow
+    (≈0.5 `getTransaction`/s);
+  - a Circular Pro key with Replay access (`CIRCULAR_API_KEY`), only for the Circular backend.
+
+## Setup
+
+```sh
+git clone --recurse-submodules <this repository> sol2lean && cd sol2lean
+./sol2lean setup            # = scripts/setup.sh
+```
+
+`setup.sh` does four things:
+
+1. checks out lean-svm (`vendor/lean-svm`, a submodule) at its pinned commit and applies
+   `vendor/patches/0001`;
+2. fetches the third-party programs the reproducible experiments port (`scripts/fetch.sh`: one
+   commit each, no history);
+3. expands the compressed mainnet captures;
+4. builds the Lean library and ports, the harness and the model builder.
+
+Builds go to `S2L_WORK` (default `~/.cache/sol2lean`); see `scripts/env.sh`.
+
+## Usage
+
+Port a deployed Anchor program (the blind-trial workflow, `docs/blind/REPORT.md`):
+
+```sh
+./sol2lean port <program id>         # source → capture → replay check → generated Anchor layer
+# write ports/Gen/<Module>/Handlers.lean (the Rust handlers are the specification), then:
+./sol2lean check <name>              # your program vs the deployed ELF: whole history, variants, final state
+```
+
+`port` does five things:
+
+1. finds the source in OtterSec's verified-build registry, or takes `--repo URL --commit SHA`;
+2. finds the crate that declares the program id, or takes `--crate PATH`;
+3. captures the history (`$RPC_URL`, else the public endpoint);
+4. checks that the replay reproduces the chain (the deployed ELF against itself, with the final
+   state compared to mainnet);
+5. generates the Anchor layer and compares it on the whole history.
+
+With `--agents K` it also prepares K isolated workspaces for agents:
+`./sol2lean evaluate <name> K` then checks their handlers. The steps are also available one by
+one: `scripts/blind.sh setup|capture|replay|skeleton|check|prepare|evaluate`.
+
+Two replay backends:
+
+- **history** (default): the program's whole mainnet history in LiteSVM. The state is rebuilt
+  from the history with the replay-context rules, and other programs are stubbed. It needs only
+  an RPC.
+- **Circular** (`--backend circular --recent N`, on `port` and `check`): the N most recent
+  transactions, about 7 days at most. Each one runs on the exact state it ran against, as recorded
+  by [Circular Replay](https://docs.circular.fi/v2/replay), with every program it calls running as
+  deployed. Before it runs, `tools/circular.py verify` checks each snapshot against the chain. It
+  needs `CIRCULAR_API_KEY` and costs 25 000 credits per transaction (cached, cost shown first,
+  `--yes` above 50). See [the report](docs/circular/REPORT.md).
+
+```sh
+export CIRCULAR_API_KEY=…            # keep it out of the repository and of shell history
+./sol2lean port <program id> --backend circular --recent 20
+./sol2lean check <name> --backend circular --recent 20
+```
+
+Supported programs, today:
+
+- Anchor 0.14, 0.27–0.29, 0.30–0.32 and 1.x; 0.15–0.26 are refused;
+- with the history backend: programs whose state is their own accounts, wallets, and SPL Token /
+  Token-2022 accounts and mints (rebuilt from the chain's token balances; Token-2022 extensions
+  other than `ImmutableOwner` are not). The replay cannot know other programs' state (oracles,
+  AMMs): they run as stubs. The Circular backend has no such limit on its recent transactions.
+
+Reproduce the reports:
+
+```sh
+scripts/blind.sh fetch truth-net   # the blind trial's target (no license: fetched, never versioned);
+                                   # then `blind.sh replay|skeleton|prepare|evaluate truth-net`
+# protected-reserve (token state; no license, so no versioned config): `blind.sh setup` with the
+# command in docs/phase1/REPORT.md ("Token state"), then `blind.sh replay|skeleton protected-reserve`
+scripts/blind.sh setup aquadoge AquaFurRSVeVin1wJPmf7bvP6fCEKBqQbdpq6fr3aPy5 \
+  https://github.com/teamaquadoge/presale-solana 6245d8539957864c74a25ca890bcf3ea7db33bad \
+  programs/presale AquadogePresale  # the Anchor 0.29 target (no license); then capture|replay|skeleton
+scripts/phase0.sh            # hand ports: build and run the differentials (2 rent configurations)
+scripts/phase1.sh            # replay the Serum multisig's history: A = A, A = B, variants
+scripts/phase1.sh final      # … and compare the final state with mainnet now (needs RPC)
+scripts/phase1.sh mutants    # mutants of the port against the replay
+scripts/phase2.sh            # generate the 7 skeletons, prove, compile, run every differential
+scripts/phase2.sh checks     # + check-removal mutants of every generated check (≈1 h)
+scripts/anchor029.sh         # the Anchor 0.29 profile on anchor-vault built with anchor-lang 0.29
+scripts/phase3.sh prepare    # agent workspaces; then `scripts/phase3.sh evaluate`
+```
+
+`cargo test --test keccak_probe` (in `harness/`) checks the Keccak syscall of the lean-svm patch
+against Rust. Build the probe first, as its header says. `cargo test --test token_state` checks
+the token state the replay synthesizes against the token programs. `.github/workflows/ci.yml`
+runs setup, `verify.sh`, phases 0–2 and these tests on every push, offline: the captures are
+versioned.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `gen/` | `s2l-model`: Anchor crate → JSON model, with Anchor's own parsers (`anchor-syn` 1.2.2 for 0.27 and later; 0.14.0 vendored). `gen/anchor-idl/` holds Anchor's IDL instructions (0.27–0.32) as a model |
+| `tools/s2l_gen.py` | model → Lean: types, validation, proofs, IDL instructions, skeleton, program; per-version profiles (0.14, 0.27–0.29, 0.30–0.32, 1.x; 0.15–0.26 are refused) |
+| `ports/Sol2Lean/` | the Lean library: Anchor checks and errors, Borsh, CPIs, PDAs, rent, checked and `i64` arithmetic, IEEE `f64`, `msg!` formatting |
+| `ports/Gen/` | generated ports, with their `Handlers.lean` |
+| `ports/Ports/` | phase-0 hand ports |
+| `harness/` | LiteSVM differential runners: `s2l-diff` (scenarios), `s2l-replay` (mainnet history, replay-context rules, token state, adversarial variants, skeleton mode, final state), `s2l-circular` (Circular Replay snapshots: exact state, post state of every loaded account) |
+| `tools/` | capture from RPC, Circular Replay snapshots and their verification (`circular.py`), mutation testing, check classification, agent workspaces (`tools/phase3/`) |
+| `sol2lean` | the command line: `setup`, `port`, `check`, `evaluate`, `verify` |
+| `scripts/` | setup, verification, one script per phase, the porting workflow (`blind.sh`) |
+| `programs/` | the ported programs (small copies; others fetched) and their ELFs |
+| `phase1/corpus/` | mainnet captures, compressed |
+| `blind/` | blind-trial targets (repository, commit, program id) |
+| `docs/` | plan, catalogue, one report per phase |
+| `vendor/` | lean-svm (submodule) and its patch; anchor-syn 0.14.0 |
+
+## Trust model
+
+What the results rest on, and how to check it: `scripts/verify.sh` (offline), and
+`scripts/verify.sh --online`, which also re-reads the chain and asks OtterSec.
+
+| Link | Checked by | Still rests on |
+|---|---|---|
+| The fetched sources are the ones the reports used | git checks every object against the pinned commit hash (`fetch_at`) | GitHub keeping the commit available |
+| The deployed ELFs are the programs on chain | sha256 recorded in `programs/elf/deployed.json`; a fetch with another hash is refused; `--online` reads them again | the RPC of the first capture (trust on first use); set `RPC_URL` to confirm with another provider |
+| A program's source builds to its deployed ELF | truth-net, protected-reserve: OtterSec verified builds with the same hash | OtterSec's build (reproducible with `solana-verify`) |
+| | Serum multisig: no verified build | the replay: a port written from the v0.7.0 source matches the deployed ELF on 7 838 transactions |
+| The captured transactions are real | Ed25519: every signature over the rebuilt message (`capture.py verify`). truth-net: all 255, protected-reserve: all 269, stored with their signatures. Serum multisig: captured before signatures were stored; 300 of its 7 841 re-fetched at random all verify and equal the stored records (`--sample`) | — |
+| Results, logs, balances and token balances in the captures (unsigned) | the replay re-executes every transaction on the deployed ELF and must reproduce them: fidelity, lamports, token balances, and the final state of every program account against a fresh snapshot | the replay-context rules (`docs/phase1/REPORT.md`) |
+| The token programs behave as mainnet's | associated-token: LiteSVM's ELF is mainnet's (same sha256). Token (p-token) and Token-2022: LiteSVM's builds differ from mainnet's; with mainnet's current ELFs on side B (`--token-elf-b`), protected-reserve's history gives A = B on its 268 transactions and 16 150 variants | LiteSVM's builds for history before mainnet's current deployments (Token-2022 was redeployed at slot 460 497 271) |
+| Token state the history does not show (accounts and mints created elsewhere, outside transfers) | rebuilt from the chain's token balances before each transaction, then checked against them after it | the replay-context rules 19 to 22; authorities and delegations, absent from the balances, are inferred from the chain's own instructions; Token-2022 extensions other than `ImmutableOwner` are not rebuilt |
+| Circular backend: the recorded state of each transaction | `circular.py verify`, against the RPC and the recorded ELF hash: every signature; lamports before and after for every loaded account; token balances; slot; clock (the parent block's time); the program's bytecode. Then the deployed ELF, run on the recorded pre-state, must end in the recorded post state of every loaded account with the chain's result | Circular, for the data of accounts other than token accounts (consistent with all of the above on every transaction); Circular's loader (`circular-replay-api-usage`, pinned by commit) |
+| A port behaves like the original | the differential: same inputs on both ELFs, results and every account compared | LiteSVM (Agave 4.3) behaving like mainnet's runtime |
+
+Code you do not control:
+
+- **Third-party programs** are parsed, never built, by the default scripts, and run only as their
+  ELFs inside LiteSVM. `scripts/phase0.sh originals` builds them with `cargo build-sbf`, which
+  runs their and their dependencies' build scripts: use a container.
+- **Agents** (phase 3, blind trials) read third-party source with a shell at hand. A repository
+  can carry text aimed at them (prompt injection). The evaluator's verdict does not depend on
+  anything an agent says: it checks integrity against the manifest and re-runs the gate in a fresh
+  workspace. Nothing stops an agent from acting elsewhere, though. For programs nobody has
+  audited, run agents in a container with no network, no credentials, and their workspace as the
+  only mount.
+- **The Circular API key** is read from the environment and sent only to `pro.circular.fi`.
+  Nothing writes it to disk, logs or reports.
+
+## Limits
+
+Research code; nothing produced here is audited.
+
+- "Compiled from Lean" does not mean "proven safe". lean-svm proves parts of its compiler:
+  - scalar lowering;
+  - CFG translation validation;
+  - its sBPF v3 encoding, against Asymmetric Research's runtime model.
+
+  It can transfer a property to the compiled program *given* a refinement hypothesis. No theorem
+  yet says that every compiled ELF behaves like its Lean program: the differential checks the ELF
+  itself. A proof covers only what it states.
+- The differential tests what its transactions reach.
+- The replay runs the real Token, Token-2022 and associated-token programs, and rebuilds the token
+  accounts and mints its history does not create from the chain's token balances (rules 19 to 22
+  of the phase-1 report). It needs a corpus captured with token balances; older corpora keep the
+  token programs stubbed. Every other program is stubbed: programs that read other programs'
+  state (oracles, AMM pools, lending markets) are not supported, and neither is Token-2022
+  extension data beyond `ImmutableOwner` (mints are rebuilt without extensions). The Circular
+  backend lifts these limits for the recent transactions (≈7 days), where every program runs
+  as deployed on the recorded state; no oracle- or AMM-reading program has been validated with
+  it yet.
+
+## Related work
+
+- **[lean-svm](https://github.com/aeyakovenko/lean-svm)** (Anatoly Yakovenko): the Lean 4 → sBPF
+  compiler sol2lean targets, pinned as a submodule. sol2lean carries a patch adding seven syscalls
+  (Keccak, PDAs, rent, `sol_log_data`, logs over buffers, `abort`), proposed upstream in
+  `vendor/upstream-pr/`.
+- **[percolator-lean](https://github.com/aeyakovenko/percolator-lean)**: a perpetuals DEX written
+  directly in Lean on lean-svm, with machine-checked invariants. It writes *new* programs in Lean;
+  sol2lean moves programs *already deployed* in Rust/Anchor, and checks them against the
+  deployed ELF.
+- **[lean-svm-jit](https://github.com/aeyakovenko/lean-svm-jit)**: a verified sBPF → x86-64 JIT and
+  drop-in LiteSVM replacement, a candidate for faster replays. Not used yet.
+- **[asymmetric-research/lean-svm](https://github.com/asymmetric-research/lean-svm)**: an executable
+  Lean model of the Solana runtime, checked against Firedancer's conformance vectors. It aims at
+  proofs that two sBPF binaries are equivalent. sol2lean *tests* that equivalence on a program's
+  whole history; proving it with such a model is the natural next step.
+- **[Circular Replay](https://docs.circular.fi/v2/replay)**: the exact pre- and post-state of
+  recent mainnet transactions, and the
+  [library](https://github.com/Circular-fi/circular-replay-api-usage) that loads them into
+  LiteSVM. Both are the optional backend's source.
+- **OtterSec verified builds**: the source ↔ deployed ELF link `sol2lean port` relies on.
+
+## License
+
+Apache-2.0 (`LICENSE`). Third-party code and data: `NOTICE`.

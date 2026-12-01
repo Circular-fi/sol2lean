@@ -1,0 +1,14 @@
+[
+ {"id":"S1","what":"swap: fee not applied","find":"  let taxed := inp - feeAmt\n","replace":"  let taxed := inp\n"},
+ {"id":"S2","what":"swap: invariant check removed","find":"  requireA (!(lt128 (← loadU64 t 8) (← loadU64 t 0) invHi invLo)) errInvariantViolated\n","replace":"  let _ := invHi + invLo\n"},
+ {"id":"S3","what":"deposit: b_required <= b becomes <","find":"    if bqHi == 0 && bqLo <= b0 then\n","replace":"    if bqHi == 0 && bqLo < b0 then\n"},
+ {"id":"S4","what":"deposit: shares take the max instead of the min","find":"    let useA := lt128 shA_hi shA_lo shB_hi shB_lo || (shA_hi == shB_hi && shA_lo == shB_lo)\n","replace":"    let useA := !(lt128 shA_hi shA_lo shB_hi shB_lo)\n"},
+ {"id":"S5","what":"withdraw: divisor without MINIMUM_LIQUIDITY","find":"  let supply ← mintSupply lpMint\n  let sLo := supply + minimumLiquidity\n  let sHi : UInt64 := if sLo < supply then 1 else 0\n  let t ← stackAlloc 16\n","replace":"  let supply ← mintSupply lpMint\n  let sLo := supply\n  let sHi : UInt64 := 0\n  let t ← stackAlloc 16\n"},
+ {"id":"S6","what":"deposit: locked minimum not subtracted","find":"    storeU64 c 16 (initial - minimumLiquidity)\n","replace":"    storeU64 c 16 initial\n"},
+ {"id":"S7","what":"swap: has_one amm removed","find":"  chkHasOne (poolAmmPtr pool) amm\n","replace":""},
+ {"id":"S8","what":"swap: input not clipped to the trader's balance","find":"    if swapA && inAmt > balA then balA\n    else if !swapA && inAmt > balB then balB\n    else inAmt\n","replace":"    inAmt\n"},
+ {"id":"S9","what":"create_amm: fee constraint removed","find":"  requireA (fee < 10000) errInvalidFee\n","replace":""},
+ {"id":"S10","what":"swap: output rounded up (+1)","find":"  let output ← loadU64 t 0\n","replace":"  let output := (← loadU64 t 0) + 1\n"},
+ {"id":"S11","what":"withdraw: lean-svm mulDiv64 instead of exact u128 (fails on wide quotients)","find":"  mulDiv128 amount (← tokAmount poolA) sHi sLo t\n","replace":"  storeU64 t 0 (← LeanSVM.Math.mulDiv64 amount (← tokAmount poolA) sLo)\n"},
+ {"id":"S12","what":"deposit: one-sided reserves accepted","find":"    requireA (pa > 0 && pb > 0) errInvalidPoolState\n","replace":""}
+]

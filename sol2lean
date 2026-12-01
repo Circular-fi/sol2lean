@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""sol2lean — port a deployed Anchor program to Lean 4 (lean-svm) and check it against the
+deployed ELF on its whole mainnet history.
+
+  sol2lean setup                         one-time setup of a fresh clone (scripts/setup.sh)
+  sol2lean port <program_id> [options]   source → capture → replay check → generated skeleton
+      --repo URL --commit SHA            the source that builds to the deployed ELF (default: the
+                                         OtterSec verified-build registry's answer)
+      --crate PATH                       the Anchor crate in the repository (default: the one whose
+                                         `declare_id!` is the program id)
+      --name NAME --module LeanModule    defaults: the repository's name, its CamelCase
+      --agents K                         also prepare K isolated agent workspaces
+      --backend circular --recent N      instead of the whole history, the N most recent
+                                         transactions, each on the exact state it ran against
+                                         (Circular Replay: CIRCULAR_API_KEY, 25 000 credits each;
+                                         --recent cached: the snapshots already fetched, free)
+  sol2lean check <name> [--backend circular [--recent N]]
+                                         compile ports/Gen/<Module>/Handlers.lean and compare the
+                                         program with the deployed ELF (history, variants, final state;
+                                         or the recent transactions on their exact state)
+  sol2lean evaluate <name> [K]           evaluate K agent workspaces (integrity, fresh re-check)
+  sol2lean verify [--online]             what the results rest on (scripts/verify.sh)
+
+The workflow and its limits: README.md and docs/blind/REPORT.md. Captures use $RPC_URL, else the
+public mainnet endpoint (slow: about 0.5 transaction per second).
+"""
+import json, os, re, subprocess, sys, urllib.request
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def run(*cmd):
+    print("$", " ".join(cmd), flush=True)
+    r = subprocess.run(cmd, cwd=ROOT)
+    if r.returncode:
+        sys.exit(r.returncode)
+
+
+def opt(a, name, default=None):
+    return a[a.index(name) + 1] if name in a else default
+
+
+def ottersec(pid):
+    req = urllib.request.Request(f"https://verify.osec.io/status/{pid}", headers={"User-Agent": "sol2lean"})
+    try:
+        return json.load(urllib.request.urlopen(req, timeout=60))
+    except Exception as e:
+        sys.exit(f"OtterSec registry unreachable ({e}): pass --repo and --commit")
+
+
+def find_crate(src, pid):
+    """The crate whose source declares this program id."""
+    hits = []
+    for d, dirs, files in os.walk(src):
+        dirs[:] = [x for x in dirs if x not in (".git", "target", "node_modules")]
+        for f in files:
+            if f.endswith(".rs") and pid in open(os.path.join(d, f), errors="replace").read():
+                crate = d
+                while crate != src and not os.path.exists(os.path.join(crate, "Cargo.toml")):
+                    crate = os.path.dirname(crate)
+                if os.path.exists(os.path.join(crate, "Cargo.toml")):
+                    hits.append(os.path.relpath(crate, src))
+    hits = sorted(set(hits))
+    if len(hits) != 1:
+        sys.exit(f"cannot tell which crate is the program ({hits or 'none declares ' + pid}): pass --crate")
+    return hits[0]
+
+
+def fetch_at(url, d, commit):
+    if not os.path.isdir(os.path.join(d, ".git")):
+        subprocess.run(["git", "init", "-q", d], check=True)
+        subprocess.run(["git", "-C", d, "remote", "add", "origin", url], check=True)
+    if subprocess.run(["git", "-C", d, "cat-file", "-e", commit + "^{commit}"], capture_output=True).returncode:
+        subprocess.run(["git", "-C", d, "fetch", "-q", "--depth", "1", "origin", commit], check=True)
+    subprocess.run(["git", "-C", d, "-c", "advice.detachedHead=false", "checkout", "-q", commit], check=True)
+
+
+def port(a):
+    pid = a[0]
+    repo, commit = opt(a, "--repo"), opt(a, "--commit")
+    if not (repo and commit):
+        r = ottersec(pid)
+        if not r.get("is_verified"):
+            sys.exit(f"{pid} is not an OtterSec verified build ({r.get('message')}). Pass --repo and --commit of "
+                     "the source that builds to the deployed ELF; the replay will show if it does not.")
+        repo, commit = re.sub(r"/tree/[^/]+/?$", "", r["repo_url"]), r["commit"]
+        print(f"OtterSec: verified build of {repo} @ {commit}")
+    name = opt(a, "--name") or re.sub(r"[^a-z0-9-]+", "-", repo.rstrip("/").split("/")[-1].lower()).strip("-")
+    module = opt(a, "--module") or "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9]+", name) if w)
+    src = os.path.join(ROOT, "programs", "blind", name)
+    fetch_at(repo, src, commit)
+    crate = opt(a, "--crate") or find_crate(src, pid)
+    print(f"program {pid}: {name} (module {module}), crate {crate}")
+    if not os.path.exists(os.path.join(ROOT, "blind", name + ".json")):
+        run("scripts/blind.sh", "setup", name, pid, repo, commit, crate, module)
+    if opt(a, "--backend") == "circular":
+        n = opt(a, "--recent", "20")
+        run("scripts/blind.sh", "circular", name, "replay", n)
+        run("scripts/blind.sh", "circular", name, "skeleton", n)
+    else:
+        run("scripts/blind.sh", "capture", name)
+        run("scripts/blind.sh", "replay", name)
+        run("scripts/blind.sh", "skeleton", name)
+    k = opt(a, "--agents")
+    if k:
+        run("scripts/blind.sh", "prepare", name, k)
+    print(f"""
+Next:
+  write the instruction bodies in ports/Gen/{module}/Handlers.lean (the Rust handlers are the
+  specification; the brief tools/phase3/BRIEF.template.md documents the interface and the library),
+  then: ./sol2lean check {name}""" + (f"""
+  or give each workspace printed above to an agent: "read BRIEF.md, edit only Handlers.lean, test with
+  ./check.sh, keep scratch files in tmp/"; then ./sol2lean evaluate {name} {k}
+  (run agents in a container without network for code nobody has audited: README, Trust model)""" if k else ""))
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    cmd, rest = a[0], a[1:]
+    if cmd == "setup":
+        run("scripts/setup.sh")
+    elif cmd == "port" and rest:
+        port(rest)
+    elif cmd == "check" and rest:
+        if opt(rest, "--backend") == "circular":
+            run("scripts/blind.sh", "circular", rest[0], "check", opt(rest, "--recent", "20"))
+        else:
+            run("scripts/blind.sh", "check", rest[0])
+    elif cmd == "evaluate" and rest:
+        run("scripts/blind.sh", "evaluate", rest[0], rest[1] if len(rest) > 1 else "3")
+    elif cmd == "verify":
+        run("scripts/verify.sh", *rest)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

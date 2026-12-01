@@ -1,0 +1,821 @@
+{
+ "module": "Escrow",
+ "oracle": "scenario:escrow:programs/elf/v0/escrow.so:1.2",
+ "results": [
+  {
+   "id": "MakeOffer.maker.signer-type",
+   "instruction": "MakeOffer",
+   "account": "maker",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "make_offer, maker not signer                 diverge       4251     8354  A=InstructionError(0, Custom(3010)) | B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:0 of step \"make_offer 1\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:0 of step \"make_offer 1 again\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(0))"
+   ]
+  },
+  {
+   "id": "MakeOffer.token_mint_a.interface-account",
+   "instruction": "MakeOffer",
+   "account": "token_mint_a",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:1 of step \"make_offer 1\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant absent:1 of step \"make_offer 1 again\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(0))",
+    "DIVERGE variant absent:1 of step \"make_offer 2\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, MissingAccount)"
+   ]
+  },
+  {
+   "id": "MakeOffer.token_mint_b.interface-account",
+   "instruction": "MakeOffer",
+   "account": "token_mint_b",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:2 of step \"make_offer 1\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2022))",
+    "DIVERGE variant absent:2 of step \"make_offer 1 again\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(0))",
+    "DIVERGE variant absent:2 of step \"make_offer 2\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2022))"
+   ]
+  },
+  {
+   "id": "MakeOffer.maker_token_account_a.interface-account",
+   "instruction": "MakeOffer",
+   "account": "maker_token_account_a",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:3 of step \"make_offer 1\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant dup:4 of step \"make_offer 1\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant dup:5 of step \"make_offer 1\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "MakeOffer.associated_token_program.program",
+   "instruction": "MakeOffer",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:6 of step \"make_offer 1\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:6 of step \"make_offer 1 again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(0))",
+    "DIVERGE variant other-program:6 of step \"make_offer 2\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))"
+   ]
+  },
+  {
+   "id": "MakeOffer.token_program.interface",
+   "instruction": "MakeOffer",
+   "account": "token_program",
+   "constraint": "interface",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:7 of step \"make_offer 1\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:7 of step \"make_offer 1 again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(0))",
+    "DIVERGE variant other-program:7 of step \"make_offer 2\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)"
+   ]
+  },
+  {
+   "id": "MakeOffer.system_program.program",
+   "instruction": "MakeOffer",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:8 of step \"make_offer 1\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:8 of step \"make_offer 1 again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:8 of step \"make_offer 2\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))"
+   ]
+  },
+  {
+   "id": "MakeOffer.offer.init-seeds",
+   "instruction": "MakeOffer",
+   "account": "offer",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "make_offer, offer address of another id      diverge      12120     8332  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant dup:3 of step \"make_offer 1\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant absent:4 of step \"make_offer 1\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)"
+   ]
+  },
+  {
+   "id": "MakeOffer.offer.init",
+   "instruction": "MakeOffer",
+   "account": "offer",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram",
+   "result": "killed",
+   "caught_by": [
+    "make_offer 1                                 diverge      42420     2639  A=ok | B=InstructionError(0, Custom(3003))",
+    "make_offer 1 again                           diverge       7576     2639  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(3003))",
+    "take_offer 1 by bob (creates ATAs)           diverge      90196      887  A=ok | B=InstructionError(0, Custom(3012))"
+   ]
+  },
+  {
+   "id": "MakeOffer.offer.mut",
+   "instruction": "MakeOffer",
+   "account": "offer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "MakeOffer.offer.rent_exempt",
+   "instruction": "MakeOffer",
+   "account": "offer",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "MakeOffer.vault.init",
+   "instruction": "MakeOffer",
+   "account": "vault",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "make_offer 1                                 diverge      42420     4570  A=ok | B=InstructionError(0, Custom(2005))",
+    "make_offer 1 again                           diverge       7576     4570  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(2005))",
+    "take_offer 1 by bob (creates ATAs)           diverge      90196      887  A=ok | B=InstructionError(0, Custom(3012))"
+   ]
+  },
+  {
+   "id": "MakeOffer.vault.mut",
+   "instruction": "MakeOffer",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "MakeOffer.vault.rent_exempt",
+   "instruction": "MakeOffer",
+   "account": "vault",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "MakeOffer.maker.mut",
+   "instruction": "MakeOffer",
+   "account": "maker",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "MakeOffer.token_mint_a.mint",
+   "instruction": "MakeOffer",
+   "account": "token_mint_a",
+   "constraint": "mint",
+   "error": "constraintMintTokenProgram",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "MakeOffer.token_mint_b.mint",
+   "instruction": "MakeOffer",
+   "account": "token_mint_b",
+   "constraint": "mint",
+   "error": "constraintMintTokenProgram",
+   "result": "killed",
+   "caught_by": [
+    "make_offer, mint B is a classic Token mint   diverge      36054    32949  A=InstructionError(0, Custom(2022)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:3 of step \"make_offer, mint B is a classic Token mint\": A=InstructionError(0, Custom(2022)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant readonly:3 of step \"make_offer, mint B is a classic Token mint\": A=InstructionError(0, Custom(2022)) B=InstructionError(0, Custom(2000))"
+   ]
+  },
+  {
+   "id": "MakeOffer.maker_token_account_a.associated_token",
+   "instruction": "MakeOffer",
+   "account": "maker_token_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "make_offer, maker account not an ATA         diverge      41409    28353  A=InstructionError(0, Custom(2009)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:3 of step \"make_offer 1\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:3 of step \"make_offer 2\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "MakeOffer.maker_token_account_a.mut",
+   "instruction": "MakeOffer",
+   "account": "maker_token_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:3 of step \"make_offer 1\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"make_offer 2\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"make_offer 3\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "TakeOffer.taker.signer-type",
+   "instruction": "TakeOffer",
+   "account": "taker",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:0 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:0 of step \"take_offer 1 again (offer closed)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(3012))",
+    "DIVERGE variant unsigned-payer:0 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)"
+   ]
+  },
+  {
+   "id": "TakeOffer.maker.system-account",
+   "instruction": "TakeOffer",
+   "account": "maker",
+   "constraint": "system-account",
+   "error": "accountNotSystemOwned",
+   "result": "killed",
+   "caught_by": [
+    "take_offer, maker is the offer account       diverge       5020     6441  A=InstructionError(0, Custom(3011)) | B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant dup:5 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3011)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant dup:7 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3011)) B=InstructionError(0, MissingAccount)"
+   ]
+  },
+  {
+   "id": "TakeOffer.token_mint_a.interface-account",
+   "instruction": "TakeOffer",
+   "account": "token_mint_a",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:2 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant absent:2 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant absent:2 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "TakeOffer.token_mint_b.interface-account",
+   "instruction": "TakeOffer",
+   "account": "token_mint_b",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:3 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant absent:3 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:3 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "TakeOffer.taker_token_account_b.interface-account",
+   "instruction": "TakeOffer",
+   "account": "taker_token_account_b",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:5 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant absent:5 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant absent:5 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))"
+   ]
+  },
+  {
+   "id": "TakeOffer.offer.account",
+   "instruction": "TakeOffer",
+   "account": "offer",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "take_offer 1 again (offer closed)            diverge       6390      894  A=InstructionError(0, Custom(3012)) | B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:7 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant replay of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "TakeOffer.vault.interface-account",
+   "instruction": "TakeOffer",
+   "account": "vault",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:8 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant absent:8 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant absent:8 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "TakeOffer.associated_token_program.program",
+   "instruction": "TakeOffer",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:9 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:9 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:9 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "TakeOffer.token_program.interface",
+   "instruction": "TakeOffer",
+   "account": "token_program",
+   "constraint": "interface",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:10 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:10 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:10 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023))"
+   ]
+  },
+  {
+   "id": "TakeOffer.system_program.program",
+   "instruction": "TakeOffer",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:11 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:11 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:11 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "TakeOffer.taker_token_account_a.init",
+   "instruction": "TakeOffer",
+   "account": "taker_token_account_a",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "take_offer 1 by bob (creates ATAs)           diverge      90196     1424  A=ok | B=InstructionError(0, Custom(2014))",
+    "take_offer 1 again (offer closed)            diverge       6390     1424  A=InstructionError(0, Custom(3012)) | B=InstructionError(0, Custom(2014))",
+    "take_offer by carol, no B tokens             diverge      51239     1424  A=InstructionError(0, Custom(1)) | B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "TakeOffer.taker_token_account_a.init-associated",
+   "instruction": "TakeOffer",
+   "account": "taker_token_account_a",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:4 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant swap-ext:2 of step \"take_offer, mint B replaced by mint A\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant swap-ext:4 of step \"take_offer, taker B account = taker A account\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2040))"
+   ]
+  },
+  {
+   "id": "TakeOffer.taker_token_account_a.mut",
+   "instruction": "TakeOffer",
+   "account": "taker_token_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:4 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant readonly:4 of step \"take_offer, mint B replaced by mint A\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant readonly:4 of step \"take_offer, taker B account = taker A account\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2040))"
+   ]
+  },
+  {
+   "id": "TakeOffer.taker_token_account_a.rent_exempt",
+   "instruction": "TakeOffer",
+   "account": "taker_token_account_a",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "TakeOffer.maker_token_account_b.init",
+   "instruction": "TakeOffer",
+   "account": "maker_token_account_b",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "take_offer 1 by bob (creates ATAs)           diverge      90196    31350  A=ok | B=InstructionError(0, Custom(2014))",
+    "take_offer 1 again (offer closed)            diverge       6390    31350  A=InstructionError(0, Custom(3012)) | B=InstructionError(0, Custom(2014))",
+    "take_offer paying with mint C (has_one mint B) diverge      42775     6333  A=InstructionError(0, Custom(2001)) | B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "TakeOffer.maker_token_account_b.init-associated",
+   "instruction": "TakeOffer",
+   "account": "maker_token_account_b",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "take_offer, mint B replaced by mint A        diverge      13667    11592  A=InstructionError(0, Custom(2014)) | B=InstructionError(0, Custom(2009))",
+    "DIVERGE variant absent:1 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant dup:4 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "TakeOffer.maker_token_account_b.mut",
+   "instruction": "TakeOffer",
+   "account": "maker_token_account_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:6 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:6 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant readonly:6 of step \"take_offer, taker B account = taker A account\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2040))"
+   ]
+  },
+  {
+   "id": "TakeOffer.maker_token_account_b.rent_exempt",
+   "instruction": "TakeOffer",
+   "account": "maker_token_account_b",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "TakeOffer.*.dup-mut",
+   "instruction": "TakeOffer",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount",
+   "result": "killed",
+   "caught_by": [
+    "take_offer, taker B account = taker A account diverge      17860    15867  A=InstructionError(0, Custom(2040)) | B=InstructionError(0, Custom(2009))",
+    "DIVERGE variant readonly-payer:0 of step \"take_offer, taker B account = taker A account\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2000)",
+    "DIVERGE variant readonly:1 of step \"take_offer, taker B account = taker A account\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2000))"
+   ]
+  },
+  {
+   "id": "TakeOffer.taker.mut",
+   "instruction": "TakeOffer",
+   "account": "taker",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly-payer:0 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant readonly-payer:0 of step \"take_offer, vault is the maker's ATA\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant readonly-payer:0 of step \"take_offer 3 by bob\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "TakeOffer.maker.mut",
+   "instruction": "TakeOffer",
+   "account": "maker",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:1 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:1 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:1 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "TakeOffer.taker_token_account_b.associated_token",
+   "instruction": "TakeOffer",
+   "account": "taker_token_account_b",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:5 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:5 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:5 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "TakeOffer.taker_token_account_b.mut",
+   "instruction": "TakeOffer",
+   "account": "taker_token_account_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:5 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:5 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:5 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "TakeOffer.offer.seeds",
+   "instruction": "TakeOffer",
+   "account": "offer",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "take_offer, wrong maker                      diverge      27395    14790  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant readonly:7 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2000))",
+    "DIVERGE variant swap-ext:8 of step \"take_offer, wrong maker\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "TakeOffer.offer.mut",
+   "instruction": "TakeOffer",
+   "account": "offer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "take_offer, offer read-only                  diverge      28429    27062  A=InstructionError(0, Custom(2000)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:7 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:7 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "TakeOffer.offer.has_one:maker",
+   "instruction": "TakeOffer",
+   "account": "offer",
+   "constraint": "has_one:maker",
+   "error": "constraintHasOne",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "TakeOffer.offer.has_one:token_mint_a",
+   "instruction": "TakeOffer",
+   "account": "offer",
+   "constraint": "has_one:token_mint_a",
+   "error": "constraintHasOne",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "TakeOffer.offer.has_one:token_mint_b",
+   "instruction": "TakeOffer",
+   "account": "offer",
+   "constraint": "has_one:token_mint_b",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "take_offer paying with mint C (has_one mint B) diverge      42775    40159  A=InstructionError(0, Custom(2001)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:8 of step \"take_offer paying with mint C (has_one mint B)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant readonly:8 of step \"take_offer paying with mint C (has_one mint B)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2000))"
+   ]
+  },
+  {
+   "id": "TakeOffer.offer.close",
+   "instruction": "TakeOffer",
+   "account": "offer",
+   "constraint": "close",
+   "error": "constraintClose",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "TakeOffer.vault.associated_token",
+   "instruction": "TakeOffer",
+   "account": "vault",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "take_offer, vault is the maker's ATA         diverge      28981    17940  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:8 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:8 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "TakeOffer.vault.mut",
+   "instruction": "TakeOffer",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:8 of step \"take_offer 1 by bob (creates ATAs)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:8 of step \"take_offer by carol, no B tokens\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:8 of step \"take_offer 3 by bob\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "RefundOffer.maker.signer-type",
+   "instruction": "RefundOffer",
+   "account": "maker",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:0 of step \"refund_offer 2\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:0 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant unsigned-payer:0 of step \"refund_offer into bob's account\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "RefundOffer.token_mint_a.interface-account",
+   "instruction": "RefundOffer",
+   "account": "token_mint_a",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:1 of step \"refund_offer 2\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2009))",
+    "DIVERGE variant absent:1 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2009))",
+    "DIVERGE variant absent:1 of step \"refund_offer into bob's account\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "RefundOffer.maker_token_account_a.interface-account",
+   "instruction": "RefundOffer",
+   "account": "maker_token_account_a",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:2 of step \"refund_offer 2\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant dup:3 of step \"refund_offer 2\": A=InstructionError(0, Custom(3007)) B=InstructionError(0, Custom(2040))",
+    "DIVERGE variant absent:2 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))"
+   ]
+  },
+  {
+   "id": "RefundOffer.offer.account",
+   "instruction": "RefundOffer",
+   "account": "offer",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "synthetic: refund an offer with a foreign discriminator diverge       4431     8992  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant dup:2 of step \"refund_offer 2\": A=InstructionError(0, Custom(3007)) B=InstructionError(0, Custom(2040))",
+    "DIVERGE variant swap:3 of step \"refund_offer 2\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "RefundOffer.vault.interface-account",
+   "instruction": "RefundOffer",
+   "account": "vault",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:4 of step \"refund_offer 2\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant absent:4 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:4 of step \"refund_offer into bob's account\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "RefundOffer.token_program.interface",
+   "instruction": "RefundOffer",
+   "account": "token_program",
+   "constraint": "interface",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:5 of step \"refund_offer 2\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant other-program:5 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant other-program:5 of step \"refund_offer into bob's account\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023))"
+   ]
+  },
+  {
+   "id": "RefundOffer.*.dup-mut",
+   "instruction": "RefundOffer",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant dup:4 of step \"refund_offer 2\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant dup:4 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant dup:4 of step \"refund_offer into bob's account\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "RefundOffer.maker.mut",
+   "instruction": "RefundOffer",
+   "account": "maker",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly-payer:0 of step \"refund_offer 2\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly-payer:0 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant readonly-payer:0 of step \"refund_offer into bob's account\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "RefundOffer.maker_token_account_a.associated_token",
+   "instruction": "RefundOffer",
+   "account": "maker_token_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "refund_offer into bob's account              diverge       6990    11918  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:1 of step \"refund_offer 2\": A=InstructionError(0, Custom(2009)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant swap-ext:2 of step \"refund_offer 2\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "RefundOffer.maker_token_account_a.mut",
+   "instruction": "RefundOffer",
+   "account": "maker_token_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:2 of step \"refund_offer 2\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:2 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant readonly:2 of step \"refund_offer 8\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "RefundOffer.offer.seeds",
+   "instruction": "RefundOffer",
+   "account": "offer",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "refund_offer 3 by bob (non-maker)            diverge      13044     5794  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant readonly:3 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2000))",
+    "DIVERGE variant swap-ext:4 of step \"refund_offer 3 by bob (non-maker)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "RefundOffer.offer.mut",
+   "instruction": "RefundOffer",
+   "account": "offer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:3 of step \"refund_offer 2\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"refund_offer 8\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"refund_offer 9\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "RefundOffer.offer.has_one:maker",
+   "instruction": "RefundOffer",
+   "account": "offer",
+   "constraint": "has_one:maker",
+   "error": "constraintHasOne",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "RefundOffer.offer.has_one:token_mint_a",
+   "instruction": "RefundOffer",
+   "account": "offer",
+   "constraint": "has_one:token_mint_a",
+   "error": "constraintHasOne",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "RefundOffer.offer.close",
+   "instruction": "RefundOffer",
+   "account": "offer",
+   "constraint": "close",
+   "error": "constraintClose",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "RefundOffer.vault.associated_token",
+   "instruction": "RefundOffer",
+   "account": "vault",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:4 of step \"refund_offer 2\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:4 of step \"refund_offer 8\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:4 of step \"refund_offer 9\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "RefundOffer.vault.mut",
+   "instruction": "RefundOffer",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:4 of step \"refund_offer 2\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:4 of step \"refund_offer 8\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:4 of step \"refund_offer 9\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+[
+ {"id":"E1","what":"take: has_one token_mint_b removed","find":"  chkHasOne (AccountView.dataPtr offer + oMintB) mintB\n","replace":""},
+ {"id":"E2","what":"take: duplicate-mutable check removed","find":"  chkNoDupMut5 takerA takerB makerB offer vault\n","replace":""},
+ {"id":"E3","what":"take: pays maker the vault amount + 1","find":"  tokTransferChecked tok vault mintA takerA offer amount decA (sb + 88) 1\n","replace":"  tokTransferChecked tok vault mintA takerA offer (amount + 1) decA (sb + 88) 1\n"},
+ {"id":"E4","what":"take: offer not closed","find":"  tokCloseAccount tok vault maker offer (sb + 88) 1\n  -- exit: close the offer into the maker\n  anchorClose offer maker\n","replace":"  tokCloseAccount tok vault maker offer (sb + 88) 1\n"},
+ {"id":"E5","what":"make: wanted amount not stored","find":"  storeU64 dp oWanted wanted\n","replace":"  storeU64 dp oWanted 0\n"},
+ {"id":"E6","what":"make: mint::token_program on mint B removed","find":"  chkMintTokenProgram mintB tok\n","replace":""},
+ {"id":"E7","what":"refund: maker ATA check removed","find":"  chkMut maker\n  chkAssociated makerA maker mintA tok\n  chkMut makerA\n  let sb ← stackAlloc 104\n  chkOfferSeeds offer maker progId sb\n  chkMut offer\n  chkHasOne (AccountView.dataPtr offer + oMaker) maker\n  chkHasOne (AccountView.dataPtr offer + oMintA) mintA\n","replace":"  chkMut maker\n  chkMut makerA\n  let sb ← stackAlloc 104\n  chkOfferSeeds offer maker progId sb\n  chkMut offer\n  chkHasOne (AccountView.dataPtr offer + oMaker) maker\n  chkHasOne (AccountView.dataPtr offer + oMintA) mintA\n"},
+ {"id":"E8","what":"take: init_if_needed always creates","find":"  if ← isSystemKey (AccountView.ownerPtr acc) then\n    ataCreate","replace":"  if true then\n    ataCreate"},
+ {"id":"E9","what":"close leaves 1 lamport","find":"  AccountView.setLamports dest s\n  AccountView.setLamports acc 0\n","replace":"  AccountView.setLamports dest (s - 1)\n  AccountView.setLamports acc 1\n"},
+ {"id":"E10","what":"make: Anchor 0.32 init (transfer+allocate+assign) instead of 1.x","find":"  anchorInitAccountV1 sys maker offer oSpace progId (sb + 88)\n","replace":"  anchorInitAccount sys maker offer oSpace progId (sb + 88)\n"}
+]

@@ -1,0 +1,189 @@
+{
+ "corpus_prefix": "7841",
+ "mutants": [
+  {
+   "id": "SM1",
+   "what": "set_owners: threshold not lowered when the owners shrink",
+   "traffic": "killed",
+   "caught_by": [
+    "execute_transaction: A=ok B=ok",
+    "execute_transaction: A=ok B=InstructionError(0, Custom(301))",
+    "create_transaction: A=ok B=ok"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM2",
+   "what": "approve: owner_set_seqno not checked",
+   "traffic": "survived",
+   "caught_by": [
+    "approve/swap:0: A=InstructionError(0, Custom(143)) B=InstructionError(0, Custom(141))",
+    "approve/swap:1: A=InstructionError(0, Custom(143)) B=InstructionError(0, ProgramFailedToCo",
+    "approve/swap:0: A=InstructionError(0, Custom(143)) B=InstructionError(0, Custom(141))"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM3",
+   "what": "execute: no cached-copy write-back (in-place did_execute only)",
+   "traffic": "survived",
+   "caught_by": [],
+   "traffic_and_variants": "survived",
+   "all_variant_families": "survived"
+  },
+  {
+   "id": "SM4",
+   "what": "execute: multisig signer made read-only (the Anchor 1.x behaviour)",
+   "traffic": "killed",
+   "caught_by": [
+    "execute_transaction: A=ok B=InstructionError(0, ReadonlyLamportChange)",
+    "execute_transaction: A=ok B=InstructionError(0, ReadonlyLamportChange)",
+    "approve+execute_transaction: A=ok B=InstructionError(1, ReadonlyLamportChange)"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM5",
+   "what": "execute: multisig signer not made a signer",
+   "traffic": "killed",
+   "caught_by": [
+    "execute_transaction: A=ok B=InstructionError(0, MissingRequiredSignature)",
+    "execute_transaction: A=ok B=InstructionError(0, MissingRequiredSignature)",
+    "execute_transaction: A=ok B=InstructionError(0, MissingRequiredSignature)"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM6",
+   "what": "create_transaction: the proposer's approval not recorded",
+   "traffic": "killed",
+   "caught_by": [
+    "create_transaction: A=ok B=ok",
+    "create_transaction: A=ok B=ok",
+    "create_transaction: A=ok B=ok"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM7",
+   "what": "set_owners: owner_set_seqno not incremented",
+   "traffic": "killed",
+   "caught_by": [
+    "execute_transaction: A=ok B=ok",
+    "create_transaction: A=ok B=ok",
+    "create_transaction: A=ok B=ok"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM8",
+   "what": "create_multisig: rent exemption not checked",
+   "traffic": "survived",
+   "caught_by": [
+    "create_multisig/underfund: A=InstructionError(1, Custom(145)) B=InsufficientFundsForRent {",
+    "create_multisig/underfund: A=InstructionError(1, Custom(145)) B=InsufficientFundsForRent {",
+    "create_multisig/underfund: A=InstructionError(1, Custom(145)) B=InsufficientFundsForRent {"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM9",
+   "what": "approve: no bound check on the owner index (writes past signers)",
+   "traffic": "survived",
+   "caught_by": [],
+   "traffic_and_variants": "survived",
+   "all_variant_families": "survived"
+  },
+  {
+   "id": "SM10",
+   "what": "execute: approvals compared with > instead of >=",
+   "traffic": "killed",
+   "caught_by": [
+    "execute_transaction: A=ok B=InstructionError(0, Custom(301))",
+    "execute_transaction: A=ok B=InstructionError(0, Custom(301))",
+    "execute_transaction: A=ok B=InstructionError(0, Custom(301))"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM11",
+   "what": "change_threshold: no upper bound",
+   "traffic": "survived",
+   "caught_by": [
+    "execute_transaction/cpi-args-ff: A=InstructionError(0, Custom(306)) B=ok",
+    "execute_transaction/cpi-args-tail-ff:1: A=InstructionError(0, Custom(306)) B=ok",
+    "execute_transaction/cpi-args-tail-ff:2: A=InstructionError(0, Custom(306)) B=ok"
+   ],
+   "traffic_and_variants": "survived",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM12",
+   "what": "execute: already-executed check removed",
+   "traffic": "killed",
+   "caught_by": [
+    "execute_transaction: A=InstructionError(0, Custom(305)) B=InstructionError(0, IncorrectPro",
+    "execute_transaction: A=InstructionError(0, Custom(305)) B=ok",
+    "execute_transaction: A=InstructionError(0, Custom(305)) B=ok"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM13",
+   "what": "approve: has_one multisig not checked",
+   "traffic": "survived",
+   "caught_by": [
+    "approve/swap:0: A=InstructionError(0, Custom(141)) B=ok",
+    "approve/swap:0: A=InstructionError(0, Custom(141)) B=ok",
+    "approve/swap:0: A=InstructionError(0, Custom(141)) B=ok"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM14",
+   "what": "create_multisig: nonce stored as 0",
+   "traffic": "killed",
+   "caught_by": [
+    "create_multisig: A=ok B=ok",
+    "create_multisig: A=ok B=ok",
+    "create_multisig: A=ok B=ok"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM15",
+   "what": "execute: CPI data one byte short",
+   "traffic": "killed",
+   "caught_by": [
+    "execute_transaction: A=ok B=InstructionError(0, InvalidInstructionData)",
+    "execute_transaction: A=ok B=InstructionError(0, InvalidInstructionData)",
+    "execute_transaction: A=ok B=InstructionError(0, InvalidInstructionData)"
+   ],
+   "traffic_and_variants": "killed",
+   "all_variant_families": "killed"
+  },
+  {
+   "id": "SM16",
+   "what": "set_owners_and_change_threshold: threshold not checked",
+   "traffic": "survived",
+   "caught_by": [
+    "execute_transaction/cpi-args-tail-ff:1: A=InstructionError(0, Custom(306)) B=ok",
+    "execute_transaction/cpi-args-tail-ff:2: A=InstructionError(0, Custom(306)) B=ok",
+    "execute_transaction/cpi-args-tail-ff:4: A=InstructionError(0, Custom(306)) B=ok"
+   ],
+   "traffic_and_variants": "survived",
+   "all_variant_families": "killed"
+  }
+ ]
+}

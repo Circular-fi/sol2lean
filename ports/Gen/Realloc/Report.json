@@ -1,0 +1,112 @@
+{
+ "profile": "1.2",
+ "checks": [
+  {
+   "id": "Initialize.payer.signer-type",
+   "instruction": "Initialize",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Initialize.system_program.program",
+   "instruction": "Initialize",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Initialize.message_account.init",
+   "instruction": "Initialize",
+   "account": "message_account",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "Initialize.message_account.mut",
+   "instruction": "Initialize",
+   "account": "message_account",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Initialize.message_account.signer",
+   "instruction": "Initialize",
+   "account": "message_account",
+   "constraint": "signer",
+   "error": "constraintSigner"
+  },
+  {
+   "id": "Initialize.message_account.rent_exempt",
+   "instruction": "Initialize",
+   "account": "message_account",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "Initialize.payer.mut",
+   "instruction": "Initialize",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Update.payer.signer-type",
+   "instruction": "Update",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Update.message_account.account",
+   "instruction": "Update",
+   "account": "message_account",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Update.system_program.program",
+   "instruction": "Update",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Update.payer.mut",
+   "instruction": "Update",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Update.message_account.realloc",
+   "instruction": "Update",
+   "account": "message_account",
+   "constraint": "realloc",
+   "error": "accountReallocExceedsLimit/\u2026"
+  },
+  {
+   "id": "Update.message_account.mut",
+   "instruction": "Update",
+   "account": "message_account",
+   "constraint": "mut",
+   "error": "constraintMut"
+  }
+ ],
+ "holes": [],
+ "proofs": {
+  "fields_with_theorem": 2,
+  "fields": 4,
+  "not_covered": [
+   {
+    "function": "conInitialize_message_account",
+    "first_statement": "let space := ((8 + 4) + (\u2190 loadU64 ctx 64))"
+   },
+   {
+    "function": "conUpdate_message_account",
+    "first_statement": "anchorRealloc a2 a0 a1 (((8 + 4) + (\u2190 loadU64 ctx 64)))"
+   }
+  ]
+ },
+ "validation_codes": []
+}

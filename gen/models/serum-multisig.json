@@ -1,0 +1,450 @@
+{
+  "anchor": "0.14.0",
+  "parser": "anchor-syn 0.14.0",
+  "name": "serum_multisig",
+  "program_id": "",
+  "instructions": [
+    {
+      "name": "create_multisig",
+      "args": [
+        {
+          "name": "owners",
+          "ty": "Vec < Pubkey >"
+        },
+        {
+          "name": "threshold",
+          "ty": "u64"
+        },
+        {
+          "name": "nonce",
+          "ty": "u8"
+        }
+      ],
+      "accounts": "CreateMultisig"
+    },
+    {
+      "name": "create_transaction",
+      "args": [
+        {
+          "name": "pid",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "accs",
+          "ty": "Vec < TransactionAccount >"
+        },
+        {
+          "name": "data",
+          "ty": "Vec < u8 >"
+        }
+      ],
+      "accounts": "CreateTransaction"
+    },
+    {
+      "name": "approve",
+      "args": [],
+      "accounts": "Approve"
+    },
+    {
+      "name": "set_owners_and_change_threshold",
+      "args": [
+        {
+          "name": "owners",
+          "ty": "Vec < Pubkey >"
+        },
+        {
+          "name": "threshold",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "Auth"
+    },
+    {
+      "name": "set_owners",
+      "args": [
+        {
+          "name": "owners",
+          "ty": "Vec < Pubkey >"
+        }
+      ],
+      "accounts": "Auth"
+    },
+    {
+      "name": "change_threshold",
+      "args": [
+        {
+          "name": "threshold",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "Auth"
+    },
+    {
+      "name": "execute_transaction",
+      "args": [],
+      "accounts": "ExecuteTransaction"
+    }
+  ],
+  "accounts": {
+    "Approve": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "multisig",
+          "kind": "ProgramAccount",
+          "inner": "Multisig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "multisig . owner_set_seqno == transaction . owner_set_seqno",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "transaction",
+          "kind": "ProgramAccount",
+          "inner": "Transaction",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "multisig",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "owner",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "signer",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "Auth": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "multisig",
+          "kind": "ProgramAccount",
+          "inner": "Multisig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "multisig_signer",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "multisig . to_account_info () . key . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "multisig . nonce",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "signer",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "CreateMultisig": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "multisig",
+          "kind": "ProgramAccount",
+          "inner": "Multisig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "zeroed"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "rent",
+          "kind": "Sysvar",
+          "inner": "Rent",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "CreateTransaction": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "multisig",
+          "kind": "ProgramAccount",
+          "inner": "Multisig",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "transaction",
+          "kind": "ProgramAccount",
+          "inner": "Transaction",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "zeroed"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "proposer",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "signer",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "rent",
+          "kind": "Sysvar",
+          "inner": "Rent",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "ExecuteTransaction": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "multisig",
+          "kind": "ProgramAccount",
+          "inner": "Multisig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "multisig . owner_set_seqno == transaction . owner_set_seqno",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "multisig_signer",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "multisig . to_account_info () . key . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "multisig . nonce",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "transaction",
+          "kind": "ProgramAccount",
+          "inner": "Transaction",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "multisig",
+              "error": null
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "Multisig",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "owners",
+          "ty": "Vec < Pubkey >"
+        },
+        {
+          "name": "threshold",
+          "ty": "u64"
+        },
+        {
+          "name": "nonce",
+          "ty": "u8"
+        },
+        {
+          "name": "owner_set_seqno",
+          "ty": "u32"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Transaction",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "multisig",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "program_id",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "accounts",
+          "ty": "Vec < TransactionAccount >"
+        },
+        {
+          "name": "data",
+          "ty": "Vec < u8 >"
+        },
+        {
+          "name": "signers",
+          "ty": "Vec < bool >"
+        },
+        {
+          "name": "did_execute",
+          "ty": "bool"
+        },
+        {
+          "name": "owner_set_seqno",
+          "ty": "u32"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "TransactionAccount",
+      "init_space": false,
+      "attr": null,
+      "fields": [
+        {
+          "name": "pubkey",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "is_signer",
+          "ty": "bool"
+        },
+        {
+          "name": "is_writable",
+          "ty": "bool"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": {
+    "name": "ErrorCode",
+    "offset": 300,
+    "codes": [
+      {
+        "name": "InvalidOwner",
+        "code": 300,
+        "msg": "The given owner is not part of this multisig."
+      },
+      {
+        "name": "NotEnoughSigners",
+        "code": 301,
+        "msg": "Not enough owners signed this transaction."
+      },
+      {
+        "name": "TransactionAlreadySigned",
+        "code": 302,
+        "msg": "Cannot delete a transaction that has been signed by an owner."
+      },
+      {
+        "name": "Overflow",
+        "code": 303,
+        "msg": "Overflow when adding."
+      },
+      {
+        "name": "UnableToDelete",
+        "code": 304,
+        "msg": "Cannot delete a transaction the owner did not create."
+      },
+      {
+        "name": "AlreadyExecuted",
+        "code": 305,
+        "msg": "The given transaction has already been executed."
+      },
+      {
+        "name": "InvalidThreshold",
+        "code": 306,
+        "msg": "Threshold must be less than or equal to the number of owners."
+      }
+    ]
+  },
+  "consts": {},
+  "fns": {},
+  "logs": []
+}

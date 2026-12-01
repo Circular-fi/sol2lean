@@ -1,0 +1,141 @@
+{
+  "anchor": "1.2.1",
+  "parser": "anchor-syn 1.2.2",
+  "name": "favorites",
+  "program_id": "ww9C83noARSQVBnqmCUmaVdbJjmiwcV9j2LkXYMoUCV",
+  "instructions": [
+    {
+      "name": "set_favorites",
+      "args": [
+        {
+          "name": "number",
+          "ty": "u64"
+        },
+        {
+          "name": "color",
+          "ty": "String"
+        },
+        {
+          "name": "hobbies",
+          "ty": "Vec < String >"
+        }
+      ],
+      "accounts": "SetFavorites"
+    }
+  ],
+  "accounts": {
+    "SetFavorites": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "user",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "favorites",
+          "kind": "Account",
+          "inner": "Favorites",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "user",
+              "space": "ANCHOR_DISCRIMINATOR_SIZE + Favorites :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "b\"favorites\"",
+                  "user . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"favorites\"",
+                "user . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "Favorites",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "number",
+          "ty": "u64"
+        },
+        {
+          "name": "color",
+          "ty": "String",
+          "max_len": [
+            50
+          ]
+        },
+        {
+          "name": "hobbies",
+          "ty": "Vec < String >",
+          "max_len": [
+            5,
+            50
+          ]
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": null,
+  "consts": {
+    "ANCHOR_DISCRIMINATOR_SIZE": {
+      "ty": "usize",
+      "expr": "8"
+    }
+  },
+  "fns": {},
+  "logs": [
+    "Greetings from {}",
+    "User {user_public_key}'s favorite number is {number}, favorite color is: {color}, and their hobbies are {hobbies:?}"
+  ]
+}

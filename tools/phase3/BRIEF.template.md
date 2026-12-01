@@ -1,0 +1,206 @@
+# Task: write the handlers of `{{NAME}}` in Lean (lean-svm)
+
+`{{NAME}}` is an Anchor program (anchor-lang {{ANCHOR}}, codegen profile {{PROFILE}}). Its Rust
+source is in `rust/`. Everything Anchor generates has already been generated in Lean, in
+`ports/Gen/{{MODULE}}/`:
+
+- the instruction dispatch;
+- argument decoding;
+- account validation (every `#[account(...)]` constraint, `init`, PDAs, …);
+- Borsh layouts;
+- re-serialization of mutable accounts at exit, `close`;
+- events.
+
+That code is tested equal to the original. **You write the instruction bodies — the Rust
+`pub fn` handlers — in `ports/Gen/{{MODULE}}/Handlers.lean`, and nothing else.**
+
+Instructions:
+{{INSTRUCTIONS}}
+
+The oracle is {{ORACLE}}. `./check.sh` does three things:
+
+1. compiles `Gen.{{MODULE}}.Program` with Lean;
+2. compiles it to sBPF with lean-svm;
+3. runs it against the original ELF on the oracle.
+
+It prints what disagrees, and the task is done when it exits 0. A step marked *known gap* is a
+documented difference of the generated code (e.g. instructions the original was compiled with and
+the port deliberately does not support). It does not count. Logs are compared loosely: a
+missing `msg!` line does not fail. Results, account bytes, lamports, events (`emit!`) and return
+data are compared exactly.
+
+## Rules
+
+- Edit only `ports/Gen/{{MODULE}}/Handlers.lean`. Do not edit the generated files, the library
+  (`ports/Sol2Lean/`), `check.sh` or anything else.
+- Work only inside this directory. In particular, do not read `{{ROOT}}` (it contains reference
+  solutions) or any other directory outside this workspace.
+- **Keep every scratch file in `tmp/` inside this workspace**, never in a shared temporary or
+  scratchpad directory: other runs work in parallel and would read or overwrite your files.
+- Use `./check.sh` as your only test. Stop after 40 runs if it still fails, and report where you
+  are.
+- No `sorry`, no `axiom`.
+
+## How a handler sees its instruction
+
+`@[noinline] def handle<Ix> (ctx progId : Ptr) : SolanaM Unit`, where `ctx` points at cells
+(8 bytes each) laid out in `Types.lean` as `Ctx<Ix>.*`:
+
+- **accounts:** `← loadU64 ctx Ctx<Ix>.<field>` is the field's `AccountView`, a pointer into the
+  input. Use the `AccountView.*` accessors (`keyPtr`, `ownerPtr`, `dataPtr`, `lamports`,
+  `dataLen`, `isSigner`, …) and the SPL accessors (`tokAmount`, `mintDecimals`, `mintSupply`, …).
+- **decoded accounts of this program** (`Account<T>`, `ProgramAccount<T>`): the record of type
+  `T` at `ctx + Ctx<Ix>.<field>Rec`. Field `f` sits at offset `T.f_f`:
+  - integers, bools and unit enums: one cell holding the value (`u128`: two cells, low first);
+  - `Pubkey`, `[u8; N]`: one cell holding a **pointer** to the bytes;
+  - `Vec<T>`, `String`: three cells, `[ptr to the first element, count, byte length]`. The
+    pointer is past the 4-byte length prefix; `exit` writes the prefix from the count;
+  - `Option<T>`: a tag cell (0/1), then `T`'s cells;
+  - nested structs: their fields inline.
+- **arguments:** at `ctx + Ctx<Ix>.arg_<name>`, same cell rules.
+- **bumps** found by the validation: `Ctx<Ix>.bump_<field>`. A handler that derives the same PDA
+  again (`find_program_address` with the same seeds) can read it there.
+- **`ctx.remaining_accounts`:** the account walker `heapWalker` is positioned after the declared
+  accounts. Use `walkRemaining heapWalker` and `nextAcc heapWalker`.
+
+**Writing an account of this program: write its record cells, not the account's bytes.**
+
+- `exit` serializes every `mut` / `init` record after your handler, as Anchor's `exit` does.
+- To set a `Pubkey` or `Vec` field, point its cell(s) at the new bytes (an argument's cells, a key
+  pointer, a buffer you filled).
+  - The bytes must still exist when `exit` runs, after your handler returns. A `stackAlloc`
+    buffer does not survive; use `heapUser`, an argument's cells or account data.
+  - A `String` / `Vec` field takes all three cells: pointer, count, byte length. For a
+    `String` or `Vec<u8>`, count = byte length.
+- `T.detach rec` copies a record's borrowed fields aside. It reproduces Anchor's deserialized
+  copy: call it before a CPI that may rewrite that same account if Rust writes the struct back
+  after the CPI.
+
+Errors and panics:
+
+- Program errors: `SolanaM.fail (aerr err<Name>)` / `SolanaM.require cond (aerr err<Name>)`, with
+  the constants in `Types.lean`. `requireA cond code` is the same as
+  `SolanaM.require cond (aerr code)`.
+- Anchor framework errors: `aerr AErr.<name>` (1.x, 0.27–0.32) or `aerr AErr014.<name>` (0.14).
+- A Rust panic (index out of bounds, `unwrap` on `None`, arithmetic overflow when the build checks
+  it, see `rust/Cargo.toml` and `rust/workspace-Cargo.toml` `overflow-checks`) is `rustPanic`.
+
+Arithmetic and time (`Sol2Lean.Num`):
+
+- **Overflow checks.** With `overflow-checks = true`, Rust's `a + b`, `a - b`, `a * b` on integers
+  panic on overflow. Use `addChk` / `subChk` / `mulChk` (u64), `addChkMax a b max` /
+  `mulChkMax` (narrower unsigned types: `max = 0xFFFFFFFF` for `u32`), `addChkI64` / `subChkI64`
+  (i64). `/` and `%` panic on zero in every build: `divChk` / `remChk`.
+- **`checked_*().ok_or(err)?`** is a program error, not a panic: `addOr a b (aerr code)`, `subOr`,
+  `mulOr`, `divOr`, `addOrI64`, `subOrI64`.
+- `satSub`, `satAdd`, `minU`, `maxU` are pure.
+- **`i64`** values are their two's-complement bits in a `UInt64` cell. Compare them with `sLt`,
+  `sLe`, `sGt`, `sGe` (pure `Bool`), never with `<` on the bits. `sNeg a` is `a < 0`.
+- **`Clock::get()?`:** `clockUnixTimestamp` (an `i64`), `clockSlot`, `clockEpoch`.
+
+Other building blocks:
+
+- **Logs (`msg!`):**
+  - `LeanSVM.log "literal"` logs a constant line;
+  - `logBuf ptr len` (`sol_log_`) logs bytes you built at runtime. Build them in a buffer with
+    writers of the form `(buf off : UInt64) : SolanaM UInt64`. Each writes at `buf + off` and
+    returns the new offset, so they chain:
+    - the generated `lit…` writers in `Types.lean`, one per text piece of each `msg!` format
+      string of the Rust source (listed in the interface below);
+    - `fmtU64`, `fmtBase58` (a `Pubkey`'s `Display`, also its `{:?}`), `fmtDebugStr` (`{:?}` of a
+      `&str`);
+    - `fmtF64Fixed buf off x prec` (`{:.prec$}` of an `f64`).
+
+    For example, `msg!("Vote committed by {}", key)` is
+    `let b ← stackAlloc 96; let o ← litVoteCommittedBy b 0; let o ← fmtBase58 b o key; logBuf b o`.
+
+  Logs are compared loosely, but a strict comparison exists, so write them when you can.
+- **Events:** fill a record of the event type on the stack and call `<Event>.emit`.
+- **CPIs:** the helpers of `Sol2Lean.Svm` / `Sol2Lean.Constraints` (`tokTransfer`,
+  `tokTransferChecked`, `tokMintTo`, `tokBurn`, `tokCloseAccount`, `sysTransfer`, …), or
+  `LeanSVM.CPI.writeInstruction` + `sysInvokeSignedC` for a generic one.
+- **PDA signatures:** seeds with `seedAt arr i ptr len`, one signer with `signerAt out arr n`; pass
+  `(signer, 1)` to the helper.
+- **Scratch memory:** `stackAlloc n` (4 KiB frame per function), or the heap. The heap map, from
+  `Types.lean`:
+  - `heapWalker` (the account walker);
+  - `heapScratch` (12 KiB; `exit` uses it only when a record's fields moved);
+  - `heapDetach` (8 KiB, `T.detach`'s copies);
+  - `heapUser` (8 KiB, yours).
+- **Accounts of other programs** (SPL mints and token accounts, …) have no record and are never
+  written back: read them live (`tokAmount`, `mintDecimals`, …).
+  - Anchor's handler reads the copy it deserialized during validation, so read such a value
+    **before** a CPI that may change it, unless the Rust code calls `reload()`.
+  - **Generic CPIs:** `invokeId progIdPtr …` when the program id comes from data.
+  - The CPI builders live in `LeanSVM.CPI`. A meta is 16 bytes: `[0] pubkey pointer ·
+    [8] is_writable · [9] is_signer`. An account info is 56 bytes (`CPI.writeAccountInfo`).
+
+## lean-svm core API (what the generated code uses)
+
+- `Ptr`, `AccountView` = `UInt64`.
+- Memory:
+  - `loadU8/16/32/64 p off` (they return `UInt8` / `UInt16` / `UInt32` / `UInt64`: widen with
+    `.toUInt64`), `storeU8/16/32/64 p off v`;
+  - `memcpy dst src n`, `memset dst b n` (no overlapping ranges);
+  - `stackAlloc n` (a buffer in the current function's frame: it dies when the function returns,
+    so a helper that fills a buffer for its caller takes the buffer as an argument).
+- `AccountView.keyPtr / ownerPtr / dataPtr acc` (pointers), `AccountView.lamports / dataLen /
+  isSigner / isWritable acc` (reads), `AccountView.setLamports acc v`,
+  `AccountView.readDataU8/U64 acc off`, `AccountView.writeDataU8/U64 acc off v`.
+- `pubkeyEq p q : SolanaM Bool` (32 bytes); `isSystemKey p` is `== Pubkey::default()` (all zeros).
+- `LeanSVM.log "…"`, `logBuf ptr len`, `logData slices n`.
+- `SolanaM.fail code`, `SolanaM.require cond code`, `return`.
+- CPI: `LeanSVM.CPI.writeInstruction ix programIdPtr metas nMetas data dataLen`,
+  `LeanSVM.CPI.writeAccountInfo info acc`, `LeanSVM.CPI.writeMeta meta acc writable signer`,
+  `sysInvokeSignedC ix infos nInfos signers nSigners`.
+
+## Lean pitfalls
+
+`rec` is a keyword (`let rec`): do not name a variable `rec`.
+
+## lean-svm, the Lean → sBPF compiler
+
+It accepts first-order code over `UInt64` / `UInt8` / `Ptr` in the `SolanaM` monad:
+
+- `let`, `←`, `if`, `match` on scalars, calls;
+- **no closures, no lambdas, no heap allocation, no `String` / `List` / arrays at runtime**;
+- `UInt8.shiftRight` is refused (compute in `UInt64`);
+- recursion only in the fuel style of the library:
+  ```lean
+  def loop (p : Ptr) (n : UInt64) : SolanaM Unit := do
+    if h : n = 0 then return ()
+    else
+      ...
+      loop p (n - 1)
+  termination_by n.toNat
+  decreasing_by exact fuel_dec h
+  ```
+  `fuel_dec` is in `Sol2Lean.Borsh`.
+- `UInt64` arithmetic wraps: check overflows yourself where Rust does;
+- 128-bit helpers are in `Sol2Lean.U128`;
+- **no `Float`**: Rust's `f64` runs as soft-float in sBPF (IEEE 754, round to nearest, ties to
+  even), and a float stored in an account must be reproduced bit for bit. `Sol2Lean.Float` does it
+  on `f64` bit patterns held in `UInt64`: `f64OfU64` / `f64OfI64` (`as f64`), `f64Add`, `f64Sub`,
+  `f64Mul`, `f64Div`, `f64ToU64` / `f64ToI64` (`as u64`, saturating), `f64Lt` / `f64Le` /
+  `f64Eq`, `fmtF64Fixed`. A literal like `100.0` is its bits (`0x4059000000000000`);
+- hashes are syscalls: `keccakHash` / `sha256Hash` (`Sol2Lean.Svm`) for one slice, LeanSVM's
+  `keccak256` / `sha256 slices nSlices out` for several;
+- string literals only in `LeanSVM.log "..."`.
+
+## Report when done
+
+Give:
+
+- the result of the last `./check.sh`;
+- how many runs you needed;
+- what was hard;
+- anything in the generated interface or the library that was missing or misleading.
+
+## The generated interface (`ports/Gen/{{MODULE}}/Types.lean`, excerpt)
+
+```lean
+{{INTERFACE}}
+```
+
+## The library (`ports/Sol2Lean/`, signatures)
+{{API}}

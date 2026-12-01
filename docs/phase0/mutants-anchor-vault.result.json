@@ -1,0 +1,129 @@
+[
+ {
+  "id": "M1",
+  "what": "withdraw: TooMuch check removed",
+  "find": "  requireA (amount <= cur) errTooMuch\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "withdraw 2000000 (TooMuch)"
+  ]
+ },
+ {
+  "id": "M2",
+  "what": "Move: owner signer check removed",
+  "find": "  let owner \u2190 nextAcc w\n  chkSigner owner\n  let mint \u2190 nextAcc w\n  chkSplMint mint\n  let vault \u2190 nextAcc w\n  chkProgramAccount",
+  "replace": "  let owner \u2190 nextAcc w\n  let mint \u2190 nextAcc w\n  chkSplMint mint\n  let vault \u2190 nextAcc w\n  chkProgramAccount",
+  "result": "killed",
+  "caught_by": [
+   "deposit, owner not signer"
+  ]
+ },
+ {
+  "id": "M3",
+  "what": "Move: vault mut check removed",
+  "find": "  chkMut vault\n  chkHasOne",
+  "replace": "  chkHasOne",
+  "result": "killed",
+  "caught_by": [
+   "vault read-only (ConstraintMut)"
+  ]
+ },
+ {
+  "id": "M4",
+  "what": "deposit: event carries the old total",
+  "find": "  emitMoved vault amount next\n\n@[noinline] def handleWithdraw",
+  "replace": "  emitMoved vault amount cur\n\n@[noinline] def handleWithdraw",
+  "result": "killed",
+  "caught_by": [
+   "deposit 1500000",
+   "deposit, trailing bytes",
+   "deposit 250000 (pre-funded 1000000)"
+  ]
+ },
+ {
+  "id": "M5",
+  "what": "Move: owner_tokens constraints removed",
+  "find": "  chkTokenMintAuthority ownerTokens mint owner\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "owner_tokens belongs to the stranger",
+   "owner_tokens duplicates vault_tokens"
+  ]
+ },
+ {
+  "id": "M6",
+  "what": "Move: has_one mint removed",
+  "find": "  chkHasOne (AccountView.dataPtr vault + vMint) mint\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "synthetic: vault with stored mint differs",
+   "pre-fund vault with 1000000",
+   "initialize vault pre-funded 1000000"
+  ]
+ },
+ {
+  "id": "M7",
+  "what": "initialize: bump not persisted",
+  "find": "  storeU8 dp vBump bump\n",
+  "replace": "  storeU8 dp vBump 0\n",
+  "result": "killed",
+  "caught_by": [
+   "initialize",
+   "initialize again",
+   "deposit 1500000"
+  ]
+ },
+ {
+  "id": "M8",
+  "what": "deposit: overflow check removed",
+  "find": "  requireA (next >= cur) errOverflow\n",
+  "replace": "",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "M9",
+  "what": "Move: vault discriminator not checked",
+  "find": "  chkProgramAccount vault progId discAcctVault vBody true\n",
+  "replace": "  chkProgramAccount vault progId discAcctVault vBody false\n",
+  "result": "killed",
+  "caught_by": [
+   "synthetic: vault with foreign discriminator",
+   "synthetic: vault with stored mint differs",
+   "pre-fund vault with 1000000"
+  ]
+ },
+ {
+  "id": "M10",
+  "what": "initialize: rent-exempt check of vault removed",
+  "find": "  chkMut vault\n  chkRentExempt vault\n",
+  "replace": "  chkMut vault\n",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "M11",
+  "what": "Move: token program id not checked",
+  "find": "  let tokProg \u2190 nextAcc w\n  chkProgram tokProg Ids.tokenW0 Ids.tokenW1 Ids.tokenW2 Ids.tokenW3\n  -- vault: seeds with",
+  "replace": "  let tokProg \u2190 nextAcc w\n  -- vault: seeds with",
+  "result": "killed",
+  "caught_by": [
+   "token program is System"
+  ]
+ },
+ {
+  "id": "M12",
+  "what": "withdraw: amount persisted wrongly (+)",
+  "find": "  let next := cur - amount\n",
+  "replace": "  let next := cur - amount + 1\n",
+  "result": "killed",
+  "caught_by": [
+   "withdraw 400000",
+   "withdraw 2000000 (TooMuch)",
+   "deposit more than held (token error)"
+  ]
+ }
+]

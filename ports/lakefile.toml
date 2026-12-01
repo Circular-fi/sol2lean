@@ -1,0 +1,20 @@
+name = "sol2lean-ports"
+version = "0.1.0"
+defaultTargets = ["Sol2Lean", "Ports", "Gen"]
+
+[[require]]
+name = "lean-svm"
+path = "../vendor/lean-svm"
+
+# Anchor-compatibility layer over lean-svm (discriminators, account checks, CPI, events, errors).
+[[lean_lib]]
+name = "Sol2Lean"
+
+# Hand ports of the phase-0 programs.
+[[lean_lib]]
+name = "Ports"
+
+# Generated skeletons (tools/s2l_gen.py) and their handlers (phase 2).
+[[lean_lib]]
+name = "Gen"
+globs = ["Gen.+"]

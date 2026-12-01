@@ -1,0 +1,1077 @@
+{
+ "profile": "1.2",
+ "checks": [
+  {
+   "id": "CreateAmm.payer.signer-type",
+   "instruction": "CreateAmm",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "CreateAmm.system_program.program",
+   "instruction": "CreateAmm",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CreateAmm.amm.init-seeds",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CreateAmm.amm.init",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "CreateAmm.amm.mut",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreateAmm.amm.raw",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CreateAmm.amm.rent_exempt",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CreateAmm.payer.mut",
+   "instruction": "CreateAmm",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreatePool.amm.account",
+   "instruction": "CreatePool",
+   "account": "amm",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "CreatePool.mint_a.spl-mint",
+   "instruction": "CreatePool",
+   "account": "mint_a",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CreatePool.mint_b.spl-mint",
+   "instruction": "CreatePool",
+   "account": "mint_b",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CreatePool.payer.signer-type",
+   "instruction": "CreatePool",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "CreatePool.token_program.program",
+   "instruction": "CreatePool",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CreatePool.associated_token_program.program",
+   "instruction": "CreatePool",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CreatePool.system_program.program",
+   "instruction": "CreatePool",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CreatePool.pool.init-seeds",
+   "instruction": "CreatePool",
+   "account": "pool",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CreatePool.pool.init",
+   "instruction": "CreatePool",
+   "account": "pool",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "CreatePool.pool.mut",
+   "instruction": "CreatePool",
+   "account": "pool",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreatePool.pool.rent_exempt",
+   "instruction": "CreatePool",
+   "account": "pool",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CreatePool.mint_liquidity.init-seeds",
+   "instruction": "CreatePool",
+   "account": "mint_liquidity",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CreatePool.mint_liquidity.init",
+   "instruction": "CreatePool",
+   "account": "mint_liquidity",
+   "constraint": "init",
+   "error": "system CreateAccount / InitializeMint2 / mint deserialization"
+  },
+  {
+   "id": "CreatePool.mint_liquidity.mut",
+   "instruction": "CreatePool",
+   "account": "mint_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreatePool.mint_liquidity.rent_exempt",
+   "instruction": "CreatePool",
+   "account": "mint_liquidity",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CreatePool.pool_account_a.init",
+   "instruction": "CreatePool",
+   "account": "pool_account_a",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "CreatePool.pool_account_a.mut",
+   "instruction": "CreatePool",
+   "account": "pool_account_a",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreatePool.pool_account_a.rent_exempt",
+   "instruction": "CreatePool",
+   "account": "pool_account_a",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CreatePool.pool_account_b.init",
+   "instruction": "CreatePool",
+   "account": "pool_account_b",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "CreatePool.pool_account_b.mut",
+   "instruction": "CreatePool",
+   "account": "pool_account_b",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreatePool.pool_account_b.rent_exempt",
+   "instruction": "CreatePool",
+   "account": "pool_account_b",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CreatePool.amm.seeds",
+   "instruction": "CreatePool",
+   "account": "amm",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CreatePool.pool_authority.seeds",
+   "instruction": "CreatePool",
+   "account": "pool_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CreatePool.payer.mut",
+   "instruction": "CreatePool",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "DepositLiquidity.pool.account",
+   "instruction": "DepositLiquidity",
+   "account": "pool",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "DepositLiquidity.depositor.signer-type",
+   "instruction": "DepositLiquidity",
+   "account": "depositor",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "DepositLiquidity.mint_liquidity.spl-mint",
+   "instruction": "DepositLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "DepositLiquidity.mint_a.spl-mint",
+   "instruction": "DepositLiquidity",
+   "account": "mint_a",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "DepositLiquidity.mint_b.spl-mint",
+   "instruction": "DepositLiquidity",
+   "account": "mint_b",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "DepositLiquidity.pool_account_a.spl-token-account",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_a",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "DepositLiquidity.pool_account_b.spl-token-account",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_b",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_a.spl-token-account",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_b.spl-token-account",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "DepositLiquidity.payer.signer-type",
+   "instruction": "DepositLiquidity",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "DepositLiquidity.token_program.program",
+   "instruction": "DepositLiquidity",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "DepositLiquidity.associated_token_program.program",
+   "instruction": "DepositLiquidity",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "DepositLiquidity.system_program.program",
+   "instruction": "DepositLiquidity",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_liquidity.init",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_liquidity.init-associated",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_liquidity.mut",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_liquidity.rent_exempt",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "DepositLiquidity.*.dup-mut",
+   "instruction": "DepositLiquidity",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "DepositLiquidity.pool.seeds",
+   "instruction": "DepositLiquidity",
+   "account": "pool",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "DepositLiquidity.pool.has_one:mint_a",
+   "instruction": "DepositLiquidity",
+   "account": "pool",
+   "constraint": "has_one:mint_a",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "DepositLiquidity.pool.has_one:mint_b",
+   "instruction": "DepositLiquidity",
+   "account": "pool",
+   "constraint": "has_one:mint_b",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "DepositLiquidity.pool_authority.seeds",
+   "instruction": "DepositLiquidity",
+   "account": "pool_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "DepositLiquidity.mint_liquidity.seeds",
+   "instruction": "DepositLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "DepositLiquidity.mint_liquidity.mut",
+   "instruction": "DepositLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "DepositLiquidity.pool_account_a.associated_token",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "DepositLiquidity.pool_account_a.mut",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_a",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "DepositLiquidity.pool_account_b.associated_token",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_b",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "DepositLiquidity.pool_account_b.mut",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_b",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_a.associated_token",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_a.mut",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_b.associated_token",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_b.mut",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "DepositLiquidity.payer.mut",
+   "instruction": "DepositLiquidity",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawLiquidity.amm.account",
+   "instruction": "WithdrawLiquidity",
+   "account": "amm",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "WithdrawLiquidity.pool.account",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor.signer-type",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "WithdrawLiquidity.mint_liquidity.spl-mint",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "WithdrawLiquidity.mint_a.spl-mint",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_a",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "WithdrawLiquidity.mint_b.spl-mint",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_b",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_a.spl-token-account",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_a",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_b.spl-token-account",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_b",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_liquidity.spl-token-account",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "WithdrawLiquidity.payer.signer-type",
+   "instruction": "WithdrawLiquidity",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "WithdrawLiquidity.token_program.program",
+   "instruction": "WithdrawLiquidity",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "WithdrawLiquidity.associated_token_program.program",
+   "instruction": "WithdrawLiquidity",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "WithdrawLiquidity.system_program.program",
+   "instruction": "WithdrawLiquidity",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_a.init",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_a.init-associated",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_a.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_a.rent_exempt",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_b.init",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_b.init-associated",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_b.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_b.rent_exempt",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "WithdrawLiquidity.*.dup-mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "WithdrawLiquidity.amm.seeds",
+   "instruction": "WithdrawLiquidity",
+   "account": "amm",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "WithdrawLiquidity.pool.seeds",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "WithdrawLiquidity.pool.has_one:mint_a",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool",
+   "constraint": "has_one:mint_a",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "WithdrawLiquidity.pool.has_one:mint_b",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool",
+   "constraint": "has_one:mint_b",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "WithdrawLiquidity.pool_authority.seeds",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "WithdrawLiquidity.mint_liquidity.seeds",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "WithdrawLiquidity.mint_liquidity.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawLiquidity.mint_a.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_a",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawLiquidity.mint_b.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_b",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_a.associated_token",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_a.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_a",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_b.associated_token",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_b",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_b.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_b",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_liquidity.associated_token",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_liquidity.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawLiquidity.payer.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SwapExactTokensForTokens.amm.account",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "amm",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.account",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader.signer-type",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "SwapExactTokensForTokens.mint_a.spl-mint",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "mint_a",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "SwapExactTokensForTokens.mint_b.spl-mint",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "mint_b",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_a.spl-token-account",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_a",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_b.spl-token-account",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_b",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "SwapExactTokensForTokens.payer.signer-type",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "SwapExactTokensForTokens.token_program.program",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "SwapExactTokensForTokens.associated_token_program.program",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "SwapExactTokensForTokens.system_program.program",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_a.init",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_a",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_a.init-associated",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_a",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_a.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_a",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_a.rent_exempt",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_a",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_b.init",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_b",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_b.init-associated",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_b",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_b.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_b",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_b.rent_exempt",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_b",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "SwapExactTokensForTokens.*.dup-mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "SwapExactTokensForTokens.amm.seeds",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "amm",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.seeds",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.has_one:amm",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "has_one:amm",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.has_one:mint_a",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "has_one:mint_a",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.has_one:mint_b",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "has_one:mint_b",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_authority.seeds",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_a.associated_token",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_a.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_a",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_b.associated_token",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_b",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_b.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_b",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SwapExactTokensForTokens.payer.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  }
+ ],
+ "holes": [],
+ "proofs": {
+  "fields_with_theorem": 7,
+  "fields": 38,
+  "not_covered": [
+   {
+    "function": "conCreateAmm_amm",
+    "first_statement": "let sd \u2190 stackAlloc 80"
+   },
+   {
+    "function": "conCreatePool_pool",
+    "first_statement": "let sd \u2190 stackAlloc 112"
+   },
+   {
+    "function": "conCreatePool_mint_liquidity",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conCreatePool_pool_account_a",
+    "first_statement": "ataCreate a10 a8 a6 a2 a4 a11 a9 0 0 0"
+   },
+   {
+    "function": "conCreatePool_pool_account_b",
+    "first_statement": "ataCreate a10 a8 a7 a2 a5 a11 a9 0 0 0"
+   },
+   {
+    "function": "conCreatePool_amm",
+    "first_statement": "let sd \u2190 stackAlloc 80"
+   },
+   {
+    "function": "conCreatePool_pool_authority",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conDepositLiquidity_depositor_account_liquidity",
+    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a8) then"
+   },
+   {
+    "function": "conDepositLiquidity_pool",
+    "first_statement": "let sd \u2190 stackAlloc 112"
+   },
+   {
+    "function": "conDepositLiquidity_pool_authority",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conDepositLiquidity_mint_liquidity",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conDepositLiquidity_pool_account_a",
+    "first_statement": "chkAssociatedClassic a6 a1 a4"
+   },
+   {
+    "function": "conDepositLiquidity_pool_account_b",
+    "first_statement": "chkAssociatedClassic a7 a1 a5"
+   },
+   {
+    "function": "conDepositLiquidity_depositor_account_a",
+    "first_statement": "chkAssociatedClassic a9 a2 a4"
+   },
+   {
+    "function": "conDepositLiquidity_depositor_account_b",
+    "first_statement": "chkAssociatedClassic a10 a2 a5"
+   },
+   {
+    "function": "conWithdrawLiquidity_depositor_account_a",
+    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a10) then"
+   },
+   {
+    "function": "conWithdrawLiquidity_depositor_account_b",
+    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a11) then"
+   },
+   {
+    "function": "conWithdrawLiquidity_amm",
+    "first_statement": "let sd \u2190 stackAlloc 80"
+   },
+   {
+    "function": "conWithdrawLiquidity_pool",
+    "first_statement": "let sd \u2190 stackAlloc 112"
+   },
+   {
+    "function": "conWithdrawLiquidity_pool_authority",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conWithdrawLiquidity_mint_liquidity",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conWithdrawLiquidity_pool_account_a",
+    "first_statement": "chkAssociatedClassic a7 a2 a5"
+   },
+   {
+    "function": "conWithdrawLiquidity_pool_account_b",
+    "first_statement": "chkAssociatedClassic a8 a2 a6"
+   },
+   {
+    "function": "conWithdrawLiquidity_depositor_account_liquidity",
+    "first_statement": "chkAssociatedClassic a9 a3 a4"
+   },
+   {
+    "function": "conSwapExactTokensForTokens_trader_account_a",
+    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a8) then"
+   },
+   {
+    "function": "conSwapExactTokensForTokens_trader_account_b",
+    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a9) then"
+   },
+   {
+    "function": "conSwapExactTokensForTokens_amm",
+    "first_statement": "let sd \u2190 stackAlloc 80"
+   },
+   {
+    "function": "conSwapExactTokensForTokens_pool",
+    "first_statement": "let sd \u2190 stackAlloc 112"
+   },
+   {
+    "function": "conSwapExactTokensForTokens_pool_authority",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conSwapExactTokensForTokens_pool_account_a",
+    "first_statement": "chkAssociatedClassic a6 a2 a4"
+   },
+   {
+    "function": "conSwapExactTokensForTokens_pool_account_b",
+    "first_statement": "chkAssociatedClassic a7 a2 a5"
+   }
+  ]
+ },
+ "validation_codes": [
+  6000
+ ]
+}

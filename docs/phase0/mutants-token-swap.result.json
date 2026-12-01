@@ -1,0 +1,138 @@
+[
+ {
+  "id": "S1",
+  "what": "swap: fee not applied",
+  "find": "  let taxed := inp - feeAmt\n",
+  "replace": "  let taxed := inp\n",
+  "result": "killed",
+  "caught_by": [
+   "swap A\u2192B 10000",
+   "swap B\u2192A 20000",
+   "swap A\u2192B, min output too high"
+  ]
+ },
+ {
+  "id": "S2",
+  "what": "swap: invariant check removed",
+  "find": "  requireA (!(lt128 (\u2190 loadU64 t 8) (\u2190 loadU64 t 0) invHi invLo)) errInvariantViolated\n",
+  "replace": "  let _ := invHi + invLo\n",
+  "result": "survived",
+  "caught_by": []
+ },
+ {
+  "id": "S3",
+  "what": "deposit: b_required <= b becomes <",
+  "find": "    if bqHi == 0 && bqLo <= b0 then\n",
+  "replace": "    if bqHi == 0 && bqLo < b0 then\n",
+  "result": "killed",
+  "caught_by": [
+   "deposit at the exact pool ratio 1000003 / 250901 diverge",
+   "withdraw 100000 LP",
+   "withdraw u64::MAX LP (u128 quotient truncated) diverge"
+  ]
+ },
+ {
+  "id": "S4",
+  "what": "deposit: shares take the max instead of the min",
+  "find": "    let useA := lt128 shA_hi shA_lo shB_hi shB_lo || (shA_hi == shB_hi && shA_lo == shB_lo)\n",
+  "replace": "    let useA := !(lt128 shA_hi shA_lo shB_hi shB_lo)\n",
+  "result": "killed",
+  "caught_by": [
+   "deposit after swaps 123457 / 987654",
+   "deposit at the exact pool ratio 1000003 / 250901 diverge",
+   "withdraw 100000 LP"
+  ]
+ },
+ {
+  "id": "S5",
+  "what": "withdraw: divisor without MINIMUM_LIQUIDITY",
+  "find": "  let supply \u2190 mintSupply lpMint\n  let sLo := supply + minimumLiquidity\n  let sHi : UInt64 := if sLo < supply then 1 else 0\n  let t \u2190 stackAlloc 16\n",
+  "replace": "  let supply \u2190 mintSupply lpMint\n  let sLo := supply\n  let sHi : UInt64 := 0\n  let t \u2190 stackAlloc 16\n",
+  "result": "killed",
+  "caught_by": [
+   "withdraw everything",
+   "trader withdraws everything",
+   "whale withdraws everything"
+  ]
+ },
+ {
+  "id": "S6",
+  "what": "deposit: locked minimum not subtracted",
+  "find": "    storeU64 c 16 (initial - minimumLiquidity)\n",
+  "replace": "    storeU64 c 16 initial\n",
+  "result": "killed",
+  "caught_by": [
+   "deposit at the locked minimum (100/100)",
+   "deposit below the minimum (99/99)",
+   "deposit 1e6 / 1e6 (creation)"
+  ]
+ },
+ {
+  "id": "S7",
+  "what": "swap: has_one amm removed",
+  "find": "  chkHasOne (poolAmmPtr pool) amm\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "swap with another AMM (has_one amm)"
+  ]
+ },
+ {
+  "id": "S8",
+  "what": "swap: input not clipped to the trader's balance",
+  "find": "    if swapA && inAmt > balA then balA\n    else if !swapA && inAmt > balB then balB\n    else inAmt\n",
+  "replace": "    inAmt\n",
+  "result": "killed",
+  "caught_by": [
+   "swap A\u2192B more than held (clipped)",
+   "swap B\u2192A 0",
+   "swap, bool byte = 2"
+  ]
+ },
+ {
+  "id": "S9",
+  "what": "create_amm: fee constraint removed",
+  "find": "  requireA (fee < 10000) errInvalidFee\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "create_amm, fee 10000 (InvalidFee)",
+   "create_amm, fee 30",
+   "create_amm again"
+  ]
+ },
+ {
+  "id": "S10",
+  "what": "swap: output rounded up (+1)",
+  "find": "  let output \u2190 loadU64 t 0\n",
+  "replace": "  let output := (\u2190 loadU64 t 0) + 1\n",
+  "result": "killed",
+  "caught_by": [
+   "swap A\u2192B 10000",
+   "swap B\u2192A 20000",
+   "swap A\u2192B, min output too high"
+  ]
+ },
+ {
+  "id": "S11",
+  "what": "withdraw: lean-svm mulDiv64 instead of exact u128 (fails on wide quotients)",
+  "find": "  mulDiv128 amount (\u2190 tokAmount poolA) sHi sLo t\n",
+  "replace": "  storeU64 t 0 (\u2190 LeanSVM.Math.mulDiv64 amount (\u2190 tokAmount poolA) sLo)\n",
+  "result": "killed",
+  "caught_by": [
+   "withdraw u64::MAX LP (u128 quotient truncated) diverge"
+  ]
+ },
+ {
+  "id": "S12",
+  "what": "deposit: one-sided reserves accepted",
+  "find": "    requireA (pa > 0 && pb > 0) errInvalidPoolState\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "deposit into one-sided reserves",
+   "deposit, mints swapped",
+   "deposit, depositor B account = A account"
+  ]
+ }
+]

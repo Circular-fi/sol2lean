@@ -1,0 +1,1640 @@
+{
+ "module": "TokenSwap",
+ "oracle": "scenario:token-swap:programs/elf/v0/swap_example.so:1.2",
+ "results": [
+  {
+   "id": "CreateAmm.payer.signer-type",
+   "instruction": "CreateAmm",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:2 of step \"create_amm, fee 10000 (InvalidFee)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:2 of step \"create_amm, fee 30\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:2 of step \"create_amm again\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(0))"
+   ]
+  },
+  {
+   "id": "CreateAmm.system_program.program",
+   "instruction": "CreateAmm",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:3 of step \"create_amm, fee 10000 (InvalidFee)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:3 of step \"create_amm, fee 30\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:3 of step \"create_amm again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))"
+   ]
+  },
+  {
+   "id": "CreateAmm.amm.init-seeds",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:0 of step \"create_amm, fee 10000 (InvalidFee)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant args-ff of step \"create_amm, fee 10000 (InvalidFee)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant args-00 of step \"create_amm, fee 10000 (InvalidFee)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)"
+   ]
+  },
+  {
+   "id": "CreateAmm.amm.init",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram",
+   "result": "killed",
+   "caught_by": [
+    "create_amm, fee 10000 (InvalidFee)           diverge       7260     2041  A=InstructionError(0, Custom(6000)) | B=InstructionError(0, Custom(3003))",
+    "create_amm, fee 30                           diverge       6562     2041  A=ok | B=InstructionError(0, Custom(3003))",
+    "create_amm again                             diverge       5311     2041  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "CreateAmm.amm.mut",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreateAmm.amm.raw",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "raw",
+   "error": "constraintRaw",
+   "result": "killed",
+   "caught_by": [
+    "create_amm, fee 10000 (InvalidFee)           diverge       7260     3745  A=InstructionError(0, Custom(6000)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant absent:1 of step \"create_amm, fee 10000 (InvalidFee)\": A=InstructionError(0, Custom(6000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant args-tail-ff:1 of step \"create_amm, fee 10000 (InvalidFee)\": A=InstructionError(0, Custom(6000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "CreateAmm.amm.rent_exempt",
+   "instruction": "CreateAmm",
+   "account": "amm",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreateAmm.payer.mut",
+   "instruction": "CreateAmm",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.amm.account",
+   "instruction": "CreatePool",
+   "account": "amm",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:0 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:0 of step \"create_pool A/B\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:0 of step \"create_pool A/B again\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "CreatePool.mint_a.spl-mint",
+   "instruction": "CreatePool",
+   "account": "mint_a",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:4 of step \"create_pool A/B\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:4 of step \"create_pool A/B again\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:4 of step \"create_pool A/C, authority of A/B\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "CreatePool.mint_b.spl-mint",
+   "instruction": "CreatePool",
+   "account": "mint_b",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:5 of step \"create_pool A/B\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:5 of step \"create_pool A/B again\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant absent:5 of step \"create_pool A/C, authority of A/B\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "CreatePool.payer.signer-type",
+   "instruction": "CreatePool",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:8 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:8 of step \"create_pool A/B\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:8 of step \"create_pool A/B again\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(0))"
+   ]
+  },
+  {
+   "id": "CreatePool.token_program.program",
+   "instruction": "CreatePool",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:9 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:9 of step \"create_pool A/B\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:9 of step \"create_pool A/B again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(0))"
+   ]
+  },
+  {
+   "id": "CreatePool.associated_token_program.program",
+   "instruction": "CreatePool",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:10 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:10 of step \"create_pool A/B\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:10 of step \"create_pool A/B again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(0))"
+   ]
+  },
+  {
+   "id": "CreatePool.system_program.program",
+   "instruction": "CreatePool",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:11 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:11 of step \"create_pool A/B\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:11 of step \"create_pool A/B again\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))"
+   ]
+  },
+  {
+   "id": "CreatePool.pool.init-seeds",
+   "instruction": "CreatePool",
+   "account": "pool",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap:0 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant swap-any:1 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant absent:1 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)"
+   ]
+  },
+  {
+   "id": "CreatePool.pool.init",
+   "instruction": "CreatePool",
+   "account": "pool",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram",
+   "result": "killed",
+   "caught_by": [
+    "create_pool, identical mints                 diverge      52018     2661  A=InstructionError(0, IllegalOwner) | B=InstructionError(0, Custom(3003))",
+    "create_pool A/B                              diverge      71696     8657  A=ok | B=InstructionError(0, Custom(3003))",
+    "create_pool A/B again                        diverge      14049     8657  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "CreatePool.pool.mut",
+   "instruction": "CreatePool",
+   "account": "pool",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.pool.rent_exempt",
+   "instruction": "CreatePool",
+   "account": "pool",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.mint_liquidity.init-seeds",
+   "instruction": "CreatePool",
+   "account": "mint_liquidity",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant dup:1 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant swap-any:3 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant absent:3 of step \"create_pool, identical mints\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, PrivilegeEscalation)"
+   ]
+  },
+  {
+   "id": "CreatePool.mint_liquidity.init",
+   "instruction": "CreatePool",
+   "account": "mint_liquidity",
+   "constraint": "init",
+   "error": "system CreateAccount / InitializeMint2 / mint deserialization",
+   "result": "killed",
+   "caught_by": [
+    "create_pool, identical mints                 diverge      52018     6087  A=InstructionError(0, IllegalOwner) | B=InstructionError(0, Custom(2005))",
+    "create_pool A/B                              diverge      71696    13583  A=ok | B=InstructionError(0, Custom(2005))",
+    "create_pool A/B again                        diverge      14049    13583  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(2005))"
+   ]
+  },
+  {
+   "id": "CreatePool.mint_liquidity.mut",
+   "instruction": "CreatePool",
+   "account": "mint_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.mint_liquidity.rent_exempt",
+   "instruction": "CreatePool",
+   "account": "mint_liquidity",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.pool_account_a.init",
+   "instruction": "CreatePool",
+   "account": "pool_account_a",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "create_pool, identical mints                 diverge      52018     8982  A=InstructionError(0, IllegalOwner) | B=InstructionError(0, Custom(2005))",
+    "create_pool A/B                              diverge      71696    16478  A=ok | B=InstructionError(0, Custom(2005))",
+    "create_pool A/B again                        diverge      14049    16478  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(2005))"
+   ]
+  },
+  {
+   "id": "CreatePool.pool_account_a.mut",
+   "instruction": "CreatePool",
+   "account": "pool_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.pool_account_a.rent_exempt",
+   "instruction": "CreatePool",
+   "account": "pool_account_a",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.pool_account_b.init",
+   "instruction": "CreatePool",
+   "account": "pool_account_b",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "create_pool A/B                              diverge      71696    38985  A=ok | B=InstructionError(0, Custom(2005))",
+    "create_pool A/B again                        diverge      14049    38985  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(2005))",
+    "create_pool A/C, authority of A/B            diverge      21816    14578  InstructionError(0, MissingAccount)"
+   ]
+  },
+  {
+   "id": "CreatePool.pool_account_b.mut",
+   "instruction": "CreatePool",
+   "account": "pool_account_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.pool_account_b.rent_exempt",
+   "instruction": "CreatePool",
+   "account": "pool_account_b",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.amm.seeds",
+   "instruction": "CreatePool",
+   "account": "amm",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.pool_authority.seeds",
+   "instruction": "CreatePool",
+   "account": "pool_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "CreatePool.payer.mut",
+   "instruction": "CreatePool",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "DepositLiquidity.pool.account",
+   "instruction": "DepositLiquidity",
+   "account": "pool",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant foreign:0 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:0 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant foreign:0 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor.signer-type",
+   "instruction": "DepositLiquidity",
+   "account": "depositor",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned:2 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned:2 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned:2 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.mint_liquidity.spl-mint",
+   "instruction": "DepositLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:3 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant dup:6 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, InvalidAccountData) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant dup:7 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, InvalidAccountData) B=InstructionError(0, MissingAccount)"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.mint_a.spl-mint",
+   "instruction": "DepositLiquidity",
+   "account": "mint_a",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:4 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant absent:4 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant absent:4 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.mint_b.spl-mint",
+   "instruction": "DepositLiquidity",
+   "account": "mint_b",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:5 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant absent:5 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant absent:5 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.pool_account_a.spl-token-account",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_a",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant dup:3 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, InvalidAccountData) B=InstructionError(0, Custom(2040))",
+    "DIVERGE variant absent:6 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant dup:3 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, InvalidAccountData) B=InstructionError(0, Custom(2040))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.pool_account_b.spl-token-account",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_b",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:7 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:7 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:7 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_a.spl-token-account",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:9 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:9 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:9 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_b.spl-token-account",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:10 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:10 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:10 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.payer.signer-type",
+   "instruction": "DepositLiquidity",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:11 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalati",
+    "DIVERGE variant unsigned-payer:11 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:11 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.token_program.program",
+   "instruction": "DepositLiquidity",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:12 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:12 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:12 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.associated_token_program.program",
+   "instruction": "DepositLiquidity",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:13 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:13 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:13 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.system_program.program",
+   "instruction": "DepositLiquidity",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:14 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:14 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant other-program:14 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, MissingAccount)"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_liquidity.init",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "deposit at the locked minimum (100/100)      diverge      63758     1571  A=InstructionError(0, Custom(6002)) | B=InstructionError(0, Custom(2014))",
+    "deposit below the minimum (99/99)            diverge      63169     1571  A=InstructionError(0, Custom(6002)) | B=InstructionError(0, Custom(2014))",
+    "deposit 1e6 / 1e6 (creation)                 diverge      67582     1571  A=ok | B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_liquidity.init-associated",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:3 of step \"deposit 5e5 / 5e5 (same ratio)\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant swap-ext:8 of step \"deposit 5e5 / 5e5 (same ratio)\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:3 of step \"deposit 3e5 / 9e5 (limited by A)\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_liquidity.mut",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:8 of step \"deposit 5e5 / 5e5 (same ratio)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:8 of step \"deposit 3e5 / 9e5 (limited by A)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:8 of step \"deposit 9e5 / 1e5 (limited by B)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_liquidity.rent_exempt",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "DepositLiquidity.*.dup-mut",
+   "instruction": "DepositLiquidity",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount",
+   "result": "killed",
+   "caught_by": [
+    "deposit, depositor B account = A account     diverge      16894    31180  A=InstructionError(0, Custom(2040)) | B=InstructionError(0, Custom(2009))",
+    "DIVERGE variant swap:0 of step \"deposit, depositor B account = A account\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant swap-any:1 of step \"deposit, depositor B account = A account\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.pool.seeds",
+   "instruction": "DepositLiquidity",
+   "account": "pool",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "DepositLiquidity.pool.has_one:mint_a",
+   "instruction": "DepositLiquidity",
+   "account": "pool",
+   "constraint": "has_one:mint_a",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:4 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant swap-ext:4 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant swap-ext:4 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.pool.has_one:mint_b",
+   "instruction": "DepositLiquidity",
+   "account": "pool",
+   "constraint": "has_one:mint_b",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap:0 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:5 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant swap:0 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.pool_authority.seeds",
+   "instruction": "DepositLiquidity",
+   "account": "pool_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-any:1 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant swap-any:1 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:1 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.mint_liquidity.seeds",
+   "instruction": "DepositLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "DepositLiquidity.mint_liquidity.mut",
+   "instruction": "DepositLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:3 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:3 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.pool_account_a.associated_token",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:6 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:6 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:6 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.pool_account_a.mut",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:6 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:6 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:6 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.pool_account_b.associated_token",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_b",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:7 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:7 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:7 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.pool_account_b.mut",
+   "instruction": "DepositLiquidity",
+   "account": "pool_account_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:7 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:7 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:7 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_a.associated_token",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "deposit from the trader's A account          diverge      39068    30130  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:9 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:9 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_a.mut",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:9 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:9 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:9 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_b.associated_token",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:10 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:10 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:10 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.depositor_account_b.mut",
+   "instruction": "DepositLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:10 of step \"deposit at the locked minimum (100/100)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:10 of step \"deposit below the minimum (99/99)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:10 of step \"deposit 1e6 / 1e6 (creation)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "DepositLiquidity.payer.mut",
+   "instruction": "DepositLiquidity",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly-payer:11 of step \"deposit 5e5 / 5e5 (same ratio)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly-payer:11 of step \"deposit 3e5 / 9e5 (limited by A)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly-payer:11 of step \"deposit 9e5 / 1e5 (limited by B)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.amm.account",
+   "instruction": "WithdrawLiquidity",
+   "account": "amm",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:0 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:0 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:0 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.pool.account",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant foreign:1 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:1 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant foreign:1 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor.signer-type",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned:3 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned:3 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned:3 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.mint_liquidity.spl-mint",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:4 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant dup:7 of step \"withdraw 100000 LP\": A=InstructionError(0, InvalidAccountData) B=InstructionError(0, Custom(2040))",
+    "DIVERGE variant dup:8 of step \"withdraw 100000 LP\": A=InstructionError(0, InvalidAccountData) B=InstructionError(0, Custom(2040))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.mint_a.spl-mint",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_a",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:5 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:5 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:5 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.mint_b.spl-mint",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_b",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:6 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:6 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:6 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_a.spl-token-account",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_a",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:7 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:7 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:7 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_b.spl-token-account",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_b",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:8 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:8 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:8 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_liquidity.spl-token-account",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:9 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:9 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:9 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.payer.signer-type",
+   "instruction": "WithdrawLiquidity",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:12 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:12 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999",
+    "DIVERGE variant unsigned-payer:12 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.token_program.program",
+   "instruction": "WithdrawLiquidity",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:13 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant other-program:13 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023",
+    "DIVERGE variant other-program:13 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.associated_token_program.program",
+   "instruction": "WithdrawLiquidity",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:14 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:14 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(9999",
+    "DIVERGE variant other-program:14 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.system_program.program",
+   "instruction": "WithdrawLiquidity",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:15 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:15 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(9999",
+    "DIVERGE variant other-program:15 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_a.init",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:10 of step \"withdraw 100000 LP\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:10 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:10 of step \"withdraw more than held (+1)\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_a.init-associated",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant dup:4 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2040))",
+    "DIVERGE variant swap-ext:5 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant swap-ext:10 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_a.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:10 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:10 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:10 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_a.rent_exempt",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_a",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_b.init",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:11 of step \"withdraw 100000 LP\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:11 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:11 of step \"withdraw more than held (+1)\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_b.init-associated",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:6 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant swap-ext:11 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:6 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_b.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:11 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:11 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:11 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_b.rent_exempt",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_b",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "WithdrawLiquidity.*.dup-mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant dup:5 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant dup:6 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant dup:5 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2006))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.amm.seeds",
+   "instruction": "WithdrawLiquidity",
+   "account": "amm",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "WithdrawLiquidity.pool.seeds",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "WithdrawLiquidity.pool.has_one:mint_a",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool",
+   "constraint": "has_one:mint_a",
+   "error": "constraintHasOne",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "WithdrawLiquidity.pool.has_one:mint_b",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool",
+   "constraint": "has_one:mint_b",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap:1 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap:1 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap:1 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.pool_authority.seeds",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-any:2 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant swap-any:2 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:2 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.mint_liquidity.seeds",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:4 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2009))",
+    "DIVERGE variant swap-ext:4 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2009))",
+    "DIVERGE variant swap-ext:4 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2009))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.mint_liquidity.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:4 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:4 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:4 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.mint_a.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:5 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:5 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:5 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.mint_b.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "mint_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:6 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:6 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:6 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_a.associated_token",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:7 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:7 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:7 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_a.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:7 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:7 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:7 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_b.associated_token",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_b",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:8 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:8 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:8 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.pool_account_b.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "pool_account_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:8 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:8 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:8 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_liquidity.associated_token",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:9 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:9 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:9 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.depositor_account_liquidity.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "depositor_account_liquidity",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:9 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:9 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:9 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "WithdrawLiquidity.payer.mut",
+   "instruction": "WithdrawLiquidity",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly-payer:12 of step \"withdraw 100000 LP\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly-payer:12 of step \"withdraw u64::MAX LP (u128 quotient truncated)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999",
+    "DIVERGE variant readonly-payer:12 of step \"withdraw more than held (+1)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.amm.account",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "amm",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:0 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:0 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:0 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.account",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant foreign:1 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:1 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant foreign:1 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3002)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader.signer-type",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned:3 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned:3 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned:3 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.mint_a.spl-mint",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "mint_a",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:4 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:4 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:4 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.mint_b.spl-mint",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "mint_b",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:5 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:5 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:5 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_a.spl-token-account",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_a",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:6 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:6 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:6 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_b.spl-token-account",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_b",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:7 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:7 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant absent:7 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.payer.signer-type",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:10 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:10 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:10 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.token_program.program",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:11 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant other-program:11 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023))",
+    "DIVERGE variant other-program:11 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2023))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.associated_token_program.program",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:12 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:12 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:12 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.system_program.program",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:13 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:13 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:13 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_a.init",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_a",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:8 of step \"swap A\u2192B 10000\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:8 of step \"swap B\u2192A 20000\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:8 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_a.init-associated",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_a",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:4 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant swap-ext:8 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:4 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_a.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:8 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:8 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:8 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_a.rent_exempt",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_a",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_b.init",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_b",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant absent:9 of step \"swap A\u2192B 10000\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:9 of step \"swap B\u2192A 20000\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))",
+    "DIVERGE variant absent:9 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, MissingAccount) B=InstructionError(0, Custom(2014))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_b.init-associated",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_b",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "swap, trader B account = pool B account      diverge      11077     3845  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(2040))",
+    "DIVERGE variant swap-ext:5 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant swap-ext:9 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2014)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_b.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:9 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:9 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:9 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.trader_account_b.rent_exempt",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "trader_account_b",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "SwapExactTokensForTokens.*.dup-mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant dup:6 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2009))",
+    "DIVERGE variant dup:7 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2009))",
+    "DIVERGE variant dup:8 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2040)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.amm.seeds",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "amm",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.seeds",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.has_one:amm",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "has_one:amm",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "swap with another AMM (has_one amm)          diverge      27302    27037  A=InstructionError(0, Custom(2001)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap:0 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap:0 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.has_one:mint_a",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "has_one:mint_a",
+   "error": "constraintHasOne",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool.has_one:mint_b",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool",
+   "constraint": "has_one:mint_b",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "swap, A/B pool with A/C accounts             diverge      25834    25537  A=InstructionError(0, Custom(2001)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap:1 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap:1 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_authority.seeds",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "swap, pool authority of another pool         diverge      31903    16268  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant swap-any:2 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2015))",
+    "DIVERGE variant swap-any:2 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2015))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_a.associated_token",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_a",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "swap, pool A account is the admin's          diverge      31940    22452  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:6 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:6 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_a.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_a",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:6 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:6 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:6 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_b.associated_token",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_b",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant swap-ext:7 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:7 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant swap-ext:7 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.pool_account_b.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "pool_account_b",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:7 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:7 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:7 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "SwapExactTokensForTokens.payer.mut",
+   "instruction": "SwapExactTokensForTokens",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly-payer:10 of step \"swap A\u2192B 10000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly-payer:10 of step \"swap B\u2192A 20000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly-payer:10 of step \"swap A\u2192B, min output too high\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  }
+ ]
+}

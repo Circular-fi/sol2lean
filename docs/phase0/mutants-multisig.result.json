@@ -1,0 +1,137 @@
+[
+ {
+  "id": "MS1",
+  "what": "set_owners: threshold/nonce written at their old offsets (no shift)",
+  "find": "  wrBytes wr owners' (32 * n')\n  wrU64 wr th'\n  wrU8 wr nonce.toUInt8\n",
+  "replace": "  wrBytes wr owners' (32 * n')\n  let thAddr \u2190 loadU64 m 32\n  storeU64 thAddr 0 th'\n  storeU8 thAddr 8 nonce.toUInt8\n",
+  "result": "killed",
+  "caught_by": [
+   "execute T2 (owners grow 3 \u2192 5)",
+   "execute T1 (change_threshold 3)",
+   "execute T3 (inner AccountDidNotSerialize)"
+  ]
+ },
+ {
+  "id": "MS2",
+  "what": "approve: no bound check (writes past signers)",
+  "find": "  if idx >= (\u2190 loadU64 t 40) then rustPanic\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "approve T1 by F (index 4 \u2265 signers len 3: Rust panics) diverge",
+   "approve T1 by B (index 1, still in range)",
+   "execute T1 (change_threshold 3)"
+  ]
+ },
+ {
+  "id": "MS3",
+  "what": "execute: no cached-copy write-back (in-place did_execute only)",
+  "find": "  memcpy dp snap snapLen\n  storeU8 dp (snapLen - 1) 1\n",
+  "replace": "  storeU8 dp (snapLen - 1) 1\n",
+  "result": "killed",
+  "caught_by": [
+   "execute T9 (inner approve is overwritten by the cached copy) diverge"
+  ]
+ },
+ {
+  "id": "MS4",
+  "what": "execute: multisig signer keeps its stored flags",
+  "find": "    if \u2190 pubkeyEq e signerKey then\n      storeU8 mp 8 0\n      storeU8 mp 9 1\n    else\n",
+  "replace": "    if false then\n      storeU8 mp 8 0\n      storeU8 mp 9 1\n    else\n",
+  "result": "killed",
+  "caught_by": [
+   "execute T11, remaining = [program, signer, multisig] diverge"
+  ]
+ },
+ {
+  "id": "MS5",
+  "what": "stored bools not validated",
+  "file": "Sol2Lean/Borsh.lean",
+  "find": "  let b \u2190 rdU8 r err\n  SolanaM.require (b <= 1) err\n  return b == 1\n",
+  "replace": "  let b \u2190 rdU8 r err\n  return b == 1\n",
+  "result": "killed",
+  "caught_by": [
+   "create_transaction, is_signer = 2",
+   "execute with a wrong multisig signer",
+   "set_owners called directly (signer not signing) diverge"
+  ]
+ },
+ {
+  "id": "MS6",
+  "what": "zero constraint: discriminator not checked",
+  "file": "Sol2Lean/Accounts.lean",
+  "find": "  requireA ((\u2190 AccountView.readDataU64 acc 0) == 0) AErr.constraintZero\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "create_multisig on a used account (ConstraintZero) diverge",
+   "T10: set_owners A,B,C (threshold 1: proposer suffices) diverge"
+  ]
+ },
+ {
+  "id": "MS7",
+  "what": "set_owners: threshold not lowered",
+  "find": "  let th' := if n' < th then n' else th\n",
+  "replace": "  let th' := th\n",
+  "result": "killed",
+  "caught_by": [
+   "execute T4 (owners \u2192 [A], threshold \u2192 1)",
+   "execute T5 (inner InvalidThreshold)",
+   "execute T6 (owners shrink-then-grow 1 \u2192 3)"
+  ]
+ },
+ {
+  "id": "MS8",
+  "what": "execute: every signer slot counted",
+  "find": "    countTrue p (i + 1) (if b == 1 then acc + 1 else acc) (s - 1)\n",
+  "replace": "    countTrue p (i + 1) (acc + 1) (s - 1)\n",
+  "result": "killed",
+  "caught_by": [
+   "execute T4 with 2 of 3 signatures (NotEnoughSigners) diverge",
+   "approve T4 by E",
+   "execute T4 (owners \u2192 [A], threshold \u2192 1)"
+  ]
+ },
+ {
+  "id": "MS9",
+  "what": "approve: has_one multisig removed",
+  "find": "  chkMut tx\n  chkHasOne (AccountView.dataPtr tx + 8) ms\n  -- handler: `signers[owner_index] = true`",
+  "replace": "  chkMut tx\n  -- handler: `signers[owner_index] = true`",
+  "result": "killed",
+  "caught_by": [
+   "approve T9 (of M2) against multisig M (has_one) diverge"
+  ]
+ },
+ {
+  "id": "MS10",
+  "what": "create_transaction: proposer not pre-approved",
+  "find": "  storeU8 sig idx 1\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "create_transaction T0: set_owners A,B,D (proposer A) diverge",
+   "approve T0 by B",
+   "execute T0 (owners \u2192 A,B,D)"
+  ]
+ },
+ {
+  "id": "MS11",
+  "what": "execute: last remaining account not passed",
+  "find": "  writeInfos w infos 0 rem\n",
+  "replace": "  writeInfos w infos 0 (rem - 1)\n",
+  "result": "killed",
+  "caught_by": [
+   "execute T11, remaining = [program, signer, multisig] diverge"
+  ]
+ },
+ {
+  "id": "MS12",
+  "what": "change_threshold: bound uses < instead of <=",
+  "find": "  requireA (th <= (\u2190 loadU64 m 0)) errInvalidThreshold\n",
+  "replace": "  requireA (th < (\u2190 loadU64 m 0)) errInvalidThreshold\n",
+  "result": "killed",
+  "caught_by": [
+   "execute T12 (threshold = owners)"
+  ]
+ }
+]

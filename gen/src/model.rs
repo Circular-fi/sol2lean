@@ -1,0 +1,150 @@
+//! The model `s2l-model` writes: everything the Lean emitter needs, independent of the Anchor
+//! version that parsed it. Rust expressions and types are kept as token strings.
+
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Serialize, Default)]
+pub struct Model {
+    /// Anchor version of the program (its `anchor-lang` dependency): selects the codegen profile.
+    pub anchor: String,
+    /// Parser used (`anchor-syn` version).
+    pub parser: String,
+    pub name: String,
+    pub program_id: String,
+    pub instructions: Vec<Instruction>,
+    pub accounts: BTreeMap<String, AccountsStruct>,
+    /// Borsh structs and enums of the crate (`#[account]`, `#[event]`, argument types), in source order.
+    pub types: Vec<TypeDef>,
+    pub errors: Option<Errors>,
+    /// `const NAME: T = expr;` at module level and in `impl` blocks (`Type::NAME`).
+    pub consts: BTreeMap<String, Const>,
+    /// functions whose body is a single expression (`Type::name` for `impl` methods)
+    pub fns: BTreeMap<String, Fn>,
+    /// the format strings of the crate's `msg!` calls, in source order (comments skipped)
+    #[serde(default)]
+    pub logs: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct Fn {
+    pub params: Vec<String>,
+    pub body: String,
+}
+
+#[derive(Serialize)]
+pub struct Instruction {
+    pub name: String,
+    pub args: Vec<Arg>,
+    pub accounts: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct Arg {
+    pub name: String,
+    pub ty: String,
+    /// `#[max_len(..)]` (InitSpace)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_len: Option<Vec<u64>>,
+}
+
+#[derive(Serialize)]
+pub struct AccountsStruct {
+    /// `#[instruction(...)]` arguments, deserialized again by `try_accounts`.
+    pub ix_args: Option<Vec<Arg>>,
+    pub fields: Vec<Field>,
+}
+
+#[derive(Serialize)]
+pub struct Field {
+    pub name: String,
+    /// `Signer`, `Account`, `Program`, `Interface`, `InterfaceAccount`, `SystemAccount`,
+    /// `UncheckedAccount`, `AccountInfo`, `Sysvar`, `AccountLoader`, `ProgramAccount` (0.14),
+    /// `CpiAccount` (0.14), `Composite`.
+    pub kind: String,
+    /// account / program / sysvar type (`Multisig`, `Token`, `Rent`, …)
+    pub inner: Option<String>,
+    pub boxed: bool,
+    pub optional: bool,
+    /// Constraints in the order the version's codegen checks them (`linearize`).
+    pub constraints: Vec<Constraint>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Constraint {
+    Zeroed,
+    Init {
+        if_needed: bool,
+        payer: Option<String>,
+        space: Option<String>,
+        seeds: Option<Seeds>,
+        /// `program` (owner expr), `token`, `associated_token`, `mint`, `interface`
+        init_kind: String,
+        args: BTreeMap<String, String>,
+    },
+    Realloc { space: String, payer: String, zero: String },
+    Seeds(Seeds),
+    AssociatedToken { wallet: String, mint: String, token_program: Option<String> },
+    Mut { error: Option<String> },
+    Dup,
+    Signer { error: Option<String> },
+    HasOne { target: String, error: Option<String> },
+    Literal { lit: String },
+    Raw { expr: String, error: Option<String> },
+    Owner { owner: String, error: Option<String> },
+    RentExempt { enforce: bool },
+    Executable,
+    Close { sol_dest: String },
+    Address { address: String, error: Option<String> },
+    TokenAccount { mint: Option<String>, authority: Option<String>, token_program: Option<String> },
+    Mint { args: BTreeMap<String, String> },
+    State { program: String },
+}
+
+#[derive(Serialize, Clone)]
+pub struct Seeds {
+    /// literal list (`[a, b]`): one string per seed; an expression producing the seeds otherwise
+    pub list: Option<Vec<String>>,
+    pub expr: Option<String>,
+    /// `bump = expr`; `None` with `bump` alone (find_program_address); 0.14: no bump at all
+    pub bump: Option<String>,
+    pub has_bump: bool,
+    pub program: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct TypeDef {
+    pub name: String,
+    /// `#[derive(InitSpace)]`
+    pub init_space: bool,
+    /// `#[account]`, `#[event]`, or a plain Borsh type
+    pub attr: Option<String>,
+    /// `#[account("ns")]`: the discriminator is `sha256("ns:Name")` instead of `"account:Name"`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    /// struct fields, in order (empty for an enum)
+    pub fields: Vec<Arg>,
+    /// enum variants: name and fields (unit variants: empty)
+    pub variants: Option<Vec<(String, Vec<Arg>)>>,
+}
+
+#[derive(Serialize)]
+pub struct Errors {
+    pub name: String,
+    pub offset: u32,
+    pub codes: Vec<ErrorCode>,
+}
+
+#[derive(Serialize)]
+pub struct ErrorCode {
+    pub name: String,
+    pub code: u32,
+    pub msg: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Const {
+    pub ty: String,
+    pub expr: String,
+}

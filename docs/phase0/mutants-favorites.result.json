@@ -1,0 +1,124 @@
+[
+ {
+  "id": "F1",
+  "what": "UTF-8: overlong 3-byte forms accepted (E0 lower bound 0x80)",
+  "file": "Sol2Lean/Borsh.lean",
+  "find": "let lo : UInt8 := if b == 0xE0 then 0xA0 else",
+  "replace": "let lo : UInt8 := if b == 0xE0 then 0x80 else",
+  "result": "killed",
+  "caught_by": [
+   "color: overlong 3-byte e0 80 80"
+  ]
+ },
+ {
+  "id": "F2",
+  "what": "UTF-8: surrogates accepted (ED upper bound 0xBF)",
+  "file": "Sol2Lean/Borsh.lean",
+  "find": "let hi : UInt8 := if b == 0xED then 0x9F else",
+  "replace": "let hi : UInt8 := if b == 0xED then 0xBF else",
+  "result": "killed",
+  "caught_by": [
+   "color: surrogate ed a0 80"
+  ]
+ },
+ {
+  "id": "F3",
+  "what": "UTF-8: validation skipped",
+  "file": "Sol2Lean/Borsh.lean",
+  "find": "  SolanaM.require (\u2190 utf8Valid p n) err\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "color: 0xff",
+   "color: overlong 0xc0 0x80",
+   "color: surrogate ed a0 80"
+  ]
+ },
+ {
+  "id": "F4",
+  "what": "exit: no bound check (writes past the account)",
+  "file": "Sol2Lean/Borsh.lean",
+  "find": "  requireA (cur <= stop && n <= stop - cur) AErr.accountDidNotSerialize\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "one byte over the space (AccountDidNotSerialize) diverge",
+   "200-byte color, no hobbies (over max_len, fits) diverge",
+   "7 short hobbies (over max_len(5), fits)"
+  ]
+ },
+ {
+  "id": "F5",
+  "what": "exit: zero the tail after the encoding",
+  "find": "  wrBytes wr vecPtr vecLen\n",
+  "replace": "  wrBytes wr vecPtr vecLen\n  let c \u2190 loadU64 wr 0\n  memset c 0 ((dp + (\u2190 AccountView.dataLen fav)) - c)\n",
+  "result": "killed",
+  "caught_by": [
+   "shrink: red, no hobbies (stale bytes stay)",
+   "200-byte color, no hobbies (over max_len, fits) diverge",
+   "7 short hobbies (over max_len(5), fits)"
+  ]
+ },
+ {
+  "id": "F6",
+  "what": "init_if_needed: ConstraintSpace removed",
+  "find": "  requireA ((\u2190 AccountView.dataLen fav) == space) AErr.constraintSpace\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "synthetic: stored size 100"
+  ]
+ },
+ {
+  "id": "F7",
+  "what": "stored account not validated",
+  "find": "  validateFavorites fav\n",
+  "replace": "",
+  "result": "killed",
+  "caught_by": [
+   "synthetic: stored color invalid UTF-8",
+   "synthetic: stored account under-funded",
+   "synthetic: stored foreign discriminator"
+  ]
+ },
+ {
+  "id": "F8",
+  "what": "Borsh: Vec count u32::MAX tolerated (only 1 string read)",
+  "file": "Sol2Lean/Borsh.lean",
+  "find": "  rdStrings r tmp err n\n",
+  "replace": "  rdStrings r tmp err (if n > 64 then 1 else n)\n",
+  "result": "killed",
+  "caught_by": [
+   "250 empty hobbies (too big to store)",
+   "1000-byte color (log 1 KB, too big to store) diverge",
+   "color: 0xff"
+  ]
+ },
+ {
+  "id": "F9",
+  "what": "log: number printed + 1 (killed only with --strict-logs)",
+  "find": "  let o2 \u2190 fmtU64 b (o1 + 22) number\n",
+  "replace": "  let o2 \u2190 fmtU64 b (o1 + 22) (number + 1)\n",
+  "diff_args": [
+   "--strict-logs"
+  ],
+  "result": "killed",
+  "caught_by": [
+   "set: purple, 3 hobbies (create)",
+   "set: 4 hobbies (update)",
+   "shrink: red, no hobbies (stale bytes stay)"
+  ]
+ },
+ {
+  "id": "F10",
+  "what": "init_if_needed always creates",
+  "find": "  if \u2190 isSystemKey (AccountView.ownerPtr fav) then\n    anchorInitAccountV1",
+  "replace": "  if true then\n    anchorInitAccountV1",
+  "result": "killed",
+  "caught_by": [
+   "set: 4 hobbies (update)",
+   "someone else's PDA (seeds)",
+   "shrink: red, no hobbies (stale bytes stay)"
+  ]
+ }
+]

@@ -1,0 +1,161 @@
+{
+ "module": "Realloc",
+ "oracle": "scenario:realloc:programs/elf/v0/anchor_realloc.so:1.2",
+ "results": [
+  {
+   "id": "Initialize.payer.signer-type",
+   "instruction": "Initialize",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:0 of step \"initialize \\\"hello\\\"\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:0 of step \"initialize, message account not signer\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation",
+    "DIVERGE variant unsigned:0 of step \"initialize, payer is the message account\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)"
+   ]
+  },
+  {
+   "id": "Initialize.system_program.program",
+   "instruction": "Initialize",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:2 of step \"initialize \\\"hello\\\"\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:2 of step \"initialize, message account not signer\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant other-program:2 of step \"initialize, payer is the message account\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))"
+   ]
+  },
+  {
+   "id": "Initialize.message_account.init",
+   "instruction": "Initialize",
+   "account": "message_account",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram",
+   "result": "killed",
+   "caught_by": [
+    "initialize \"hello\"                           diverge       4908      589  A=ok | B=InstructionError(0, Custom(3003))",
+    "update \"hello world\" (grow)                  diverge       5161      495  A=ok | B=InstructionError(0, Custom(3012))",
+    "update \"hi\" (shrink)                         diverge       3486      453  A=ok | B=InstructionError(0, Custom(3012))"
+   ]
+  },
+  {
+   "id": "Initialize.message_account.mut",
+   "instruction": "Initialize",
+   "account": "message_account",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Initialize.message_account.signer",
+   "instruction": "Initialize",
+   "account": "message_account",
+   "constraint": "signer",
+   "error": "constraintSigner",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Initialize.message_account.rent_exempt",
+   "instruction": "Initialize",
+   "account": "message_account",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "survived",
+   "caught_by": []
+  },
+  {
+   "id": "Initialize.payer.mut",
+   "instruction": "Initialize",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly-payer:0 of step \"initialize pre-funded m4\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Update.payer.signer-type",
+   "instruction": "Update",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:0 of step \"update \\\"hello world\\\" (grow)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant unsigned-payer:0 of step \"update \\\"hi\\\" (shrink)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant unsigned-payer:0 of step \"update \\\"ho\\\" (same size)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Update.message_account.account",
+   "instruction": "Update",
+   "account": "message_account",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "update a System account                      diverge       3391      441  A=InstructionError(0, Custom(3007)) | B=InstructionError(0, Custom(3003))",
+    "update an account that does not exist        diverge       3102      439  A=InstructionError(0, Custom(3012)) | B=InstructionError(0, Custom(3003))",
+    "DIVERGE variant absent:1 of step \"update \\\"hello world\\\" (grow)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "Update.system_program.program",
+   "instruction": "Update",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:2 of step \"update \\\"hello world\\\" (grow)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(101))",
+    "DIVERGE variant other-program:2 of step \"update \\\"hi\\\" (shrink)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant other-program:2 of step \"update \\\"ho\\\" (same size)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Update.payer.mut",
+   "instruction": "Update",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly-payer:0 of step \"update \\\"hello world\\\" (grow)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, PrivilegeEscalation)",
+    "DIVERGE variant readonly-payer:0 of step \"update \\\"hi\\\" (shrink)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly-payer:0 of step \"update \\\"ho\\\" (same size)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  },
+  {
+   "id": "Update.message_account.realloc",
+   "instruction": "Update",
+   "account": "message_account",
+   "constraint": "realloc",
+   "error": "accountReallocExceedsLimit/\u2026",
+   "result": "killed",
+   "caught_by": [
+    "update, payer is the message account (grow)  diverge       4734      762  A=InstructionError(0, InvalidArgument) | B=InstructionError(0, Custom(999999))",
+    "update, message read-only                    diverge       4471      848  A=InstructionError(0, PrivilegeEscalation) | B=InstructionError(0, Custom(2000))",
+    "DIVERGE variant readonly:1 of step \"update \\\"hello world\\\" (grow)\": A=InstructionError(0, PrivilegeEscalation) B=InstructionError(0, Custom(2000))"
+   ]
+  },
+  {
+   "id": "Update.message_account.mut",
+   "instruction": "Update",
+   "account": "message_account",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "update, message read-only (same size)        diverge       4504      796  A=InstructionError(0, Custom(2000)) | B=InstructionError(0, Custom(999999))",
+    "update, message read-only (shrink)           diverge       4609      911  A=InstructionError(0, Custom(2000)) | B=InstructionError(0, Custom(999999))",
+    "DIVERGE variant readonly:1 of step \"update \\\"hi\\\" (shrink)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
+   ]
+  }
+ ]
+}

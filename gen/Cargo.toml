@@ -1,0 +1,21 @@
+[package]
+name = "sol2lean-gen"
+version = "0.1.0"
+edition = "2021"
+description = "Extract a version-independent model of an Anchor program with Anchor's own parsers"
+
+[[bin]]
+name = "s2l-model"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+proc-macro2 = "1"
+quote = "1"
+# Anchor's parser, per version: the version that built the program decides how its attributes read.
+anchor-syn-12 = { package = "anchor-syn", version = "=1.2.2", features = ["init-if-needed"] }
+anchor-syn-014 = { package = "anchor-syn", path = "../vendor/anchor-syn-0.14.0" }
+syn2 = { package = "syn", version = "2", features = ["full", "extra-traits"] }
+syn1 = { package = "syn", version = "1", features = ["full", "extra-traits"] }

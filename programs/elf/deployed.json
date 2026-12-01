@@ -1,0 +1,32 @@
+{
+ "msig-mainnet": {
+  "program_id": "msigmtwzgXJHj2ext4XJjCDmpbcMuufFb5cHuwg6Xdt",
+  "file": "programs/elf/v0/msig-mainnet.so",
+  "elf_sha256": "b619b320e47eb51d1d858c3e93f13adc415bf96560427800a3916f8a857c593c",
+  "source": "coral-xyz/multisig v0.7.0 (programs/serum-multisig-v070): not a verified build; the link rests on the replay (7 838/7 838 transactions)"
+ },
+ "truth-net": {
+  "program_id": "4sC1fceX7osnaP8JkY4AfgK5tSFSfS44rXMhX361WEPF",
+  "file": "programs/elf/v0/truth-net.so",
+  "elf_sha256": "eec7f19830005b79070f34fcd78cae66282e9388617826bd5649b88f9d7609a7",
+  "source": "Vermont-Secure-Computing/truth-net @29a0b1c: OtterSec verified build (same hash)"
+ },
+ "protected-reserve": {
+  "program_id": "Aw3675He2MqACz3zkKi2hVEFpSdoYK5H8UG95kRoMD8k",
+  "file": "programs/elf/v0/protected-reserve.so",
+  "elf_sha256": "6c0890c4b9865d15295b30100e1534f65b29f8a5351d168ffc15f0ba6728b00c",
+  "source": "heatwave-dev/heatwave-protected-reserve @9d13377: OtterSec verified build (same hash); deployed at slot 457 190 386, never upgraded"
+ },
+ "aquadoge": {
+  "program_id": "AquaFurRSVeVin1wJPmf7bvP6fCEKBqQbdpq6fr3aPy5",
+  "file": "programs/elf/v0/aquadoge.so",
+  "elf_sha256": "d5e72ba9484f5614c0253a15736fb42e2f48d5b9c71a1b006d5c05d721b66c7d",
+  "source": "teamaquadoge/presale-solana @6245d85 (its head since 2024-10-04): OtterSec verified build of the repository, same hash, no commit recorded"
+ },
+ "lending-protocol": {
+  "program_id": "LendVMybdnkGL9yX9VFJamrtCSzL3izpUoB9JDhSU6M",
+  "file": "programs/elf/v0/lending-protocol.so",
+  "elf_sha256": "ea967a80a66143977d4a3cb2c7bfb43f489538ffffe2edf4ba9c51dab3c9dfca",
+  "source": "FDR-3/lending_protocol @1f2386a: OtterSec verified build, same hash (the Circular Replay backend's validation program)"
+ }
+}
