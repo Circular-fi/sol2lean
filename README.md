@@ -57,7 +57,7 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
 ## Setup
 
 ```sh
-git clone --recurse-submodules <this repository> sol2lean && cd sol2lean
+git clone --recurse-submodules https://github.com/Circular-fi/sol2lean sol2lean && cd sol2lean
 ./sol2lean setup            # = scripts/setup.sh
 ```
 
