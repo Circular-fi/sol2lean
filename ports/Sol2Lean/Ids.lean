@@ -20,4 +20,19 @@ abbrev ataW0 : UInt64 := 0xf189244e8f25978c
 abbrev ataW1 : UInt64 := 0x830d8e1429103dbb
 abbrev ataW2 : UInt64 := 0x8410ffda99135a0b
 abbrev ataW3 : UInt64 := 0x59f8e9dbd87b8e04
+/-- `BPFLoaderUpgradeab1e11111111111111111111111` -/
+abbrev upgradeableLoaderW0 : UInt64 := 0xb0a1884e91f6a802
+abbrev upgradeableLoaderW1 : UInt64 := 0x2bae63f73e1510e2
+abbrev upgradeableLoaderW2 : UInt64 := 0xd224c1163db9c200
+abbrev upgradeableLoaderW3 : UInt64 := 0x00008004107a53c0
+/-- `Ed25519SigVerify111111111111111111111111111` -/
+abbrev ed25519W0 : UInt64 := 0xbefb937cd6467d03
+abbrev ed25519W1 : UInt64 := 0xff408d838f42f912
+abbrev ed25519W2 : UInt64 := 0x648af42749747005
+abbrev ed25519W3 : UInt64 := 0x000000804470cafc
+/-- `Sysvar1nstructions1111111111111111111111111` -/
+abbrev instructionsSysvarW0 : UInt64 := 0x66d17b1817d5a706
+abbrev instructionsSysvarW1 : UInt64 := 0xc0c2fd5504d4da35
+abbrev instructionsSysvarW2 : UInt64 := 0xa57556218fc624c1
+abbrev instructionsSysvarW3 : UInt64 := 0x000000085fcbbadb
 end Sol2Lean.Ids

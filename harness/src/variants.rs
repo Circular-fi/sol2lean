@@ -64,6 +64,27 @@ pub fn known_gap(ra: &str, rb: &str) -> Option<String> {
     }
 }
 
+/// The compute budget (`cu-budget`): the original ran out of compute units (`exceeded CUs meter`,
+/// `ComputationalBudgetExceeded`) at an instruction where the port, cheaper, failed with its own
+/// error at the same instruction, and no account differs. Both transactions fail and change
+/// nothing; compute cost is not part of the equivalence (it is reported apart, `CU B / A`). Seen on
+/// spam transactions that call dozens of programs with empty data under a budget of a few hundred
+/// units: the replay stubs the others, so the target's instruction runs with what is left. The
+/// other way round (the port out of budget where the original was not) stays a divergence.
+pub fn cu_gap(ra: &str, rb: &str, la: &[String]) -> Option<String> {
+    let at = |r: &str| r.strip_prefix("InstructionError(").and_then(|x| x.split_once(", ")).map(|(i, e)| (i.to_string(), e.to_string()));
+    match (at(ra), at(rb)) {
+        (Some((ia, ea)), Some((ib, _)))
+            if ia == ib
+                && (ea == "ComputationalBudgetExceeded)"
+                    || (ea == "ProgramFailedToComplete)" && la.iter().any(|l| l.contains("exceeded CUs meter")))) =>
+        {
+            Some("cu-budget".into())
+        }
+        _ => None,
+    }
+}
+
 /// Accounts seen: the program's, by 8-byte discriminator, and other programs' data accounts
 /// (SPL mints, token accounts, …) by (owner, length); most recent last.
 #[derive(Default)]
@@ -432,7 +453,11 @@ pub fn run(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address, seed
             Some(ok) => ok,
             None => ra == rb && diffs.is_empty(),
         };
-    let known_gap = if ab_match { None } else { known_gap(&ra, &rb) };
+    let known_gap = if ab_match {
+        None
+    } else {
+        known_gap(&ra, &rb).or_else(|| if diffs.is_empty() { cu_gap(&ra, &rb, &la) } else { None })
+    };
     Some(VariantRun { label, ab_match, a: ra, b: rb, account_diffs: diffs, known_gap })
 }
 

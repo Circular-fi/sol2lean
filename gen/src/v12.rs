@@ -184,22 +184,39 @@ fn field(af: &a::AccountField) -> Field {
 fn args_of(inputs: impl Iterator<Item = syn::FnArg>) -> Vec<Arg> {
     inputs
         .filter_map(|a| match a {
-            syn::FnArg::Typed(p) => Some(Arg { name: s(&p.pat), ty: s(&p.ty), max_len: None }),
+            syn::FnArg::Typed(p) => Some(Arg { name: s(&p.pat), ty: s(&p.ty), max_len: None, max_len_src: None }),
             _ => None,
         })
         .collect()
 }
 
-fn max_len(attrs: &[syn::Attribute]) -> Option<Vec<u64>> {
+/// `#[max_len(..)]`: the entries as written (an integer literal or a constant's path).
+fn max_len(attrs: &[syn::Attribute]) -> Option<Vec<String>> {
     let a = attrs.iter().find(|a| a.path().is_ident("max_len"))?;
-    let lits = a.parse_args_with(syn::punctuated::Punctuated::<syn::LitInt, syn::Token![,]>::parse_terminated).ok()?;
-    Some(lits.iter().filter_map(|l| l.base10_parse().ok()).collect())
+    let es = a.parse_args_with(syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated).ok()?;
+    Some(es.iter().map(|e| s(e).replace(' ', "")).collect())
+}
+
+/// The value of a `#[max_len]` entry: an integer literal, or a constant of the crate whose
+/// expression is one (or another such constant), with an optional `as usize`.
+fn max_len_value(e: &str, consts: &std::collections::BTreeMap<String, Const>, depth: u32) -> Option<u64> {
+    let e = e.trim().trim_end_matches("asusize").trim_end_matches("as usize").trim();
+    let lit = e.trim_end_matches("usize").trim_end_matches("u64").trim_end_matches("u32").replace('_', "");
+    if let Ok(v) = lit.parse::<u64>() {
+        return Some(v);
+    }
+    if depth == 0 {
+        return None;
+    }
+    let name = e.rsplit("::").next()?;
+    let c = consts.get(e).or_else(|| consts.get(name))?;
+    max_len_value(&c.expr.replace(' ', ""), consts, depth - 1)
 }
 
 fn fields_of(fs: &syn::Fields) -> Vec<Arg> {
     fs.iter()
         .enumerate()
-        .map(|(i, f)| Arg { name: f.ident.as_ref().map(|x| x.to_string()).unwrap_or(i.to_string()), ty: s(&f.ty), max_len: max_len(&f.attrs) })
+        .map(|(i, f)| Arg { name: f.ident.as_ref().map(|x| x.to_string()).unwrap_or(i.to_string()), ty: s(&f.ty), max_len: None, max_len_src: max_len(&f.attrs) })
         .collect()
 }
 
@@ -226,7 +243,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                     for ix in &p.ixs {
                         m.instructions.push(Instruction {
                             name: ix.ident.to_string(),
-                            args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None }).collect(),
+                            args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None, max_len_src: None }).collect(),
                             accounts: ix.anchor_ident.to_string(),
                         });
                     }
@@ -307,6 +324,16 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
     }
     for (ty, c) in ctx.impl_consts() {
         m.consts.insert(format!("{ty}::{}", c.ident), Const { ty: s(&c.ty), expr: s(&c.expr) });
+    }
+    // `#[max_len(MAX_X)]`: resolved now that the constants are known (left out when one is not)
+    let consts = m.consts.clone();
+    for t in m.types.iter_mut() {
+        let vs = t.variants.iter_mut().flat_map(|v| v.iter_mut().flat_map(|(_, fs)| fs.iter_mut()));
+        for f in t.fields.iter_mut().chain(vs) {
+            if let Some(src) = f.max_len_src.take() {
+                f.max_len = src.iter().map(|e| max_len_value(e, &consts, 4)).collect();
+            }
+        }
     }
     Ok(m)
 }

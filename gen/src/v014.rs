@@ -128,7 +128,7 @@ fn field(af: &a::AccountField) -> Field {
 fn fields_of(fs: &syn::Fields) -> Vec<Arg> {
     fs.iter()
         .enumerate()
-        .map(|(i, f)| Arg { name: f.ident.as_ref().map(|x| x.to_string()).unwrap_or(i.to_string()), ty: s(&f.ty), max_len: None })
+        .map(|(i, f)| Arg { name: f.ident.as_ref().map(|x| x.to_string()).unwrap_or(i.to_string()), ty: s(&f.ty), max_len: None, max_len_src: None })
         .collect()
 }
 
@@ -144,7 +144,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                     for ix in &p.ixs {
                         m.instructions.push(Instruction {
                             name: ix.ident.to_string(),
-                            args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None }).collect(),
+                            args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None, max_len_src: None }).collect(),
                             accounts: ix.anchor_ident.to_string(),
                         });
                     }
@@ -162,7 +162,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             let acc = a::parser::accounts::parse(st).map_err(|e| anyhow::anyhow!("{}: {e}", st.ident))?;
             let ix_args = st.attrs.iter().find(|x| x.path.is_ident("instruction")).map(|x| {
                 x.parse_args_with(syn::punctuated::Punctuated::<syn::FnArg, syn::Token![,]>::parse_terminated)
-                    .map(|p| p.into_iter().filter_map(|a| match a { syn::FnArg::Typed(t) => Some(Arg { name: s(&t.pat), ty: s(&t.ty), max_len: None }), _ => None }).collect())
+                    .map(|p| p.into_iter().filter_map(|a| match a { syn::FnArg::Typed(t) => Some(Arg { name: s(&t.pat), ty: s(&t.ty), max_len: None, max_len_src: None }), _ => None }).collect())
             }).transpose()?;
             m.accounts.insert(st.ident.to_string(), AccountsStruct { ix_args, fields: acc.fields.iter().map(field).collect() });
         } else {

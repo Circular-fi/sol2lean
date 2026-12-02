@@ -33,6 +33,18 @@ namespace Sol2Lean
 @[inline] def isToken2022Key (p : Ptr) : SolanaM Bool :=
   keyIs p Ids.token2022W0 Ids.token2022W1 Ids.token2022W2 Ids.token2022W3
 @[inline] def isAtaKey (p : Ptr) : SolanaM Bool := keyIs p Ids.ataW0 Ids.ataW1 Ids.ataW2 Ids.ataW3
+@[inline] def isEd25519Key (p : Ptr) : SolanaM Bool := keyIs p Ids.ed25519W0 Ids.ed25519W1 Ids.ed25519W2 Ids.ed25519W3
+@[inline] def isInstructionsSysvarKey (p : Ptr) : SolanaM Bool :=
+  keyIs p Ids.instructionsSysvarW0 Ids.instructionsSysvarW1 Ids.instructionsSysvarW2 Ids.instructionsSysvarW3
+
+/-- `a[..len] == b[..len]` (Rust slice equality on bytes), through the `sol_memcmp_` syscall. -/
+@[noinline] def bytesEq (a b len : Ptr) : SolanaM Bool := do
+  let r ← stackAlloc 8
+  storeU64 r 0 0
+  sysMemcmp a b len r
+  return (← loadU32 r 0) == 0
+@[inline] def isUpgradeableLoaderKey (p : Ptr) : SolanaM Bool :=
+  keyIs p Ids.upgradeableLoaderW0 Ids.upgradeableLoaderW1 Ids.upgradeableLoaderW2 Ids.upgradeableLoaderW3
 
 /-- Write the constant key `w0..w3` at `dst`. -/
 @[inline] def storeKey (dst : Ptr) (w0 w1 w2 w3 : UInt64) : SolanaM Unit := do

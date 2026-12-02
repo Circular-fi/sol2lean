@@ -1,0 +1,1615 @@
+{
+ "profile": "1.2",
+ "checks": [
+  {
+   "id": "Initialize.admin.signer-type",
+   "instruction": "Initialize",
+   "account": "admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Initialize.program.program",
+   "instruction": "Initialize",
+   "account": "program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Initialize.program_data.program-data",
+   "instruction": "Initialize",
+   "account": "program_data",
+   "constraint": "program-data",
+   "error": "accountNotInitialized/OwnedByWrongProgram/NotProgramData"
+  },
+  {
+   "id": "Initialize.settle_mint.interface-account",
+   "instruction": "Initialize",
+   "account": "settle_mint",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Initialize.system_program.program",
+   "instruction": "Initialize",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Initialize.config.init-seeds",
+   "instruction": "Initialize",
+   "account": "config",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Initialize.config.init",
+   "instruction": "Initialize",
+   "account": "config",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "Initialize.config.mut",
+   "instruction": "Initialize",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Initialize.config.rent_exempt",
+   "instruction": "Initialize",
+   "account": "config",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "Initialize.admin.mut",
+   "instruction": "Initialize",
+   "account": "admin",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Initialize.program.raw",
+   "instruction": "Initialize",
+   "account": "program",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "Initialize.program_data.raw",
+   "instruction": "Initialize",
+   "account": "program_data",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "SetParams.admin.signer-type",
+   "instruction": "SetParams",
+   "account": "admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "SetParams.config.account",
+   "instruction": "SetParams",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "SetParams.config.seeds",
+   "instruction": "SetParams",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "SetParams.config.mut",
+   "instruction": "SetParams",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SetParams.config.has_one:admin",
+   "instruction": "SetParams",
+   "account": "config",
+   "constraint": "has_one:admin",
+   "error": "custom"
+  },
+  {
+   "id": "SetBondMint.admin.signer-type",
+   "instruction": "SetBondMint",
+   "account": "admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "SetBondMint.config.account",
+   "instruction": "SetBondMint",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "SetBondMint.bond_mint.interface-account",
+   "instruction": "SetBondMint",
+   "account": "bond_mint",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "SetBondMint.config.seeds",
+   "instruction": "SetBondMint",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "SetBondMint.config.mut",
+   "instruction": "SetBondMint",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SetBondMint.config.has_one:admin",
+   "instruction": "SetBondMint",
+   "account": "config",
+   "constraint": "has_one:admin",
+   "error": "custom"
+  },
+  {
+   "id": "ProposeAdmin.admin.signer-type",
+   "instruction": "ProposeAdmin",
+   "account": "admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "ProposeAdmin.config.account",
+   "instruction": "ProposeAdmin",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "ProposeAdmin.config.seeds",
+   "instruction": "ProposeAdmin",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "ProposeAdmin.config.mut",
+   "instruction": "ProposeAdmin",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ProposeAdmin.config.has_one:admin",
+   "instruction": "ProposeAdmin",
+   "account": "config",
+   "constraint": "has_one:admin",
+   "error": "custom"
+  },
+  {
+   "id": "AcceptAdmin.pending_admin.signer-type",
+   "instruction": "AcceptAdmin",
+   "account": "pending_admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "AcceptAdmin.config.account",
+   "instruction": "AcceptAdmin",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "AcceptAdmin.config.seeds",
+   "instruction": "AcceptAdmin",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "AcceptAdmin.config.mut",
+   "instruction": "AcceptAdmin",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "AcceptAdmin.config.has_one:pending_admin",
+   "instruction": "AcceptAdmin",
+   "account": "config",
+   "constraint": "has_one:pending_admin",
+   "error": "custom"
+  },
+  {
+   "id": "RegisterProvider.authority.signer-type",
+   "instruction": "RegisterProvider",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "RegisterProvider.config.account",
+   "instruction": "RegisterProvider",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "RegisterProvider.system_program.program",
+   "instruction": "RegisterProvider",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "RegisterProvider.provider.init-seeds",
+   "instruction": "RegisterProvider",
+   "account": "provider",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "RegisterProvider.provider.init",
+   "instruction": "RegisterProvider",
+   "account": "provider",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "RegisterProvider.provider.mut",
+   "instruction": "RegisterProvider",
+   "account": "provider",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "RegisterProvider.provider.rent_exempt",
+   "instruction": "RegisterProvider",
+   "account": "provider",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "RegisterProvider.authority.mut",
+   "instruction": "RegisterProvider",
+   "account": "authority",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "RegisterProvider.config.seeds",
+   "instruction": "RegisterProvider",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "RegisterProvider.config.mut",
+   "instruction": "RegisterProvider",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "UpdateProvider.authority.signer-type",
+   "instruction": "UpdateProvider",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "UpdateProvider.provider.account",
+   "instruction": "UpdateProvider",
+   "account": "provider",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "UpdateProvider.provider.seeds",
+   "instruction": "UpdateProvider",
+   "account": "provider",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "UpdateProvider.provider.mut",
+   "instruction": "UpdateProvider",
+   "account": "provider",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "UpdateProvider.provider.has_one:authority",
+   "instruction": "UpdateProvider",
+   "account": "provider",
+   "constraint": "has_one:authority",
+   "error": "custom"
+  },
+  {
+   "id": "Attest.signer.signer-type",
+   "instruction": "Attest",
+   "account": "signer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Attest.provider.account",
+   "instruction": "Attest",
+   "account": "provider",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Attest.provider.seeds",
+   "instruction": "Attest",
+   "account": "provider",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Attest.provider.mut",
+   "instruction": "Attest",
+   "account": "provider",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Bond.authority.signer-type",
+   "instruction": "Bond",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Bond.config.account",
+   "instruction": "Bond",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Bond.provider.account",
+   "instruction": "Bond",
+   "account": "provider",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Bond.bond_mint.interface-account",
+   "instruction": "Bond",
+   "account": "bond_mint",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Bond.authority_tokens.interface-account",
+   "instruction": "Bond",
+   "account": "authority_tokens",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Bond.token_program.interface",
+   "instruction": "Bond",
+   "account": "token_program",
+   "constraint": "interface",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Bond.associated_token_program.program",
+   "instruction": "Bond",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Bond.system_program.program",
+   "instruction": "Bond",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Bond.bond_vault.init",
+   "instruction": "Bond",
+   "account": "bond_vault",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "Bond.bond_vault.init-associated",
+   "instruction": "Bond",
+   "account": "bond_vault",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "Bond.bond_vault.mut",
+   "instruction": "Bond",
+   "account": "bond_vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Bond.bond_vault.rent_exempt",
+   "instruction": "Bond",
+   "account": "bond_vault",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "Bond.*.dup-mut",
+   "instruction": "Bond",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "Bond.authority.mut",
+   "instruction": "Bond",
+   "account": "authority",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Bond.config.seeds",
+   "instruction": "Bond",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Bond.config.has_one:bond_mint",
+   "instruction": "Bond",
+   "account": "config",
+   "constraint": "has_one:bond_mint",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "Bond.provider.seeds",
+   "instruction": "Bond",
+   "account": "provider",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Bond.provider.mut",
+   "instruction": "Bond",
+   "account": "provider",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Bond.provider.has_one:authority",
+   "instruction": "Bond",
+   "account": "provider",
+   "constraint": "has_one:authority",
+   "error": "custom"
+  },
+  {
+   "id": "Bond.bond_mint.mint",
+   "instruction": "Bond",
+   "account": "bond_mint",
+   "constraint": "mint",
+   "error": "constraintMintTokenProgram"
+  },
+  {
+   "id": "Bond.authority_tokens.mut",
+   "instruction": "Bond",
+   "account": "authority_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Bond.authority_tokens.token_account",
+   "instruction": "Bond",
+   "account": "authority_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenOwner/constraintTokenMint/constraintTokenTokenProgram"
+  },
+  {
+   "id": "Unbond.authority.signer-type",
+   "instruction": "Unbond",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Unbond.config.account",
+   "instruction": "Unbond",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Unbond.provider.account",
+   "instruction": "Unbond",
+   "account": "provider",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Unbond.config.seeds",
+   "instruction": "Unbond",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Unbond.provider.seeds",
+   "instruction": "Unbond",
+   "account": "provider",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Unbond.provider.mut",
+   "instruction": "Unbond",
+   "account": "provider",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Unbond.provider.has_one:authority",
+   "instruction": "Unbond",
+   "account": "provider",
+   "constraint": "has_one:authority",
+   "error": "custom"
+  },
+  {
+   "id": "WithdrawBond.authority.signer-type",
+   "instruction": "WithdrawBond",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "WithdrawBond.config.account",
+   "instruction": "WithdrawBond",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "WithdrawBond.provider.account",
+   "instruction": "WithdrawBond",
+   "account": "provider",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "WithdrawBond.bond_mint.interface-account",
+   "instruction": "WithdrawBond",
+   "account": "bond_mint",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "WithdrawBond.bond_vault.interface-account",
+   "instruction": "WithdrawBond",
+   "account": "bond_vault",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "WithdrawBond.token_program.interface",
+   "instruction": "WithdrawBond",
+   "account": "token_program",
+   "constraint": "interface",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "WithdrawBond.associated_token_program.program",
+   "instruction": "WithdrawBond",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "WithdrawBond.system_program.program",
+   "instruction": "WithdrawBond",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "WithdrawBond.authority_tokens.init",
+   "instruction": "WithdrawBond",
+   "account": "authority_tokens",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "WithdrawBond.authority_tokens.init-associated",
+   "instruction": "WithdrawBond",
+   "account": "authority_tokens",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "WithdrawBond.authority_tokens.mut",
+   "instruction": "WithdrawBond",
+   "account": "authority_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawBond.authority_tokens.rent_exempt",
+   "instruction": "WithdrawBond",
+   "account": "authority_tokens",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "WithdrawBond.*.dup-mut",
+   "instruction": "WithdrawBond",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "WithdrawBond.authority.mut",
+   "instruction": "WithdrawBond",
+   "account": "authority",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawBond.config.seeds",
+   "instruction": "WithdrawBond",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "WithdrawBond.config.has_one:bond_mint",
+   "instruction": "WithdrawBond",
+   "account": "config",
+   "constraint": "has_one:bond_mint",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "WithdrawBond.provider.seeds",
+   "instruction": "WithdrawBond",
+   "account": "provider",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "WithdrawBond.provider.mut",
+   "instruction": "WithdrawBond",
+   "account": "provider",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "WithdrawBond.provider.has_one:authority",
+   "instruction": "WithdrawBond",
+   "account": "provider",
+   "constraint": "has_one:authority",
+   "error": "custom"
+  },
+  {
+   "id": "WithdrawBond.bond_mint.mint",
+   "instruction": "WithdrawBond",
+   "account": "bond_mint",
+   "constraint": "mint",
+   "error": "constraintMintTokenProgram"
+  },
+  {
+   "id": "WithdrawBond.bond_vault.associated_token",
+   "instruction": "WithdrawBond",
+   "account": "bond_vault",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "WithdrawBond.bond_vault.mut",
+   "instruction": "WithdrawBond",
+   "account": "bond_vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "OpenChannel.payer.signer-type",
+   "instruction": "OpenChannel",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "OpenChannel.config.account",
+   "instruction": "OpenChannel",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "OpenChannel.provider.account",
+   "instruction": "OpenChannel",
+   "account": "provider",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "OpenChannel.mint.interface-account",
+   "instruction": "OpenChannel",
+   "account": "mint",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "OpenChannel.payer_tokens.interface-account",
+   "instruction": "OpenChannel",
+   "account": "payer_tokens",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "OpenChannel.token_program.interface",
+   "instruction": "OpenChannel",
+   "account": "token_program",
+   "constraint": "interface",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "OpenChannel.associated_token_program.program",
+   "instruction": "OpenChannel",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "OpenChannel.system_program.program",
+   "instruction": "OpenChannel",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "OpenChannel.channel.init-seeds",
+   "instruction": "OpenChannel",
+   "account": "channel",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "OpenChannel.channel.init",
+   "instruction": "OpenChannel",
+   "account": "channel",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "OpenChannel.channel.mut",
+   "instruction": "OpenChannel",
+   "account": "channel",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "OpenChannel.channel.rent_exempt",
+   "instruction": "OpenChannel",
+   "account": "channel",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "OpenChannel.vault.init",
+   "instruction": "OpenChannel",
+   "account": "vault",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "OpenChannel.vault.mut",
+   "instruction": "OpenChannel",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "OpenChannel.vault.rent_exempt",
+   "instruction": "OpenChannel",
+   "account": "vault",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "OpenChannel.*.dup-mut",
+   "instruction": "OpenChannel",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "OpenChannel.payer.mut",
+   "instruction": "OpenChannel",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "OpenChannel.config.seeds",
+   "instruction": "OpenChannel",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "OpenChannel.config.mut",
+   "instruction": "OpenChannel",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "OpenChannel.config.raw",
+   "instruction": "OpenChannel",
+   "account": "config",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "OpenChannel.provider.seeds",
+   "instruction": "OpenChannel",
+   "account": "provider",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "OpenChannel.provider.mut",
+   "instruction": "OpenChannel",
+   "account": "provider",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "OpenChannel.mint.mint",
+   "instruction": "OpenChannel",
+   "account": "mint",
+   "constraint": "mint",
+   "error": "constraintMintTokenProgram"
+  },
+  {
+   "id": "OpenChannel.payer_tokens.mut",
+   "instruction": "OpenChannel",
+   "account": "payer_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "OpenChannel.payer_tokens.token_account",
+   "instruction": "OpenChannel",
+   "account": "payer_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenOwner/constraintTokenMint/constraintTokenTokenProgram"
+  },
+  {
+   "id": "TopUp.payer.signer-type",
+   "instruction": "TopUp",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "TopUp.channel.account",
+   "instruction": "TopUp",
+   "account": "channel",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "TopUp.mint.interface-account",
+   "instruction": "TopUp",
+   "account": "mint",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "TopUp.payer_tokens.interface-account",
+   "instruction": "TopUp",
+   "account": "payer_tokens",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "TopUp.vault.interface-account",
+   "instruction": "TopUp",
+   "account": "vault",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "TopUp.token_program.interface",
+   "instruction": "TopUp",
+   "account": "token_program",
+   "constraint": "interface",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "TopUp.*.dup-mut",
+   "instruction": "TopUp",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "TopUp.channel.seeds",
+   "instruction": "TopUp",
+   "account": "channel",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "TopUp.channel.mut",
+   "instruction": "TopUp",
+   "account": "channel",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "TopUp.channel.has_one:payer",
+   "instruction": "TopUp",
+   "account": "channel",
+   "constraint": "has_one:payer",
+   "error": "custom"
+  },
+  {
+   "id": "TopUp.channel.has_one:mint",
+   "instruction": "TopUp",
+   "account": "channel",
+   "constraint": "has_one:mint",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "TopUp.mint.mint",
+   "instruction": "TopUp",
+   "account": "mint",
+   "constraint": "mint",
+   "error": "constraintMintTokenProgram"
+  },
+  {
+   "id": "TopUp.payer_tokens.mut",
+   "instruction": "TopUp",
+   "account": "payer_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "TopUp.payer_tokens.token_account",
+   "instruction": "TopUp",
+   "account": "payer_tokens",
+   "constraint": "token_account",
+   "error": "constraintTokenOwner/constraintTokenMint/constraintTokenTokenProgram"
+  },
+  {
+   "id": "TopUp.vault.associated_token",
+   "instruction": "TopUp",
+   "account": "vault",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "TopUp.vault.mut",
+   "instruction": "TopUp",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Redeem.caller.signer-type",
+   "instruction": "Redeem",
+   "account": "caller",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "Redeem.config.account",
+   "instruction": "Redeem",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Redeem.provider.account",
+   "instruction": "Redeem",
+   "account": "provider",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Redeem.channel.account",
+   "instruction": "Redeem",
+   "account": "channel",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "Redeem.mint.interface-account",
+   "instruction": "Redeem",
+   "account": "mint",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Redeem.vault.interface-account",
+   "instruction": "Redeem",
+   "account": "vault",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "Redeem.token_program.interface",
+   "instruction": "Redeem",
+   "account": "token_program",
+   "constraint": "interface",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Redeem.associated_token_program.program",
+   "instruction": "Redeem",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Redeem.system_program.program",
+   "instruction": "Redeem",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "Redeem.payout.init",
+   "instruction": "Redeem",
+   "account": "payout",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "Redeem.payout.init-associated",
+   "instruction": "Redeem",
+   "account": "payout",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "Redeem.payout.mut",
+   "instruction": "Redeem",
+   "account": "payout",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Redeem.payout.rent_exempt",
+   "instruction": "Redeem",
+   "account": "payout",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "Redeem.*.dup-mut",
+   "instruction": "Redeem",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "Redeem.caller.mut",
+   "instruction": "Redeem",
+   "account": "caller",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Redeem.config.seeds",
+   "instruction": "Redeem",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Redeem.config.mut",
+   "instruction": "Redeem",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Redeem.provider.seeds",
+   "instruction": "Redeem",
+   "account": "provider",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Redeem.provider.mut",
+   "instruction": "Redeem",
+   "account": "provider",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Redeem.channel.seeds",
+   "instruction": "Redeem",
+   "account": "channel",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "Redeem.channel.mut",
+   "instruction": "Redeem",
+   "account": "channel",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Redeem.channel.has_one:provider",
+   "instruction": "Redeem",
+   "account": "channel",
+   "constraint": "has_one:provider",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "Redeem.channel.has_one:mint",
+   "instruction": "Redeem",
+   "account": "channel",
+   "constraint": "has_one:mint",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "Redeem.mint.mint",
+   "instruction": "Redeem",
+   "account": "mint",
+   "constraint": "mint",
+   "error": "constraintMintTokenProgram"
+  },
+  {
+   "id": "Redeem.vault.associated_token",
+   "instruction": "Redeem",
+   "account": "vault",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "Redeem.vault.mut",
+   "instruction": "Redeem",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "Redeem.provider_authority.address",
+   "instruction": "Redeem",
+   "account": "provider_authority",
+   "constraint": "address",
+   "error": "constraintAddress"
+  },
+  {
+   "id": "Redeem.instructions.address",
+   "instruction": "Redeem",
+   "account": "instructions",
+   "constraint": "address",
+   "error": "constraintAddress"
+  },
+  {
+   "id": "RequestClose.payer.signer-type",
+   "instruction": "RequestClose",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "RequestClose.config.account",
+   "instruction": "RequestClose",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "RequestClose.channel.account",
+   "instruction": "RequestClose",
+   "account": "channel",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "RequestClose.config.seeds",
+   "instruction": "RequestClose",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "RequestClose.channel.seeds",
+   "instruction": "RequestClose",
+   "account": "channel",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "RequestClose.channel.mut",
+   "instruction": "RequestClose",
+   "account": "channel",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "RequestClose.channel.has_one:payer",
+   "instruction": "RequestClose",
+   "account": "channel",
+   "constraint": "has_one:payer",
+   "error": "custom"
+  },
+  {
+   "id": "CloseChannel.closer.signer-type",
+   "instruction": "CloseChannel",
+   "account": "closer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "CloseChannel.provider.account",
+   "instruction": "CloseChannel",
+   "account": "provider",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "CloseChannel.channel.account",
+   "instruction": "CloseChannel",
+   "account": "channel",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "CloseChannel.mint.interface-account",
+   "instruction": "CloseChannel",
+   "account": "mint",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CloseChannel.vault.interface-account",
+   "instruction": "CloseChannel",
+   "account": "vault",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CloseChannel.token_program.interface",
+   "instruction": "CloseChannel",
+   "account": "token_program",
+   "constraint": "interface",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CloseChannel.associated_token_program.program",
+   "instruction": "CloseChannel",
+   "account": "associated_token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CloseChannel.system_program.program",
+   "instruction": "CloseChannel",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CloseChannel.payer_tokens.init",
+   "instruction": "CloseChannel",
+   "account": "payer_tokens",
+   "constraint": "init",
+   "error": "ATA Create / token account deserialization"
+  },
+  {
+   "id": "CloseChannel.payer_tokens.init-associated",
+   "instruction": "CloseChannel",
+   "account": "payer_tokens",
+   "constraint": "init-associated",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "CloseChannel.payer_tokens.mut",
+   "instruction": "CloseChannel",
+   "account": "payer_tokens",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CloseChannel.payer_tokens.rent_exempt",
+   "instruction": "CloseChannel",
+   "account": "payer_tokens",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CloseChannel.*.dup-mut",
+   "instruction": "CloseChannel",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "CloseChannel.closer.mut",
+   "instruction": "CloseChannel",
+   "account": "closer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CloseChannel.provider.seeds",
+   "instruction": "CloseChannel",
+   "account": "provider",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CloseChannel.channel.seeds",
+   "instruction": "CloseChannel",
+   "account": "channel",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CloseChannel.channel.mut",
+   "instruction": "CloseChannel",
+   "account": "channel",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CloseChannel.channel.has_one:provider",
+   "instruction": "CloseChannel",
+   "account": "channel",
+   "constraint": "has_one:provider",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "CloseChannel.channel.has_one:payer",
+   "instruction": "CloseChannel",
+   "account": "channel",
+   "constraint": "has_one:payer",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "CloseChannel.channel.has_one:mint",
+   "instruction": "CloseChannel",
+   "account": "channel",
+   "constraint": "has_one:mint",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "CloseChannel.channel.close",
+   "instruction": "CloseChannel",
+   "account": "channel",
+   "constraint": "close",
+   "error": "constraintClose"
+  },
+  {
+   "id": "CloseChannel.payer.mut",
+   "instruction": "CloseChannel",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CloseChannel.mint.mint",
+   "instruction": "CloseChannel",
+   "account": "mint",
+   "constraint": "mint",
+   "error": "constraintMintTokenProgram"
+  },
+  {
+   "id": "CloseChannel.vault.associated_token",
+   "instruction": "CloseChannel",
+   "account": "vault",
+   "constraint": "associated_token",
+   "error": "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount"
+  },
+  {
+   "id": "CloseChannel.vault.mut",
+   "instruction": "CloseChannel",
+   "account": "vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  }
+ ],
+ "holes": [],
+ "proofs": {
+  "fields_with_theorem": 14,
+  "fields": 56,
+  "not_covered": [
+   {
+    "function": "conInitialize_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conInitialize_program",
+    "first_statement": "let pda0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conInitialize_program_data",
+    "first_statement": "let oe0 \u2190 if (\u2190 loadU64 ctx (48 + 8)) == 1 then do"
+   },
+   {
+    "function": "conSetParams_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conSetBondMint_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conProposeAdmin_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conAcceptAdmin_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conRegisterProvider_provider",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conRegisterProvider_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conUpdateProvider_provider",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conAttest_provider",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conBond_bond_vault",
+    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a5) then"
+   },
+   {
+    "function": "conBond_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conBond_provider",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conBond_authority_tokens",
+    "first_statement": "chkTokenTokenProgram a4 a6"
+   },
+   {
+    "function": "conUnbond_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conUnbond_provider",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conWithdrawBond_authority_tokens",
+    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a4) then"
+   },
+   {
+    "function": "conWithdrawBond_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conWithdrawBond_provider",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conWithdrawBond_bond_vault",
+    "first_statement": "chkAssociated a5 a2 a3 a6"
+   },
+   {
+    "function": "conOpenChannel_channel",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conOpenChannel_vault",
+    "first_statement": "ataCreate a8 a0 a6 a3 a4 a9 a7 0 0 0"
+   },
+   {
+    "function": "conOpenChannel_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conOpenChannel_provider",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conOpenChannel_payer_tokens",
+    "first_statement": "chkTokenTokenProgram a5 a7"
+   },
+   {
+    "function": "conTopUp_channel",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conTopUp_payer_tokens",
+    "first_statement": "chkTokenTokenProgram a3 a5"
+   },
+   {
+    "function": "conTopUp_vault",
+    "first_statement": "chkAssociated a4 a1 a2 a5"
+   },
+   {
+    "function": "conRedeem_payout",
+    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a7) then"
+   },
+   {
+    "function": "conRedeem_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conRedeem_provider",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conRedeem_channel",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conRedeem_vault",
+    "first_statement": "chkAssociated a5 a3 a4 a9"
+   },
+   {
+    "function": "conRedeem_provider_authority",
+    "first_statement": "requireA (\u2190 pubkeyEq (AccountView.keyPtr a6) (\u2190 loadU64 ctx (184 + 0))) AErr.constraintAddress"
+   },
+   {
+    "function": "conRedeem_instructions",
+    "first_statement": "requireA (\u2190 keyIs (AccountView.keyPtr a8) 0x66d17b1817d5a706 0xc0c2fd5504d4da35 0xa57556218fc624c1 0x000000085fcbbadb) AErr.constraintAddress"
+   },
+   {
+    "function": "conRequestClose_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conRequestClose_channel",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conCloseChannel_payer_tokens",
+    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a6) then"
+   },
+   {
+    "function": "conCloseChannel_provider",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conCloseChannel_channel",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conCloseChannel_vault",
+    "first_statement": "chkAssociated a5 a2 a4 a7"
+   }
+  ]
+ },
+ "validation_codes": [
+  6000,
+  6001,
+  6005,
+  6006,
+  6013
+ ]
+}

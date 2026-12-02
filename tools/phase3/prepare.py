@@ -121,6 +121,8 @@ def main(name, root, strict_logs=False, label=None):
             cfg["replay_args"] += ["--external", c + "-external.json"]
         if os.path.exists(c + "-clock.json"):
             cfg["replay_args"] += ["--clock", c + "-clock.json"]
+        if os.path.exists(c + "-programdata.json"):
+            cfg["replay_args"] += ["--program-data", c + "-programdata.json"]
         cfg["replay_args"] += ["--names", ",".join(i["name"] for i in json.load(open(os.path.join(ROOT, "gen", "models", name + ".json")))["instructions"])]
     json.dump(cfg, open(os.path.join(ws, "config.json"), "w"), indent=1)
     shutil.copy(os.path.join(ROOT, "tools", "phase3", "check.py"), os.path.join(ws, "check.py"))

@@ -9,7 +9,8 @@ Writes, under <out>/<Module>/:
   Validate.lean   per instruction: arguments, then `try_accounts` in the order the Anchor
                   version's codegen checks it, then `exit` (re-serialization of `mut` accounts)
   Holes.lean      constraints the generator cannot translate (`constraint = <Rust expr>` it does
-                  not understand): one function each, to write by hand (template if absent)
+                  not understand): one function each, to write by hand (template if absent, or
+                  while every body is still the template's)
   Handlers.lean   the instruction handlers (template with failing bodies if absent; never overwritten)
   Program.lean    entrypoint: dispatch → validate → handler → exit
   Skeleton.lean   the same entrypoint with every handler replaced by a sentinel failure
@@ -60,6 +61,24 @@ KNOWN_PROGRAMS = {
     "Token": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "Token2022": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
     "AssociatedToken": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+}
+
+# `…::<module>::ID` of the sysvars and native programs (`solana_program::sysvar::instructions::ID`,
+# `solana_sdk_ids::ed25519_program::ID`, …): the module name before `ID`
+KNOWN_IDS = {
+    "instructions": "Sysvar1nstructions1111111111111111111111111",
+    "clock": "SysvarC1ock11111111111111111111111111111111",
+    "rent": "SysvarRent111111111111111111111111111111111",
+    "slot_hashes": "SysvarS1otHashes111111111111111111111111111",
+    "stake_history": "SysvarStakeHistory1111111111111111111111111",
+    "epoch_schedule": "SysvarEpochSchedu1e111111111111111111111111",
+    "recent_blockhashes": "SysvarRecentB1ockHashes11111111111111111111",
+    "ed25519_program": "Ed25519SigVerify111111111111111111111111111",
+    "secp256k1_program": "KeccakSecp256k11111111111111111111111111111",
+    "secp256r1_program": "Secp256r1SigVerify1111111111111111111111111",
+    "compute_budget": "ComputeBudget111111111111111111111111111111",
+    "bpf_loader_upgradeable": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "memo": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
 }
 
 # --- Anchor version profiles -----------------------------------------------------------------
@@ -243,8 +262,13 @@ class Types:
       Option<T>: 1 (tag) + cells of T                  named struct: its fields, inline
     """
 
+    # anchor-lang's own account types the generator knows how to check (`bpf_upgradeable_state.rs`)
+    BUILTIN = {"ProgramData": {"name": "ProgramData", "attr": "builtin", "init_space": False, "variants": None,
+                               "fields": [{"name": "slot", "ty": "u64"},
+                                          {"name": "upgrade_authority_address", "ty": "Option < Pubkey >"}]}}
+
     def __init__(self, model):
-        self.defs = {t["name"]: t for t in model["types"]}
+        self.defs = {**self.BUILTIN, **{t["name"]: t for t in model["types"]}}
 
     def named(self, n):
         if n not in self.defs:
@@ -421,8 +445,12 @@ class Parser:
         return a
 
     def postfix(self, e):
-        while self.peek() in (".", "["):
-            if self.take() == "[":
+        while self.peek() in (".", "[", "?"):
+            t = self.take()
+            if t == "?":
+                e = ("try", e)
+                continue
+            if t == "[":
                 idx = self.expr()
                 self.take("]")
                 e = ("index", e, idx)
@@ -479,13 +507,18 @@ class Gen:
             e = c["expr"].replace(" ", "")
         path = e.split("::")
         if path[-1] in ("ID", "id()"):
-            # `system_program::ID`, `anchor_spl::token_2022::ID`: a known program; else the
-            # program's own (`ID`, `crate::ID`)
+            # `system_program::ID`, `anchor_spl::token_2022::ID`: a known program; a sysvar or a
+            # native program (`KNOWN_IDS`); the program's own (`ID`, `crate::ID`); else unknown
+            if len(path) > 1 and path[-2] in KNOWN_IDS:
+                return key_words(KNOWN_IDS[path[-2]])
             mod = path[-2].replace("_program", "").replace("spl_", "").replace("_", "").lower() if len(path) > 1 else ""
             for k_, pk in KNOWN_PROGRAMS.items():
                 if mod == k_.lower():
                     return key_words(pk)
-            return key_words(self.pid)
+            own = (self.m.get("name") or "").replace("_", "").lower()
+            if len(path) == 1 or path[-2] in ("crate", "self", "super") or path[-2].replace("_", "").lower() == own:
+                return key_words(self.pid)
+            raise Unsupported(f"address {expr}")
         m = re.search(r"new_from_array\(\[([0-9]+)(?:u8)?;32\]\)", e)
         if m:
             return [u64le(bytes([int(m.group(1))] * 32)[i:i + 8]) for i in (0, 8, 16, 24)]
@@ -744,28 +777,65 @@ class Gen:
         return out
 
     def inplace_lines(self, name, lay):
-        """`T.inPlace rec dp len`: every pointer field that points into the account data sits
-        exactly where the encoding puts it (so writing in order never clobbers a later source)."""
+        """`T.inPlace rec dp len`: every pointer cell that points into the account data, at any
+        depth (fields of nested structs, the value of a `Some`), sits exactly where the encoding
+        puts it (so writing in order never clobbers a later source)."""
         L = [f"@[noinline] def {name}.inPlace (rec dp len : Ptr) : SolanaM Bool := do",
              "  let c0 := dp + 8"]
-        conds, cur, i = [], "c0", 0
-        for _, ty, o in lay:
+        n = [0]
+
+        def fresh(pfx):
+            n[0] += 1
+            return f"{pfx}{n[0]}"
+
+        def has_ptr(ty):
             k = ty[0]
             if k in ("pubkey", "arr", "vec", "string"):
-                pre = 4 if k in ("vec", "string") else 0
-                L.append(f"  let p{i} ← loadU64 rec {o}")
-                conds.append(f"(p{i} < dp || p{i} >= dp + len || p{i} == {cur} + {pre})")
-            fixed = self.T.fixed(ty)
-            if fixed is not None:
-                nxt = f"{cur} + {fixed}"
-            elif k in ("vec", "string"):
-                nxt = f"{cur} + 4 + (← loadU64 rec {o + 16})"
-            else:
-                a, d = self.size_parts(ty, o)
-                nxt = " + ".join([cur, str(a)] + d)
-            L.append(f"  let c{i + 1} := {nxt}")
-            cur = f"c{i + 1}"
-            i += 1
+                return True
+            if k == "opt":
+                return has_ptr(ty[1])
+            if k == "named" and self.T.named(ty[1])["variants"] is None:
+                return any(has_ptr(t2) for _, t2, _ in self.T.layout(ty[1])[0])
+            return False
+
+        def walk(fields, base, cur, conds, top):
+            """The conditions of the cells of `fields` (record offset `base`), from position `cur`;
+            returns the position after them. Top-level names stay `p<i>` / `c<i>`."""
+            for i, (_, ty, o) in enumerate(fields):
+                o += base
+                k = ty[0]
+                if k in ("pubkey", "arr", "vec", "string"):
+                    pre = 4 if k in ("vec", "string") else 0
+                    v = f"p{i}" if top else fresh("q")
+                    L.append(f"  let {v} ← loadU64 rec {o}")
+                    conds.append(f"({v} < dp || {v} >= dp + len || {v} == {cur} + {pre})")
+                elif k == "opt" and has_ptr(ty[1]):
+                    t = fresh("t")
+                    L.append(f"  let {t} ← loadU64 rec {o}")
+                    sub = []
+                    walk([(None, ty[1], 8)], o, f"({cur} + 1)", sub, False)
+                    conds.append(f"({t} != 1 || ({' && '.join(sub)}))")
+                elif k == "named" and has_ptr(ty):
+                    end = walk(self.T.layout(ty[1])[0], o, cur, conds, False)
+                    c = f"c{i + 1}" if top else fresh("d")
+                    L.append(f"  let {c} := {end}")
+                    cur = c
+                    continue
+                fixed = self.T.fixed(ty)
+                if fixed is not None:
+                    nxt = f"{cur} + {fixed}"
+                elif k in ("vec", "string"):
+                    nxt = f"{cur} + 4 + (← loadU64 rec {o + 16})"
+                else:
+                    a, d = self.size_parts(ty, o)
+                    nxt = " + ".join([cur, str(a)] + d)
+                c = f"c{i + 1}" if top else fresh("d")
+                L.append(f"  let {c} := {nxt}")
+                cur = c
+            return cur
+
+        conds = []
+        walk(lay, 0, "c0", conds, True)
         L.append("  return " + (" && ".join(conds) if conds else "true"))
         L.append("")
         return L
@@ -843,7 +913,11 @@ class Gen:
         if k == "opt":
             fi = self.T.fixed(ty[1])
             if fi is None:
-                raise Unsupported(f"option of dynamic {ty}")
+                # `Option<String>`, `Option<Vec<T>>`, …: the value's cells follow the tag cell. A
+                # product, not an `if`: Lean lifts no `(← …)` out of an `if` branch (the cells of
+                # a `None` are read and multiplied by 0)
+                a, d = self.size_parts(ty[1], o + 8)
+                return 1, [f"((if (← loadU64 rec {o}) == 1 then 1 else 0) * ({' + '.join([str(a)] + d)}))"]
             return 1, [f"(if (← loadU64 rec {o}) == 1 then {fi} else 0)"]
         if k == "named":
             if f is not None:
@@ -908,6 +982,8 @@ class Gen:
     def record_type(self, f):
         if f["kind"] in ("Account", "ProgramAccount", "AccountLoader") and f["inner"] in {t["name"] for t in self.acct_types()}:
             return f["inner"]
+        if f["kind"] == "Account" and self.T.defs.get(f["inner"], {}).get("attr") == "builtin":
+            return f["inner"]
         return None
 
     def contexts(self):
@@ -938,6 +1014,8 @@ class Gen:
             return (v, str(len(b))), "bytes"
         if k == "un" and e[1] == "&":
             return self.lower(e[2], env, pre, want)
+        if k == "try":  # `expr?`: the lowered helpers fail with the error themselves
+            return self.lower(e[1], env, pre, want)
         if k == "un" and e[1] == "!":
             x, kd = self.lower(e[2], env, pre)
             return f"(!{x})", "bool"
@@ -994,7 +1072,7 @@ class Gen:
                             return cell, "bool" if ty[1] == "bool" and want == "bool" else "u64"
                         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
                             return (cell, str(ty[2])), "bytes"  # `[u8; N]`: a pointer to its bytes
-                        if ty[0] in ("string", "vec", "named"):
+                        if ty[0] in ("string", "vec", "named", "opt"):
                             return self.cell_value(f"{off} + {o}", ty, want)
                         raise Unsupported(f"field {acc}.{f} of type {ty}")
             raise Unsupported(f"field {f}")
@@ -1019,6 +1097,20 @@ class Gen:
                 else:
                     pre += [f"  let {v} ← stackAlloc 8", f"  storeU64 {v} 0 {x}"]
                 return (v, str(w)), "bytes"
+            if meth in ("is_some", "is_none", "unwrap"):
+                x, kd = self.lower(base, env, pre)
+                if kd == "opt":
+                    b, o, inner = x
+                    if meth == "unwrap":  # a panic on `None`, as in Rust
+                        pre.append(f"  if (← loadU64 {b} ({o})) != 1 then rustPanic")
+                        return self.cell_value_at(b, f"{o} + 8", inner, want)
+                    return f"((← loadU64 {b} ({o})) {'==' if meth == 'is_some' else '!='} 1)", "bool"
+            if meth == "programdata_address":
+                x, kd = self.lower(base, env, pre)
+                if kd == "acct":
+                    v = f"pda{len(pre)}"
+                    pre += [f"  let {v} ← stackAlloc 16", f"  programDataAddress {x} {v}"]
+                    return (v, "0", ("pubkey",)), "opt"
             if meth == "len":
                 x, kd = self.lower(base, env, pre)
                 if kd == "bytes":
@@ -1026,6 +1118,8 @@ class Gen:
                 if kd == "vec":  # `Vec<T>::len()`: the element count
                     return x, "u64"
             raise Unsupported(f"method {meth}")
+        if k == "fn" and e[1] == ["Some"] and len(e[2]) == 1:
+            return self.lower(e[2][0], env, pre), "some"
         if k == "fn":
             name = "::".join(e[1])
             f = self.m.get("fns", {}).get(name) or self.m.get("fns", {}).get("::".join(e[1][-2:]))
@@ -1041,6 +1135,40 @@ class Gen:
                 v = f"b{len(pre)}"
                 pre += [f"  let {v} ← stackAlloc 8", f"  storeU8 {v} 0 ({x}).toUInt8"]
                 return (v, "1"), "bytes"
+        if k == "bin" and e[1] in ("&&", "||"):
+            a, ka = self.lower(e[2], env, pre)
+            pre_b = []
+            b, kb = self.lower(e[3], env, pre_b)
+            if not pre_b:
+                return f"({a} {e[1]} {b})", "bool"
+            # the right operand needs statements (an `unwrap`, an option comparison, …): run them
+            # only when Rust would evaluate it
+            v = f"sc{len(pre)}"
+            body = ["    " + x for x in pre_b] + [f"      pure {b}"]
+            if e[1] == "&&":
+                pre += [f"  let {v} ← if {a} then do"] + body + ["    else pure false"]
+            else:
+                pre += [f"  let {v} ← if {a} then pure true else do"] + body
+            return v, "bool"
+        if k == "bin" and e[1] in ("==", "!="):
+            a, ka = self.lower(e[2], env, pre)
+            b, kb = self.lower(e[3], env, pre)
+            if {ka, kb} == {"opt", "some"}:
+                (ob, oo, inner), (x, kx) = (a, b) if ka == "opt" else (b, a)
+                if inner == ("pubkey",) and kx in ("key", "acct"):
+                    if kx == "acct":
+                        x = f"(AccountView.keyPtr {x})"
+                    test = f"pubkeyEq (← loadU64 {ob} ({oo} + 8)) {x}"
+                elif inner[0] == "prim" and kx == "u64":
+                    test = f"pure ((← loadU64 {ob} ({oo} + 8)) == {x})"
+                else:
+                    raise Unsupported(f"option comparison {e}")
+                v = f"oe{len(pre)}"
+                pre += [f"  let {v} ← if (← loadU64 {ob} ({oo})) == 1 then do", f"      {test}", "    else pure false"]
+                return (v if e[1] == "==" else f"(!{v})"), "bool"
+            e = ("bin", e[1], ("lowered", a, ka), ("lowered", b, kb))
+        if k == "lowered":
+            return e[1], e[2]
         if k == "bin":
             op = e[1]
             a, ka = self.lower(e[2], env, pre)
@@ -1102,7 +1230,13 @@ class Gen:
 
     def cell_value(self, off, ty, want=None):
         """The value of type `ty` whose cells start at context offset `off`."""
-        cell = lambda d: f"(← loadU64 ctx ({off} + {d}))"
+        return self.cell_value_at("ctx", off, ty, want)
+
+    def cell_value_at(self, base, off, ty, want=None):
+        """The value of type `ty` whose cells start at `base + off` (an option: its cells, kind opt)."""
+        if ty[0] == "opt":
+            return (base, off, ty[1]), "opt"
+        cell = lambda d: f"(← loadU64 {base} ({off} + {d}))"
         if ty[0] == "pubkey":
             return cell(0), "key"
         if ty[0] == "prim":
@@ -1119,6 +1253,10 @@ class Gen:
         off, ty = env["args"][name]
         if ty[0] == "pubkey":
             return f"(← loadU64 ctx {off})", "key"
+        if ty[0] == "vec" and ty[1] != ("prim", "u8"):
+            # `Vec<T>` of anything but bytes: its `len()` is the element count (cells [ptr, count,
+            # byte length]), as for a record field (`cell_value_at`)
+            return f"(← loadU64 ctx {off + 8})", "vec"
         if ty[0] in ("string", "vec"):
             return (f"(← loadU64 ctx {off})", f"(← loadU64 ctx {off + 16})"), "bytes"
         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
@@ -1219,7 +1357,10 @@ class Gen:
             out += self.check(ixn, name, "signer-type", "accountNotSigner", f"  chkSigner {a}")
         elif k in ("Account", "ProgramAccount"):
             rt = self.record_type(f)
-            if rt:
+            if rt and self.T.defs[rt].get("attr") == "builtin":
+                out += self.check(ixn, name, "program-data", "accountNotInitialized/OwnedByWrongProgram/NotProgramData",
+                                  f"  chkProgramDataAcc {a} (ctx + {env['records'][name][1]})")
+            elif rt:
                 if P == "0.14":
                     out += self.check(ixn, name, "program-account", "accountNotProgramOwned/Discriminator",
                                       f"  A014.chkProgramAccount {a} progId acct{rt} true")
@@ -1241,6 +1382,8 @@ class Gen:
             out += self.check(ixn, name, "interface-account", "accountOwnedByWrongProgram/DidNotDeserialize", f"  {fn} {a}")
         elif k == "Program":
             pk = KNOWN_PROGRAMS.get(inner)
+            if not pk and inner.replace("_", "").lower() == (self.m.get("name") or "").replace("_", "").lower():
+                pk = self.pid  # `Program<'info, crate::program::Self>`: the program itself
             if not pk:
                 raise Unsupported(f"Program<{inner}>")
             w = key_words(pk)
@@ -1292,6 +1435,9 @@ class Gen:
             lay, _ = self.T.layout(rt)
             o = next(o for fn, _, o in lay if fn == c["target"])
             tgt = env["accounts"][c["target"]]
+            if c.get("error"):  # `has_one = target @ MyError::Variant`: the same test, the program's error
+                return self.check(ixn, name, f"has_one:{c['target']}", "custom",
+                                  f"  SolanaM.require (← pubkeyEq (← loadU64 ctx ({off} + {o})) (AccountView.keyPtr {tgt})) {self.user_err(c['error'])}")
             return self.check(ixn, name, f"has_one:{c['target']}", "constraintHasOne",
                               f"  {P['has_one']} (← loadU64 ctx ({off} + {o})) {tgt}")
         if k == "raw":
@@ -1323,10 +1469,24 @@ class Gen:
             return self.check(ixn, name, "associated_token", "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
                               f"  chkAssociatedClassic {a} {wallet} {mint}")
         if k == "token_account":
-            if not (c.get("mint") and c.get("authority")) or c.get("token_program"):
-                raise Unsupported("token:: constraints other than mint + authority")
-            return self.check(ixn, name, "token_account", "constraintTokenMint/constraintTokenOwner",
-                              f"  chkTokenMintAuthority {a} {self.acct_ref(c['mint'], env)} {self.acct_ref(c['authority'], env)}")
+            # anchor-syn `generate_constraint_token_account`: authority, then mint, then token program
+            if c.get("mint") and c.get("authority"):
+                lines = [f"  chkTokenMintAuthority {a} {self.acct_ref(c['mint'], env)} {self.acct_ref(c['authority'], env)}"]
+            elif c.get("authority"):
+                lines = [f"  chkTokenAuthority {a} {self.acct_ref(c['authority'], env)}"]
+            elif c.get("mint"):
+                lines = [f"  chkTokenMint {a} {self.acct_ref(c['mint'], env)}"]
+            else:
+                lines = []
+            if c.get("token_program"):
+                lines.append(f"  chkTokenTokenProgram {a} {self.acct_ref(c['token_program'], env)}")
+            if not lines:
+                raise Unsupported("token:: constraint without mint, authority or token_program")
+            what = "/".join(x for x, y in (("constraintTokenOwner", "authority"), ("constraintTokenMint", "mint"),
+                                           ("constraintTokenTokenProgram", "token_program")) if c.get(y))
+            if c.get("mint") and c.get("authority") and not c.get("token_program"):
+                what = "constraintTokenMint/constraintTokenOwner"  # the name the earlier reports use
+            return self.check(ixn, name, "token_account", what, lines if len(lines) > 1 else lines[0])
         if k == "mint":
             if set(c["args"]) != {"token_program"}:
                 raise Unsupported(f"mint:: constraints {sorted(c['args'])}")
@@ -1382,6 +1542,13 @@ class Gen:
             parts = [self.as_seed(s, env, pre) for s in seeds]
             n = len(parts)
             bump = c.get("bump")
+            # `seeds::program = expr`: the PDA of that program (`expr.key()`), else of this one
+            prog = "progId"
+            if c.get("program"):
+                pp, ln = self.as_seed(c["program"], env, pre)
+                if ln != "32":
+                    raise Unsupported(f"seeds::program {c['program']}")
+                prog = pp
             lines = pre + [f"  let sd ← stackAlloc {16 * (n + 1) + 48}"]
             for i, (p, ln) in enumerate(parts):
                 lines.append(f"  seedAt sd {i} {p} {ln}")
@@ -1390,9 +1557,9 @@ class Gen:
                 bx, _ = self.lower(Parser(bump).parse(), env, lines)
                 lines += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 ({bx}).toUInt8",
                           f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
-                          f"  requireA (← createPda sd {n + 1} progId {pda}) {self.err('constraintSeeds')}"]
+                          f"  requireA (← createPda sd {n + 1} {prog} {pda}) {self.err('constraintSeeds')}"]
             else:
-                lines += [f"  let bump ← findPda sd {n} progId {pda}",
+                lines += [f"  let bump ← findPda sd {n} {prog} {pda}",
                           f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
             lines.append(f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}")
             return self.check(ixn, name, "seeds", "constraintSeeds", lines)
@@ -1426,6 +1593,8 @@ class Gen:
         payer = env["accounts"][c["payer"]]
         out, signer = [], "0"
         sd = c.get("seeds")
+        if sd and sd.get("program"):
+            raise Unsupported("init with seeds::program")
         if sd:
             if sd["list"] is None:
                 raise Unsupported("seeds expression")
@@ -1516,6 +1685,8 @@ class Gen:
         dec, _ = self.lower(Parser(c["args"]["decimals"]).parse(), env, [])
         out, signer = [], "0"
         sd = c.get("seeds")
+        if sd and sd.get("program"):
+            raise Unsupported("init with seeds::program")
         if sd:
             lines = []
             n = self.seeds_buffer(sd["list"], env, lines)
@@ -1734,7 +1905,7 @@ class Gen:
             close = next((c for c in f["constraints"] if c["kind"] == "close"), None)
             if close:
                 ex.append(f"  {self.p['close_fn']} (← loadU64 ctx {lay[f['name']]}) (← loadU64 ctx {lay[close['sol_dest']]})")
-            elif rt and any(c["kind"] in ("mut", "init", "zeroed") for c in f["constraints"]):
+            elif rt and self.T.defs[rt].get("attr") != "builtin" and any(c["kind"] in ("mut", "init", "zeroed") for c in f["constraints"]):
                 ex.append(f"  {rt}.exit (← loadU64 ctx {lay[f['name']]}) (ctx + {lay[f['name'] + 'Rec']})")
         L += ex or ["  pure ()"]
         L.append("")
@@ -1891,7 +2062,14 @@ def main():
         open(os.path.join(out, fn), "w").write(text)
     for fn, text in (("Holes.lean", g.holes_lean()), ("Handlers.lean", g.handlers_lean())):
         p = os.path.join(out, fn)
-        if not os.path.exists(p):
+        old = open(p).read() if os.path.exists(p) else None
+        # Holes.lean follows the generator's list of holes while nobody has written a body: every
+        # hole still the template's TODO (a constraint the generator learned since would leave a
+        # stale hole that nothing calls)
+        holes = lambda t: re.findall(r"@\[noinline\] def (\w+)", t)
+        stale = (fn == "Holes.lean" and old is not None and holes(old) != holes(text)
+                 and old.count("  pure false  -- TODO\n") == len(holes(old)))
+        if old is None or stale:
             open(p, "w").write(text)
     json.dump({"profile": g.prof_name, "checks": g.checks, "holes": g.holes, "proofs": g.proof_stats,
                "validation_codes": sorted(g.validation_codes)},

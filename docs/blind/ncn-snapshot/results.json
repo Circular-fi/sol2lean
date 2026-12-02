@@ -1,0 +1,59 @@
+{
+ "ncn-snapshot-run1": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 4462/4473 mainnet transactions match (+ 11 explained by a known gap), 142831/142831 variants agree (0 explained by a known gap)",
+  "files_changed_besides_handlers": [],
+  "benign_differences": [],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 436,
+  "cu_vs_original_median": 0.73,
+  "cu_reference_handlers_median": null,
+  "times": [
+   "23:35:27",
+   "23:35:27"
+  ]
+ },
+ "ncn-snapshot-run2": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 4462/4473 mainnet transactions match (+ 11 explained by a known gap), 142831/142831 variants agree (0 explained by a known gap)",
+  "files_changed_besides_handlers": [],
+  "benign_differences": [],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 434,
+  "cu_vs_original_median": 0.79,
+  "cu_reference_handlers_median": null,
+  "times": [
+   "23:34:30",
+   "23:34:30"
+  ]
+ },
+ "ncn-snapshot-run3": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 4462/4473 mainnet transactions match (+ 11 explained by a known gap), 142831/142831 variants agree (0 explained by a known gap)",
+  "files_changed_besides_handlers": [],
+  "benign_differences": [],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 390,
+  "cu_vs_original_median": 0.76,
+  "cu_reference_handlers_median": null,
+  "times": [
+   "23:34:45",
+   "23:34:45"
+  ]
+ }
+}

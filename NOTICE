@@ -48,5 +48,18 @@ Programs fetched, not redistributed
   the generated ports/Gen/LendingProtocol, blind/lending-protocol.json and the snapshots stay
   local.
 
+Programs of the second blind trial (docs/blind/REPORT-2.md): permissive licenses, so what derives
+from them is versioned; their sources are fetched, not versioned (scripts/blind.sh fetch <name>)
+- orrery: orrery-node/orrery @6c04e0f, MIT, Copyright (c) 2026 Orrery contributors
+  (licenses/orrery-MIT.txt). Its deployed ELF, read from mainnet: programs/elf/v0/orrery.so.
+  Derived from its source (translations, not copies): its model (gen/models/orrery.json), the
+  generated ports/Gen/Orrery, the agents' handlers (docs/blind/orrery/Handlers-run<i>.lean) and
+  the scenario harness/src/scenarios/orrery.rs.
+- ncn-snapshot: solana-foundation/solana-governance @2cc40ba, ncn/programs/ncn-snapshot,
+  Apache-2.0 (the license text is this repository's LICENSE). As for orrery: its deployed ELF
+  (programs/elf/v0/ncn-snapshot.so), and derived from its source gen/models/ncn-snapshot.json,
+  ports/Gen/NcnSnapshot, docs/blind/ncn-snapshot/Handlers-run<i>.lean and
+  harness/src/scenarios/ncn_snapshot.rs.
+
 Data
 - phase1/corpus: transactions and account states read from Solana mainnet (public chain data).

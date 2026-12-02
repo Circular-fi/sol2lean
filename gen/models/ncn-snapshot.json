@@ -1,0 +1,1339 @@
+{
+  "anchor": "0.31.1",
+  "parser": "anchor-syn 1.2.2",
+  "name": "ncn_snapshot",
+  "program_id": "ncnwF8AgynRcdEnGLcprSQNaKvgSMTgk3yPRc8cf9Zf",
+  "instructions": [
+    {
+      "name": "init_program_config",
+      "args": [
+        {
+          "name": "svmgov_program_pubkey",
+          "ty": "Pubkey"
+        }
+      ],
+      "accounts": "InitProgramConfig"
+    },
+    {
+      "name": "update_operator_whitelist",
+      "args": [
+        {
+          "name": "operators_to_add",
+          "ty": "Option < Vec < Pubkey > >"
+        },
+        {
+          "name": "operators_to_remove",
+          "ty": "Option < Vec < Pubkey > >"
+        }
+      ],
+      "accounts": "UpdateOperatorWhitelist"
+    },
+    {
+      "name": "update_program_config",
+      "args": [
+        {
+          "name": "proposed_authority",
+          "ty": "Option < Pubkey >"
+        },
+        {
+          "name": "min_consensus_threshold_bps",
+          "ty": "Option < u16 >"
+        },
+        {
+          "name": "tie_breaker_admin",
+          "ty": "Option < Pubkey >"
+        },
+        {
+          "name": "vote_duration",
+          "ty": "Option < i64 >"
+        },
+        {
+          "name": "svmgov_program_pubkey",
+          "ty": "Option < Pubkey >"
+        }
+      ],
+      "accounts": "UpdateProgramConfig"
+    },
+    {
+      "name": "finalize_proposed_authority",
+      "args": [],
+      "accounts": "FinalizeProposedAuthority"
+    },
+    {
+      "name": "init_ballot_box",
+      "args": [
+        {
+          "name": "snapshot_slot",
+          "ty": "u64"
+        },
+        {
+          "name": "proposal_seed",
+          "ty": "u64"
+        },
+        {
+          "name": "spl_vote_account",
+          "ty": "Pubkey"
+        }
+      ],
+      "accounts": "InitBallotBox"
+    },
+    {
+      "name": "cast_vote",
+      "args": [
+        {
+          "name": "ballot",
+          "ty": "Ballot"
+        }
+      ],
+      "accounts": "CastVote"
+    },
+    {
+      "name": "remove_vote",
+      "args": [],
+      "accounts": "RemoveVote"
+    },
+    {
+      "name": "set_tie_breaker",
+      "args": [
+        {
+          "name": "ballot",
+          "ty": "Ballot"
+        }
+      ],
+      "accounts": "SetTieBreaker"
+    },
+    {
+      "name": "reset_ballot_box",
+      "args": [],
+      "accounts": "ResetBallotBox"
+    },
+    {
+      "name": "finalize_ballot",
+      "args": [],
+      "accounts": "FinalizeBallot"
+    },
+    {
+      "name": "init_meta_merkle_proof",
+      "args": [
+        {
+          "name": "meta_merkle_leaf",
+          "ty": "MetaMerkleLeaf"
+        },
+        {
+          "name": "meta_merkle_proof",
+          "ty": "Vec < [u8 ; 32] >"
+        },
+        {
+          "name": "close_timestamp",
+          "ty": "i64"
+        }
+      ],
+      "accounts": "InitMetaMerkleProof"
+    },
+    {
+      "name": "close_meta_merkle_proof",
+      "args": [],
+      "accounts": "CloseMetaMerkleProof"
+    },
+    {
+      "name": "verify_merkle_proof",
+      "args": [
+        {
+          "name": "stake_merkle_proof",
+          "ty": "Option < Vec < [u8 ; 32] > >"
+        },
+        {
+          "name": "stake_merkle_leaf",
+          "ty": "Option < StakeMerkleLeaf >"
+        }
+      ],
+      "accounts": "VerifyMerkleProof"
+    }
+  ],
+  "accounts": {
+    "CastVote": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "operator",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "ballot_box",
+          "kind": "Account",
+          "inner": "BallotBox",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "CloseMetaMerkleProof": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "meta_merkle_proof",
+          "kind": "Account",
+          "inner": "MetaMerkleProof",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "payer",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "payer"
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "FinalizeBallot": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "ballot_box",
+          "kind": "Account",
+          "inner": "BallotBox",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "consensus_result",
+          "kind": "Account",
+          "inner": "ConsensusResult",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": "8 + ConsensusResult :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "b\"ConsensusResult\" . as_ref ()",
+                  "& ballot_box . snapshot_slot . to_le_bytes ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"ConsensusResult\" . as_ref ()",
+                "& ballot_box . snapshot_slot . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "FinalizeProposedAuthority": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "program_config",
+          "kind": "Account",
+          "inner": "ProgramConfig",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "program_config . proposed_authority . is_some () && program_config . proposed_authority . unwrap () == authority . key ()",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "InitBallotBox": {
+      "ix_args": [
+        {
+          "name": "snapshot_slot",
+          "ty": "u64"
+        },
+        {
+          "name": "proposal_seed",
+          "ty": "u64"
+        },
+        {
+          "name": "spl_vote_account",
+          "ty": "Pubkey"
+        }
+      ],
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "proposal",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"proposal\"",
+                "& proposal_seed . to_le_bytes ()",
+                "spl_vote_account . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": "program_config . svmgov_program_pubkey"
+            }
+          ]
+        },
+        {
+          "name": "ballot_box",
+          "kind": "Account",
+          "inner": "BallotBox",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": "8 + BallotBox :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "b\"BallotBox\" . as_ref ()",
+                  "& snapshot_slot . to_le_bytes ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"BallotBox\" . as_ref ()",
+                "& snapshot_slot . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "program_config",
+          "kind": "Account",
+          "inner": "ProgramConfig",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "InitMetaMerkleProof": {
+      "ix_args": [
+        {
+          "name": "meta_merkle_leaf",
+          "ty": "MetaMerkleLeaf"
+        },
+        {
+          "name": "meta_merkle_proof",
+          "ty": "Vec < [u8 ; 32] >"
+        }
+      ],
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "merkle_proof",
+          "kind": "Account",
+          "inner": "MetaMerkleProof",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": "8 + MetaMerkleProof :: init_space (meta_merkle_proof)",
+              "seeds": {
+                "list": [
+                  "b\"MetaMerkleProof\" . as_ref ()",
+                  "& consensus_result . key () . as_ref ()",
+                  "meta_merkle_leaf . vote_account . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"MetaMerkleProof\" . as_ref ()",
+                "& consensus_result . key () . as_ref ()",
+                "meta_merkle_leaf . vote_account . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "consensus_result",
+          "kind": "Account",
+          "inner": "ConsensusResult",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "InitProgramConfig": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "program_config",
+          "kind": "Account",
+          "inner": "ProgramConfig",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": "8 + ProgramConfig :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "b\"ProgramConfig\" . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"ProgramConfig\" . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "RemoveVote": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "operator",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "ballot_box",
+          "kind": "Account",
+          "inner": "BallotBox",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "ResetBallotBox": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "tie_breaker_admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "ballot_box",
+          "kind": "Account",
+          "inner": "BallotBox",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "program_config",
+          "kind": "Account",
+          "inner": "ProgramConfig",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "has_one",
+              "target": "tie_breaker_admin",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "SetTieBreaker": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "tie_breaker_admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "ballot_box",
+          "kind": "Account",
+          "inner": "BallotBox",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "program_config",
+          "kind": "Account",
+          "inner": "ProgramConfig",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "has_one",
+              "target": "tie_breaker_admin",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "UpdateOperatorWhitelist": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "program_config",
+          "kind": "Account",
+          "inner": "ProgramConfig",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "UpdateProgramConfig": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "program_config",
+          "kind": "Account",
+          "inner": "ProgramConfig",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "VerifyMerkleProof": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "meta_merkle_proof",
+          "kind": "Account",
+          "inner": "MetaMerkleProof",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "has_one",
+              "target": "consensus_result",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "consensus_result",
+          "kind": "Account",
+          "inner": "ConsensusResult",
+          "boxed": true,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "BallotBox",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "bump",
+          "ty": "u8"
+        },
+        {
+          "name": "epoch",
+          "ty": "u64"
+        },
+        {
+          "name": "slot_created",
+          "ty": "u64"
+        },
+        {
+          "name": "slot_consensus_reached",
+          "ty": "u64"
+        },
+        {
+          "name": "min_consensus_threshold_bps",
+          "ty": "u16"
+        },
+        {
+          "name": "winning_ballot",
+          "ty": "Ballot"
+        },
+        {
+          "name": "operator_votes",
+          "ty": "Vec < OperatorVote >",
+          "max_len": [
+            64
+          ]
+        },
+        {
+          "name": "ballot_tallies",
+          "ty": "Vec < BallotTally >",
+          "max_len": [
+            64
+          ]
+        },
+        {
+          "name": "vote_expiry_timestamp",
+          "ty": "i64"
+        },
+        {
+          "name": "snapshot_slot",
+          "ty": "u64"
+        },
+        {
+          "name": "voter_list",
+          "ty": "Vec < Pubkey >",
+          "max_len": [
+            64
+          ]
+        },
+        {
+          "name": "tie_breaker_consensus",
+          "ty": "bool"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Ballot",
+      "init_space": true,
+      "attr": null,
+      "fields": [
+        {
+          "name": "meta_merkle_root",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "snapshot_hash",
+          "ty": "[u8 ; 32]"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "OperatorVote",
+      "init_space": true,
+      "attr": null,
+      "fields": [
+        {
+          "name": "operator",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "slot_voted",
+          "ty": "u64"
+        },
+        {
+          "name": "ballot_index",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "BallotTally",
+      "init_space": true,
+      "attr": null,
+      "fields": [
+        {
+          "name": "index",
+          "ty": "u8"
+        },
+        {
+          "name": "ballot",
+          "ty": "Ballot"
+        },
+        {
+          "name": "tally",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "ConsensusResult",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "snapshot_slot",
+          "ty": "u64"
+        },
+        {
+          "name": "ballot",
+          "ty": "Ballot"
+        },
+        {
+          "name": "tie_breaker_consensus",
+          "ty": "bool"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "ProgramConfig",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "authority",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "proposed_authority",
+          "ty": "Option < Pubkey >"
+        },
+        {
+          "name": "whitelisted_operators",
+          "ty": "Vec < Pubkey >",
+          "max_len": [
+            64
+          ]
+        },
+        {
+          "name": "min_consensus_threshold_bps",
+          "ty": "u16"
+        },
+        {
+          "name": "tie_breaker_admin",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "vote_duration",
+          "ty": "i64"
+        },
+        {
+          "name": "svmgov_program_pubkey",
+          "ty": "Pubkey"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "MetaMerkleProof",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "payer",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "consensus_result",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "meta_merkle_leaf",
+          "ty": "MetaMerkleLeaf"
+        },
+        {
+          "name": "meta_merkle_proof",
+          "ty": "Vec < [u8 ; 32] >"
+        },
+        {
+          "name": "close_timestamp",
+          "ty": "i64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "MetaMerkleLeaf",
+      "init_space": true,
+      "attr": null,
+      "fields": [
+        {
+          "name": "voting_wallet",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "vote_account",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "stake_merkle_root",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "active_stake",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "StakeMerkleLeaf",
+      "init_space": false,
+      "attr": null,
+      "fields": [
+        {
+          "name": "voting_wallet",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "stake_account",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "active_stake",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": {
+    "name": "ErrorCode",
+    "offset": 6000,
+    "codes": [
+      {
+        "name": "OperatorNotWhitelisted",
+        "code": 6000,
+        "msg": "Operator not whitelisted"
+      },
+      {
+        "name": "OperatorHasVoted",
+        "code": 6001,
+        "msg": "Operator has voted"
+      },
+      {
+        "name": "OperatorHasNotVoted",
+        "code": 6002,
+        "msg": "Operator has not voted"
+      },
+      {
+        "name": "VotingExpired",
+        "code": 6003,
+        "msg": "Voting has expired"
+      },
+      {
+        "name": "VotingNotExpired",
+        "code": 6004,
+        "msg": "Voting not expired"
+      },
+      {
+        "name": "ConsensusReached",
+        "code": 6005,
+        "msg": "Consensus has reached"
+      },
+      {
+        "name": "ConsensusNotReached",
+        "code": 6006,
+        "msg": "Consensus not reached"
+      },
+      {
+        "name": "InvalidBallot",
+        "code": 6007,
+        "msg": "Invalid ballot"
+      },
+      {
+        "name": "InvalidMerkleInputs",
+        "code": 6008,
+        "msg": "Invalid merkle inputs"
+      },
+      {
+        "name": "InvalidMerkleProof",
+        "code": 6009,
+        "msg": "Invalid merkle proof"
+      },
+      {
+        "name": "VecFull",
+        "code": 6010,
+        "msg": "Vector size exceeded"
+      },
+      {
+        "name": "OverlappingWhitelistEntries",
+        "code": 6011,
+        "msg": "Overlapping operators in add and remove lists"
+      },
+      {
+        "name": "InvalidBallotIndex",
+        "code": 6012,
+        "msg": "Invalid ballot index"
+      },
+      {
+        "name": "InvalidSnapshotSlot",
+        "code": 6013,
+        "msg": "Snapshot slot must be greater than current slot"
+      },
+      {
+        "name": "BallotTalliesNotMaxLength",
+        "code": 6014,
+        "msg": "Ballot tallies not at max length"
+      },
+      {
+        "name": "InvalidProposal",
+        "code": 6015,
+        "msg": "Invalid proposal"
+      },
+      {
+        "name": "SnapshotSlotNotReached",
+        "code": 6016,
+        "msg": "Current slot must be greater than snapshot slot"
+      }
+    ]
+  },
+  "consts": {
+    "INTERMEDIATE_PREFIX": {
+      "ty": "& [u8]",
+      "expr": "& [1]"
+    },
+    "LEAF_PREFIX": {
+      "ty": "& [u8]",
+      "expr": "& [0]"
+    },
+    "MAX_BALLOT_TALLIES": {
+      "ty": "usize",
+      "expr": "64"
+    },
+    "MAX_OPERATOR_VOTES": {
+      "ty": "usize",
+      "expr": "64"
+    },
+    "MAX_OPERATOR_WHITELIST": {
+      "ty": "usize",
+      "expr": "64"
+    }
+  },
+  "fns": {
+    "BallotBox::has_consensus_reached": {
+      "params": [],
+      "body": "self . slot_consensus_reached != 0"
+    },
+    "BallotBox::has_vote_expired": {
+      "params": [
+        "current_timestamp"
+      ],
+      "body": "current_timestamp >= self . vote_expiry_timestamp"
+    },
+    "BallotBox::pda": {
+      "params": [
+        "snapshot_slot"
+      ],
+      "body": "Pubkey :: find_program_address (& [b\"BallotBox\" , & snapshot_slot . to_le_bytes ()] , & crate :: ID)"
+    },
+    "ConsensusResult::pda": {
+      "params": [
+        "snapshot_slot"
+      ],
+      "body": "Pubkey :: find_program_address (& [b\"ConsensusResult\" , & snapshot_slot . to_le_bytes ()] , & crate :: ID ,)"
+    },
+    "MetaMerkleLeaf::hash": {
+      "params": [],
+      "body": "hashv (& [& self . voting_wallet . to_bytes () , & self . vote_account . to_bytes () , & self . stake_merkle_root , & self . active_stake . to_le_bytes () ,])"
+    },
+    "MetaMerkleProof::init_space": {
+      "params": [
+        "meta_merkle_proof"
+      ],
+      "body": "72 + MetaMerkleLeaf :: INIT_SPACE + 4 + 32 * meta_merkle_proof . len ()"
+    },
+    "MetaMerkleProof::pda": {
+      "params": [
+        "consensus_result",
+        "vote_account"
+      ],
+      "body": "Pubkey :: find_program_address (& [b\"MetaMerkleProof\" , consensus_result . as_ref () , vote_account . as_ref () ,] , & crate :: ID ,)"
+    },
+    "ProgramConfig::pda": {
+      "params": [],
+      "body": "Pubkey :: find_program_address (& [b\"ProgramConfig\"] , & crate :: ID)"
+    },
+    "ProgramConfig::remove_operators": {
+      "params": [
+        "operators_to_remove"
+      ],
+      "body": "if let Some (operators) = operators_to_remove { let remove_set : HashSet < Pubkey > = operators . into_iter () . collect () ; self . whitelisted_operators . retain (| op | ! remove_set . contains (op)) ; }"
+    },
+    "StakeMerkleLeaf::hash": {
+      "params": [],
+      "body": "hashv (& [& self . voting_wallet . to_bytes () , & self . stake_account . to_bytes () , & self . active_stake . to_le_bytes () ,])"
+    },
+    "cast_vote": {
+      "params": [
+        "ctx",
+        "ballot"
+      ],
+      "body": "cast_vote :: handler (ctx , ballot)"
+    },
+    "close_meta_merkle_proof": {
+      "params": [
+        "ctx"
+      ],
+      "body": "close_meta_merkle_proof :: handler (ctx)"
+    },
+    "finalize_ballot": {
+      "params": [
+        "ctx"
+      ],
+      "body": "finalize_ballot :: handler (ctx)"
+    },
+    "finalize_proposed_authority": {
+      "params": [
+        "ctx"
+      ],
+      "body": "finalize_proposed_authority :: handler (ctx)"
+    },
+    "init_ballot_box": {
+      "params": [
+        "ctx",
+        "snapshot_slot",
+        "proposal_seed",
+        "spl_vote_account"
+      ],
+      "body": "init_ballot_box :: handler (ctx , snapshot_slot , proposal_seed , spl_vote_account)"
+    },
+    "init_meta_merkle_proof": {
+      "params": [
+        "ctx",
+        "meta_merkle_leaf",
+        "meta_merkle_proof",
+        "close_timestamp"
+      ],
+      "body": "init_meta_merkle_proof :: handler (ctx , meta_merkle_leaf , meta_merkle_proof , close_timestamp)"
+    },
+    "init_program_config": {
+      "params": [
+        "ctx",
+        "svmgov_program_pubkey"
+      ],
+      "body": "init_program_config :: handler (ctx , svmgov_program_pubkey)"
+    },
+    "remove_vote": {
+      "params": [
+        "ctx"
+      ],
+      "body": "remove_vote :: handler (ctx)"
+    },
+    "reset_ballot_box": {
+      "params": [
+        "ctx"
+      ],
+      "body": "reset_ballot_box :: handler (ctx)"
+    },
+    "set_tie_breaker": {
+      "params": [
+        "ctx",
+        "ballot"
+      ],
+      "body": "set_tie_breaker :: handler (ctx , ballot)"
+    },
+    "update_operator_whitelist": {
+      "params": [
+        "ctx",
+        "operators_to_add",
+        "operators_to_remove"
+      ],
+      "body": "update_operator_whitelist :: handler (ctx , operators_to_add , operators_to_remove)"
+    },
+    "update_program_config": {
+      "params": [
+        "ctx",
+        "proposed_authority",
+        "min_consensus_threshold_bps",
+        "tie_breaker_admin",
+        "vote_duration",
+        "svmgov_program_pubkey"
+      ],
+      "body": "update_program_config :: handler (ctx , proposed_authority , min_consensus_threshold_bps , tie_breaker_admin , vote_duration , svmgov_program_pubkey ,)"
+    },
+    "verify_merkle_proof": {
+      "params": [
+        "ctx",
+        "stake_merkle_proof",
+        "stake_merkle_leaf"
+      ],
+      "body": "verify_merkle_proof :: handler (ctx , stake_merkle_proof , stake_merkle_leaf)"
+    }
+  },
+  "logs": [
+    "Root {:?} != Node {:?}"
+  ]
+}

@@ -46,6 +46,10 @@ pub struct Arg {
     /// `#[max_len(..)]` (InitSpace)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_len: Option<Vec<u64>>,
+    /// `#[max_len(..)]` entries that are not integer literals (constants), resolved against the
+    /// crate's constants once they are known; never serialized
+    #[serde(skip)]
+    pub max_len_src: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -143,7 +147,7 @@ pub struct ErrorCode {
     pub msg: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct Const {
     pub ty: String,
     pub expr: String,

@@ -28,5 +28,17 @@
   "file": "programs/elf/v0/lending-protocol.so",
   "elf_sha256": "ea967a80a66143977d4a3cb2c7bfb43f489538ffffe2edf4ba9c51dab3c9dfca",
   "source": "FDR-3/lending_protocol @1f2386a: OtterSec verified build, same hash (the Circular Replay backend's validation program)"
+ },
+ "orrery": {
+  "program_id": "7UHevY47LgbJv9hz4iymecR8FURy27jX55KYb1sxytZS",
+  "file": "programs/elf/v0/orrery.so",
+  "elf_sha256": "0880750c6dffd0cc81a091dd66e62508c64e07651b2dafdfca814a1f07075451",
+  "source": "orrery-node/orrery @6c04e0f (MIT): OtterSec verified build (same hash)"
+ },
+ "ncn-snapshot": {
+  "program_id": "ncnwF8AgynRcdEnGLcprSQNaKvgSMTgk3yPRc8cf9Zf",
+  "file": "programs/elf/v0/ncn-snapshot.so",
+  "elf_sha256": "04683d84eff32bac97fe6919d4d9dd08379d7f80de6ff29740d271b8f4424545",
+  "source": "solana-foundation/solana-governance @2cc40ba (Apache-2.0), ncn/programs/ncn-snapshot: OtterSec verified build (same hash)"
  }
 }

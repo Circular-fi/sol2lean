@@ -2,9 +2,11 @@
 # Blind trial: agents port a deployed Anchor program that this project never ported; its mainnet
 # history (replay + variants) is the only oracle. No hand-written handler or scenario exists.
 #
-#   scripts/blind.sh setup <name> <program_id> <repo_url> <commit> <crate path in repo> <LeanModule>
+#   scripts/blind.sh setup <name> <program_id> <repo_url> <commit> <crate path in repo> <LeanModule> [workspace dir in repo]
 #                                       source at the verified commit → programs/blind/<name>,
-#                                       config → blind/<name>.json
+#                                       config → blind/<name>.json; the Cargo workspace (its profile:
+#                                       `overflow-checks`) defaults to the crate's nearest ancestor
+#                                       whose Cargo.toml has `[workspace]`, else the repository root
 #   scripts/blind.sh fetch <name>       the source at the recorded commit and the deployed ELF, for a
 #                                       target set up before (blind/<name>.json): reproduce its trial
 #   scripts/blind.sh capture <name>     signatures, transactions with their token balances (resumable),
@@ -12,6 +14,7 @@
 #                                       block times after Alpenglow (public RPC, or $RPC_URL)
 #   scripts/blind.sh replay <name>      A = A on the deployed ELF with every variant family (checks
 #                                       the replay context), then the final state vs mainnet now
+#                                       (KEEP_SNAPSHOT=1: vs the snapshot already taken)
 #   scripts/blind.sh skeleton <name>    model → generated Lean skeleton → sBPF → skeleton differential
 #                                       on the history (validates the generator on this program)
 #   scripts/blind.sh check <name>       compile ports/Gen/<Module>/Handlers.lean and compare the program
@@ -47,12 +50,23 @@ if [ "$cmd" = fetch ]; then
 fi
 
 if [ "$cmd" = setup ]; then
-  pid="$3"; repo="$4"; commit="$5"; crate="$6"; mod="$7"
+  pid="$3"; repo="$4"; commit="$5"; crate="$6"; mod="$7"; wsdir="${8:-}"
   mkdir -p blind programs/blind
   fetch_at "$repo" "programs/blind/$name" "$commit"
-  python3 -I - "$CFG" "$name" "$pid" "$repo" "$commit" "programs/blind/$name/$crate" "programs/blind/$name" "$mod" <<'EOF'
-import json, sys
-out, name, pid, repo, commit, crate, ws, mod = sys.argv[1:]
+  python3 -I - "$CFG" "$name" "$pid" "$repo" "$commit" "programs/blind/$name/$crate" "programs/blind/$name" "$mod" "$wsdir" <<'EOF'
+import json, os, re, sys
+out, name, pid, repo, commit, crate, root, mod, wsdir = sys.argv[1:]
+if wsdir:
+    ws = os.path.normpath(os.path.join(root, wsdir))
+else:  # the nearest ancestor of the crate with a `[workspace]` Cargo.toml, else the repository root
+    ws, d = root, os.path.dirname(os.path.normpath(crate))
+    while len(d) >= len(root):
+        t = os.path.join(d, "Cargo.toml")
+        if os.path.exists(t) and re.search(r"^\[workspace\]", open(t).read(), re.M):
+            ws = d
+            break
+        d = os.path.dirname(d)
+print(f"Cargo workspace: {ws}")
 json.dump({"name": name, "program_id": pid, "repo": repo, "commit": commit, "crate": crate.rstrip("/"),
            "workspace": ws, "module": mod, "elf": name, "oracle": f"replay:{name}:{pid}",
            "gen_args": ["--program-id", pid]}, open(out, "w"), indent=1)
@@ -155,6 +169,7 @@ if [ "$cmd" = capture ]; then
   fetch_elf
   python3 -I tools/capture.py external "$C-signatures.json" "$C-transactions.jsonl" "$pid" "$C-external.json"
   python3 -I tools/capture.py clock "$C-transactions.jsonl" "$C-clock.json"
+  python3 -I tools/capture.py programdata "$pid" "$C-programdata.json"
   exit 0
 fi
 
@@ -166,6 +181,7 @@ echo "captured without a gap: $N / $TOTAL transactions"
 ARGS=(--program "$pid" --corpus "$C-transactions.jsonl" --signatures "$C-signatures.json" --a "$ORIG" --stub "$STUB" --limit "$N")
 [ -f "$C-external.json" ] && ARGS+=(--external "$C-external.json")
 [ -f "$C-clock.json" ] && ARGS+=(--clock "$C-clock.json")
+[ -f "$C-programdata.json" ] && ARGS+=(--program-data "$C-programdata.json")
 if [ -f "gen/models/$name.json" ]; then
   ARGS+=(--names "$(python3 -I -c "import json,sys; print(','.join(i['name'] for i in json.load(open(sys.argv[1]))['instructions']))" "gen/models/$name.json")")
 fi
@@ -176,7 +192,10 @@ case "$cmd" in
   replay)
     "$REPLAY" "${ARGS[@]}" --b "$ORIG" --variants-all --json "$RUNS/replay-a.json" | grep -vE "^variants " || true
     if [ "$N" = "$TOTAL" ]; then
-      python3 -I tools/capture.py accounts "$RUNS/replay-a.json.owned.txt" "$C-accounts-now.json"
+      # KEEP_SNAPSHOT=1: compare with the snapshot already taken (a regression run), not today's chain
+      if [ "${KEEP_SNAPSHOT:-}" != 1 ] || [ ! -f "$C-accounts-now.json" ]; then
+        python3 -I tools/capture.py accounts "$RUNS/replay-a.json.owned.txt" "$C-accounts-now.json"
+      fi
       "$REPLAY" "${ARGS[@]}" --b "$ORIG" --final "$C-accounts-now.json" --json "$RUNS/replay-a-final.json" | grep -E "^A = B|^fidelity|^lamports|^token|^final|differs"
     fi ;;
   skeleton)

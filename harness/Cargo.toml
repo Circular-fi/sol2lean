@@ -28,7 +28,7 @@ circular = ["dep:circular-replay-api-usage", "dep:flate2", "litesvm/precompiles"
 # Circular Replay snapshots into LiteSVM (s2l-circular): Circular's own loader, MIT OR Apache-2.0
 circular-replay-api-usage = { git = "https://github.com/Circular-fi/circular-replay-api-usage", rev = "fe63e4923068bea41febc6eafb906dce7b47adb4", optional = true }
 flate2 = { version = "1", optional = true }
-litesvm = "0.18.2"
+litesvm = { version = "0.18.2", features = ["precompiles"] }
 sha2 = "0.10.9"
 bs58 = "0.5"
 solana-signature = "3"

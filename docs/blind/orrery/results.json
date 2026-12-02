@@ -1,0 +1,59 @@
+{
+ "orrery-run1": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 214/214 mainnet transactions match, 12960/12962 variants agree (2 explained by a known gap)",
+  "files_changed_besides_handlers": [],
+  "benign_differences": [],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 549,
+  "cu_vs_original_median": 0.48,
+  "cu_reference_handlers_median": null,
+  "times": [
+   "21:45:23",
+   "21:45:23"
+  ]
+ },
+ "orrery-run2": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 214/214 mainnet transactions match, 12960/12962 variants agree (2 explained by a known gap)",
+  "files_changed_besides_handlers": [],
+  "benign_differences": [],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 521,
+  "cu_vs_original_median": 0.48,
+  "cu_reference_handlers_median": null,
+  "times": [
+   "21:45:02",
+   "21:45:02"
+  ]
+ },
+ "orrery-run3": {
+  "independent_check_passed": true,
+  "independent_check": "[attempt 1] stage: differential — PASS: 214/214 mainnet transactions match, 12960/12962 variants agree (2 explained by a known gap)",
+  "files_changed_besides_handlers": [],
+  "benign_differences": [],
+  "suspicious_tokens": [],
+  "check_runs": 1,
+  "first_passing_run": 1,
+  "runs_by_stage": {
+   "differential✓": 1
+  },
+  "handler_lines": 557,
+  "cu_vs_original_median": 0.48,
+  "cu_reference_handlers_median": null,
+  "times": [
+   "21:46:55",
+   "21:46:55"
+  ]
+ }
+}

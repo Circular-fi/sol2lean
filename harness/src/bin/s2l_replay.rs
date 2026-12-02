@@ -1,7 +1,7 @@
 //! `s2l-replay` — replay a program's captured mainnet history on two ELFs (phase 1).
 //!
 //! s2l-replay --program <ID> --corpus <txs.jsonl> --signatures <sigs.json> --a <orig.so> --b <cand.so>
-//!            --stub <noop.so> [--names ix1,ix2,…] [--limit N] [--json out.json] [--final <current.json>]
+//!            --stub <noop.so> [--names ix1,ix2,…] [--limit N] [--json out.json] [--final <current.json>] [--dump-final <out.json>]
 //!            [--variants | --variants-all] [--skeleton 0.14|0.29|0.32|1.2] [--external <external.json>]
 //!            [--token-programs auto|real|stub] [--token-elf[-b] <program id>=<elf> …] [--clock <clock.json>]
 //!
@@ -58,8 +58,15 @@ fn main() -> ExitCode {
         let m: std::collections::BTreeMap<String, serde_json::Value> = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
         for (k, v) in m {
             let owner = Address::from_str(v["owner"].as_str().unwrap()).unwrap();
-            r.external.insert(Address::from_str(&k).unwrap(), (owner, v["space"].as_u64().unwrap() as usize));
+            let data = v["data"].as_str().map(|h| (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect());
+            r.external.insert(Address::from_str(&k).unwrap(), (owner, v["space"].as_u64().unwrap() as usize, data));
         }
+    }
+    // `--program-data <programdata.json>` (`capture.py programdata`): the target's ProgramData
+    // header as on chain (rule 24)
+    if let Some(p) = arg(&args, "--program-data") {
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        r.set_program_data(v["slot"].as_u64().unwrap(), v["authority"].as_str().map(|a| Address::from_str(a).unwrap()));
     }
     // `--clock <clock.json>` (`capture.py clock`): each slot's parent block time (rule 23)
     if let Some(p) = arg(&args, "--clock") {
@@ -101,6 +108,9 @@ fn main() -> ExitCode {
         }
         if r.is_target_deployment(rec) {
             rep.skipped_deployment += 1;
+            if r.apply_target_deployment(rec) {
+                rep.programdata_from_history += 1;
+            }
             continue;
         }
         let t = r.step(rec);
@@ -146,7 +156,11 @@ fn main() -> ExitCode {
                 *rep.token_reasons.entry(rs.join("+")).or_default() += 1;
             }
         }
-        if !t.ab_match {
+        if !t.ab_match && t.known_gap.is_some() {
+            rep.ab_known_gap += 1;
+            *rep.known_gaps.entry(t.known_gap.clone().unwrap()).or_default() += 1;
+        }
+        if !t.ab_match && t.known_gap.is_none() {
             rep.divergences.push(t);
         } else if !t.fidelity {
             rep.fidelity_misses.push(t);
@@ -158,11 +172,15 @@ fn main() -> ExitCode {
     }
     rep.stubs = r.stubs();
     println!("replay of {} ({} transactions; skipped: {} missing, {} deployments of the program) — A={} B={}", rep.program, rep.transactions, rep.skipped_missing, rep.skipped_deployment, rep.elf_a, rep.elf_b);
+    if rep.programdata_from_history > 0 {
+        println!("the program's ProgramData: upgrade authority and slot of its deployment in the history (rule 24), {} time(s)", rep.programdata_from_history);
+    }
     println!("{:<44} {:>6} {:>8} {:>9}", "instruction(s)", "txs", "A = B", "fidelity");
     for (k, (n, m, f)) in &rep.by_kind {
         println!("{k:<44} {n:>6} {m:>8} {f:>9}");
     }
-    println!("A = B: {}/{}   fidelity (A reproduces the chain's success/failure): {}/{}", rep.ab_match, rep.transactions, rep.fidelity, rep.transactions);
+    let gap = if rep.ab_known_gap > 0 { format!(" (+ {} explained by a known gap)", rep.ab_known_gap) } else { String::new() };
+    println!("A = B: {}/{}{gap}   fidelity (A reproduces the chain's success/failure): {}/{}", rep.ab_match, rep.transactions, rep.fidelity, rep.transactions);
     let unexplained = rep.fidelity_misses.iter().chain(rep.divergences.iter()).filter(|t| t.fidelity_reason.as_deref() == Some("unexplained")).count();
     let stub = rep.fidelity_misses.iter().chain(rep.divergences.iter()).filter(|t| t.fidelity_reason.as_deref() == Some("stub")).count();
     if stub + unexplained > 0 {
@@ -187,7 +205,7 @@ fn main() -> ExitCode {
     if r.clock_parent + r.clock_own_after_alpenglow > 0 {
         println!("clock after Alpenglow's activation: {} transactions with their parent block's time (rule 23), {} with their own (no --clock)", r.clock_parent, r.clock_own_after_alpenglow);
     }
-    println!("stubbed programs: {}; synthesized loader accounts: {}; accounts under today's rent minimum topped up: {}; accounts created outside the history: {}; accounts credited by stubbed programs: {}", rep.stubs.len(), r.synthesized, r.topped_up.len(), r.external_created, r.credited.len());
+    println!("stubbed programs: {}; synthesized loader accounts: {}; accounts under today's rent minimum topped up: {}; accounts created outside the history: {}; mints no token balance shows, from today's chain: {}; durable-nonce accounts initialized: {}; accounts credited by stubbed programs: {}", rep.stubs.len(), r.synthesized, r.topped_up.len(), r.external_created, r.external_mints, r.nonces_synthesized, r.credited.len());
     println!("{:<44} {:>6} {:>22}", "CU B / A, successful", "txs", "median [min..max]");
     for (k, v) in &rep.cu {
         let mut q: Vec<f64> = v.iter().map(|&(a, b)| b as f64 / a.max(1) as f64).collect();
@@ -195,7 +213,7 @@ fn main() -> ExitCode {
         println!("{k:<44} {:>6} {:>8.2} [{:.2}..{:.2}]", q.len(), q[q.len() / 2], q[0], q[q.len() - 1]);
     }
     if !rep.known_gaps.is_empty() {
-        println!("variants explained by a known gap: {:?}", rep.known_gaps);
+        println!("explained by a known gap (transactions and variants): {:?}", rep.known_gaps);
     }
     if !rep.skeleton_paths.is_empty() {
         println!("skeleton: B stopped in validation (compared in full) / reached its handler: {:?}", rep.skeleton_paths);
@@ -219,6 +237,16 @@ fn main() -> ExitCode {
     }
     // fidelity proof: replayed program-owned accounts vs their current on-chain state
     let mut final_ok = true;
+    // `--dump-final <file>`: side A's final data of every account the program owns (base64), to
+    // look into a final-state difference
+    if let Some(f) = arg(&args, "--dump-final") {
+        let m: BTreeMap<String, Option<String>> = r
+            .owned
+            .iter()
+            .map(|k| (k.to_string(), r.a.get_account(k).map(|a| base64::engine::general_purpose::STANDARD.encode(&a.data))))
+            .collect();
+        std::fs::write(f, serde_json::to_string(&m).unwrap()).unwrap();
+    }
     if let Some(f) = arg(&args, "--final") {
         let cur: BTreeMap<String, serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
         let (mut same, mut differ, mut absent) = (0, 0, 0);
@@ -254,7 +282,7 @@ fn main() -> ExitCode {
         let keys: Vec<String> = r.owned.iter().map(|k| k.to_string()).collect();
         std::fs::write(format!("{out}.owned.txt"), keys.join("\n")).unwrap();
     }
-    if rep.ab_match == rep.transactions && rep.variant_divergences.is_empty() && final_ok { ExitCode::SUCCESS } else { ExitCode::from(1) }
+    if rep.ab_match + rep.ab_known_gap == rep.transactions && rep.variant_divergences.is_empty() && final_ok { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
 
 /// `--validation-codes 6000,6003`: program error codes raised by constraints (`@ MyError`), which

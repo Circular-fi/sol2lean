@@ -20,15 +20,23 @@
 //! * accounts of the target program created outside its history (a bare System `CreateAccount`
 //!   in a transaction that does not call the program, then filled by the program) are listed by
 //!   `capture.py external` with their owner and size; they are created zeroed, with the chain's
-//!   `preBalances` lamports, on both sides at their first appearance (`external`);
-//! * the clock is warped to each transaction's slot, and its `unix_timestamp` set to the block
-//!   time;
-//! * a stubbed program that called the target is replaced by its direct calls to the target and
-//!   to builtins (`instructions`);
+//!   `preBalances` lamports, on both sides at their first appearance (`external`); so are the
+//!   Token / Token-2022 mints such an instruction receives that no token balance of the history
+//!   shows, with today's data (rule 25: only the target reads them, so no history changes them);
+//! * a durable-nonce transaction finds its nonce account initialized with the instruction's
+//!   authority and the transaction's blockhash as the stored nonce (rule 26, `durable_nonce`);
+//! * the clock is warped to each transaction's slot, its `epoch` set from that slot (mainnet's
+//!   schedule, rule 27), and its `unix_timestamp` set to the block time;
+//! * a stubbed program that called the target is replaced by the calls that it, and the stubbed
+//!   programs it called, made to the target and to builtins, at any depth (`instructions`,
+//!   rule 28 beyond stack height 2);
 //! * lamports credited to the target's accounts from outside its history, or by a stubbed
 //!   program, are applied on both sides: right after a transaction the target did not run in,
 //!   and before each transaction when the chain's `preBalances` exceed the replay's (credits
 //!   only: only the target debits its accounts);
+//! * the target's `ProgramData` (LiteSVM deploys it with no upgrade authority) starts with
+//!   today's header (`--program-data`, `set_program_data`); each deployment or upgrade the
+//!   history shows then sets the authority and slot it names (`apply_target_deployment`);
 //! * sysvars and builtins come from the SVM (Agave 4.3, rent 3480 lamports/byte-year × 2.0,
 //!   as on mainnet when the history starts).
 //!
@@ -121,6 +129,9 @@ pub struct TxRec {
     pub pre_token_balances: Option<Vec<TokenBalance>>,
     #[serde(default)]
     pub post_token_balances: Option<Vec<TokenBalance>>,
+    /// the message's blockhash: for a durable-nonce transaction, the nonce stored then (rule 26)
+    #[serde(default)]
+    pub recent_blockhash: Option<String>,
 }
 
 const BUILTINS: &[&str] = &[
@@ -172,6 +183,9 @@ pub struct TxReport {
     /// skeleton mode: `handler` (B passed validation, reached the sentinel) or `validation`
     /// (B stopped before its handler: compared in full)
     pub skeleton_path: Option<String>,
+    /// A ≠ B explained by a documented gap (`cu-budget`: `variants::cu_gap`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known_gap: Option<String>,
     /// last log lines of each side (diagnostics)
     pub logs_a: Vec<String>,
     pub logs_b: Vec<String>,
@@ -187,7 +201,11 @@ pub struct ReplayReport {
     pub transactions: usize,
     pub skipped_missing: usize,
     pub skipped_deployment: usize,
+    /// deployments of the target whose authority and slot set its `ProgramData` (rule 24)
+    pub programdata_from_history: usize,
     pub ab_match: usize,
+    /// transactions whose A ≠ B a known gap explains (counted in `known_gaps` too)
+    pub ab_known_gap: usize,
     pub fidelity: usize,
     /// transactions whose lamport movements on A match the chain's, account by account
     pub lamports: usize,
@@ -244,9 +262,15 @@ pub struct Replay {
     /// program-owned accounts seen, by discriminator: swap candidates
     registry: crate::variants::Registry,
     /// accounts created outside the history, not yet seen: key → (owner, size)
-    pub external: BTreeMap<Address, (Address, usize)>,
+    /// owner, size, and the data when the capture recorded it (rule 25: today's mint, for a mint no
+    /// token balance of the history shows)
+    pub external: BTreeMap<Address, (Address, usize, Option<Vec<u8>>)>,
     /// how many of them the replay created
     pub external_created: usize,
+    /// mints created from today's chain (rule 25)
+    pub external_mints: usize,
+    /// nonce accounts made an initialized nonce before a durable-nonce transaction (rule 26)
+    pub nonces_synthesized: usize,
     /// accounts of the target credited by another program in a transaction the target did not run in
     pub credited: BTreeSet<Address>,
     /// real token programs and token state (rules 19-22, `tokens.rs`)
@@ -331,6 +355,8 @@ impl Replay {
             skeleton: None,
             external: BTreeMap::new(),
             external_created: 0,
+            external_mints: 0,
+            nonces_synthesized: 0,
             credited: BTreeSet::new(),
             registry: Default::default(),
             tokens: TokenState::default(),
@@ -338,6 +364,54 @@ impl Replay {
             clock_parent: 0,
             clock_own_after_alpenglow: 0,
         }
+    }
+
+    /// Rule 24, in the history: a deployment or upgrade of the target (the loader's
+    /// `DeployWithMaxDataLen` or `Upgrade`, top level or through CPI, e.g. from a multisig) names
+    /// the upgrade authority from then on and sets the slot: both go into the programdata header
+    /// on both sides, ELF bytes untouched (today's header, `set_program_data`, may be older news
+    /// for the transactions before a later change of authority). Returns whether it found one.
+    pub fn apply_target_deployment(&mut self, rec: &TxRec) -> bool {
+        let loader = Address::from_str("BPFLoaderUpgradeab1e11111111111111111111111").unwrap();
+        let mut keys: Vec<Address> = rec.account_keys.iter().map(|k| Address::from_str(k).unwrap()).collect();
+        if let Some(l) = &rec.loaded_addresses {
+            keys.extend(l.writable.iter().chain(l.readonly.iter()).map(|k| Address::from_str(k).unwrap()));
+        }
+        let mut calls: Vec<&CompiledIx> = rec.instructions.iter().collect();
+        for set in rec.inner_instructions.iter().flatten() {
+            calls.extend(set.instructions.iter());
+        }
+        let mut found = false;
+        for ix in calls {
+            if keys.get(ix.program_id_index) != Some(&loader) {
+                continue;
+            }
+            let data = bs58::decode(&ix.data).into_vec().unwrap_or_default();
+            let acc = |i: usize| ix.accounts.get(i).and_then(|&j| keys.get(j)).copied();
+            // DeployWithMaxDataLen: [payer, programdata, program, buffer, rent, clock, system, authority]
+            // Upgrade:              [programdata, program, buffer, spill, rent, clock, authority]
+            let (pd, prog, auth) = match data.get(..4).map(|t| u32::from_le_bytes(t.try_into().unwrap())) {
+                Some(2) => (acc(1), acc(2), acc(7)),
+                Some(3) => (acc(0), acc(1), acc(6)),
+                _ => continue,
+            };
+            let (Some(pd), Some(prog), Some(auth)) = (pd, prog, auth) else { continue };
+            if prog != self.program {
+                continue;
+            }
+            for svm in [&mut self.a, &mut self.b] {
+                if let Some(mut a) = svm.get_account(&pd) {
+                    if a.data.len() >= 45 && a.data[..4] == [3, 0, 0, 0] {
+                        a.data[4..12].copy_from_slice(&rec.slot.to_le_bytes());
+                        a.data[12] = 1;
+                        a.data[13..45].copy_from_slice(auth.as_ref());
+                        svm.set_account(pd, a).unwrap();
+                    }
+                }
+            }
+            found = true;
+        }
+        found
     }
 
     /// The transaction deploys or upgrades the target program itself (it is writable in it).
@@ -374,9 +448,10 @@ impl Replay {
     }
 
     /// The instructions to send for a captured transaction. A top-level instruction of a stubbed
-    /// program that called the target program, or a builtin on one of the target's accounts
-    /// (directly: stack height 2), is replaced by its direct calls to the target and to builtins,
-    /// in order: the stub would make none of them.
+    /// program that called the target program, or a builtin on one of the target's accounts, is
+    /// replaced by the calls to the target and to builtins that stubbed programs made under it, in
+    /// order, at any depth (rule 17 at stack height 2, rule 28 deeper; not those the target made
+    /// itself): the stubs would make none of them.
     /// Inner instructions carry no flags: writable as in the message (an upper bound, since a
     /// CPI cannot escalate), signer when the message signed or when the account is off-curve and
     /// not the target's (the caller's PDA, signed by `invoke_signed`). Returns how many were
@@ -400,29 +475,36 @@ impl Replay {
         let mut promoted = 0;
         for (j, ix) in rec.instructions.iter().enumerate() {
             if self.stubs.contains(&keys[ix.program_id_index]) {
-                let children: Vec<&CompiledIx> = rec
-                    .inner_instructions
-                    .iter()
-                    .flatten()
-                    .filter(|s| s.index == j)
-                    .flat_map(|s| s.instructions.iter())
-                    .filter(|c| c.stack_height == Some(2))
-                    .collect();
+                // the calls that a program that does not run made, at any depth (rule 28; rule 17
+                // at stack height 2), to the target and to builtins. Not those under a call to the
+                // target: the target makes them itself.
+                let mut stack = vec![keys[ix.program_id_index]]; // stack[h - 1]: the program at height h
+                let mut calls: Vec<&CompiledIx> = vec![];
+                for c in rec.inner_instructions.iter().flatten().filter(|s| s.index == j).flat_map(|s| s.instructions.iter()) {
+                    let Some(h) = c.stack_height.map(|h| h as usize) else { continue };
+                    if h < 2 || h > stack.len() + 1 {
+                        continue;
+                    }
+                    stack.truncate(h - 1);
+                    // its caller does not run, and no call to the target is above it
+                    let made_by_stub = self.stubs.contains(stack.last().unwrap()) && !stack.contains(&self.program);
+                    let p = keys[c.program_id_index];
+                    stack.push(p);
+                    if made_by_stub && (p == self.program || self.builtins.contains(&p)) {
+                        calls.push(c);
+                    }
+                }
                 // it called the target, or a builtin on an account of the target (e.g. a System
                 // transfer into one of its vaults)
                 let touches = |c: &&CompiledIx| {
                     let p = keys[c.program_id_index];
                     p == self.program
-                        || (self.builtins.contains(&p)
-                            && c.accounts.iter().any(|&i| self.a.get_account(&keys[i]).is_some_and(|a| a.owner == self.program)))
+                        || c.accounts.iter().any(|&i| self.a.get_account(&keys[i]).is_some_and(|a| a.owner == self.program))
                 };
-                if children.iter().any(touches) {
-                    for c in children {
-                        let p = keys[c.program_id_index];
-                        if p == self.program || self.builtins.contains(&p) {
-                            out.push(compile(c, true));
-                            promoted += (p == self.program) as usize;
-                        }
+                if calls.iter().any(touches) {
+                    for c in calls {
+                        out.push(compile(c, true));
+                        promoted += (keys[c.program_id_index] == self.program) as usize;
                     }
                     continue;
                 }
@@ -477,6 +559,17 @@ impl Replay {
             self.a.warp_to_slot(rec.slot);
             self.b.warp_to_slot(rec.slot);
         }
+        // ... with the slot's epoch under mainnet's schedule: 432 000 slots, no warm-up, the
+        // leader schedule one epoch ahead (rule 27; `warp_to_slot` leaves LiteSVM's epoch at 0)
+        for s in [&mut self.a, &mut self.b] {
+            let mut c = s.get_sysvar::<solana_clock::Clock>();
+            let epoch = c.slot / 432_000;
+            if c.epoch != epoch {
+                c.epoch = epoch;
+                c.leader_schedule_epoch = epoch + 1;
+                s.set_sysvar(&c);
+            }
+        }
         // ... the wall clock too: the bank's `unix_timestamp` is the block time (rule 16); from
         // Alpenglow's activation, the parent block's time (rule 23, `--clock`)
         let block_time = match rec.block_time {
@@ -511,15 +604,21 @@ impl Replay {
         self.synthesize_loader_accounts(rec, &keys);
         // Accounts created outside the history: zeroed, with the chain's owner and size, at first use.
         for (i, k) in keys.iter().enumerate() {
-            let Some((owner, space)) = self.external.remove(k) else { continue };
+            let Some((owner, space, data)) = self.external.remove(k) else { continue };
             let lamports = rec.pre_balances.get(i).copied().unwrap_or(0);
             if lamports == 0 || self.a.get_account(k).is_some_and(|a| a.lamports > 0) {
                 continue;
             }
+            let mint = data.is_some();
+            let data = data.unwrap_or_else(|| vec![0; space]);
             for s in [&mut self.a, &mut self.b] {
-                s.set_account(*k, Account { lamports, data: vec![0; space], owner, executable: false, rent_epoch: 0 }).unwrap();
+                s.set_account(*k, Account { lamports, data: data.clone(), owner, executable: false, rent_epoch: 0 }).unwrap();
             }
-            self.external_created += 1;
+            if mint {
+                self.external_mints += 1;
+            } else {
+                self.external_created += 1;
+            }
         }
         // Token accounts and mints (rules 20 to 22): before the lamports, which they then follow.
         self.token_context(rec, &keys);
@@ -570,6 +669,7 @@ impl Replay {
                 }
             }
         }
+        self.durable_nonce(rec, &keys);
         let (ixs, promoted) = self.instructions(rec, &keys, &is_signer, &is_writable);
         let mut kind = self.kind(rec, &keys);
         if promoted > 0 {
@@ -700,6 +800,7 @@ impl Replay {
                 skeleton_path = Some("validation".to_string());
             }
         }
+        let known_gap = if ab_match || !diffs.is_empty() { None } else { crate::variants::cu_gap(&ra, &rb, &la) };
         // after the comparison (and, for a skeleton, the sync): the same transaction again
         if with_variants && ra == "ok" && (rb == "ok" || self.skeleton.is_some()) {
             let stubs = self.stubs.clone();
@@ -765,8 +866,73 @@ impl Replay {
             token_misses,
             variants,
             skeleton_path,
+            known_gap,
             logs_a: la.iter().rev().take(8).rev().cloned().collect(),
             logs_b: lb.iter().rev().take(8).rev().cloned().collect(),
+        }
+    }
+
+    /// Rule 24, at the start: the target's ProgramData header as on chain today. LiteSVM's `add_program` writes no
+    /// upgrade authority and the slot it loads at; a program may read both (`Account<ProgramData>`,
+    /// an upgrade-authority check in `initialize`). The chain's deployment slot is kept only when
+    /// it is not after the replay's first slot (LiteSVM loaded the code then).
+    pub fn set_program_data(&mut self, slot: u64, authority: Option<Address>) {
+        let loader = Address::from_str("BPFLoaderUpgradeab1e11111111111111111111111").unwrap();
+        let (pd, _) = Address::find_program_address(&[self.program.as_ref()], &loader);
+        for svm in [&mut self.a, &mut self.b] {
+            let mut acc = svm.get_account(&pd).expect("the program's ProgramData");
+            if slot <= svm.get_sysvar::<solana_clock::Clock>().slot {
+                acc.data[4..12].copy_from_slice(&slot.to_le_bytes());
+            }
+            acc.data[12] = authority.is_some() as u8;
+            acc.data[13..45].copy_from_slice(authority.as_ref().map(|a| a.as_ref()).unwrap_or(&[0u8; 32][..]));
+            svm.set_account(pd, acc).unwrap();
+        }
+    }
+
+    /// Rule 26, durable nonces: a transaction whose first instruction is the System program's
+    /// `AdvanceNonceAccount` needs its nonce account to hold an initialized nonce with that
+    /// authority, or the System program refuses it (`InvalidAccountData`) before the target runs.
+    /// The account was created (or re-authorized) outside the history: when the replay does not
+    /// hold it so, it becomes, on both sides, `Versions::Current(State::Initialized { authority,
+    /// durable_nonce, fee_calculator })` with the instruction's authority and the transaction's
+    /// `recentBlockhash`, which a durable-nonce transaction carries as the stored nonce. Lamports
+    /// stay those of rule 4. Signatures and blockhashes are not checked (rule 2), so the advance
+    /// itself is all that runs.
+    fn durable_nonce(&mut self, rec: &TxRec, keys: &[Address]) {
+        let Some(ix) = rec.instructions.first() else { return };
+        if keys.get(ix.program_id_index) != Some(&Address::default()) {
+            return;
+        }
+        let data = bs58::decode(&ix.data).into_vec().unwrap_or_default();
+        if data.get(..4) != Some(&[4u8, 0, 0, 0][..]) {
+            return;
+        }
+        let acc = |i: usize| ix.accounts.get(i).and_then(|&j| keys.get(j)).copied();
+        let (Some(nonce), Some(authority)) = (acc(0), acc(2)) else { return };
+        let stored: [u8; 32] = rec
+            .recent_blockhash
+            .as_deref()
+            .and_then(|h| bs58::decode(h).into_vec().ok())
+            .and_then(|v| v.try_into().ok())
+            .unwrap_or([0; 32]);
+        let mut state = Vec::with_capacity(80);
+        state.extend_from_slice(&1u32.to_le_bytes()); // Versions::Current
+        state.extend_from_slice(&1u32.to_le_bytes()); // State::Initialized
+        state.extend_from_slice(authority.as_ref());
+        state.extend_from_slice(&stored);
+        state.extend_from_slice(&5000u64.to_le_bytes()); // fee_calculator.lamports_per_signature
+        let mut made = false;
+        for s in [&mut self.a, &mut self.b] {
+            let cur = s.get_account(&nonce).unwrap_or_default();
+            if cur.owner == Address::default() && cur.data.len() == 80 && cur.data[..40] == state[..40] {
+                continue;
+            }
+            s.set_account(nonce, Account { lamports: cur.lamports, data: state.clone(), owner: Address::default(), executable: false, rent_epoch: 0 }).unwrap();
+            made = true;
+        }
+        if made {
+            self.nonces_synthesized += 1;
         }
     }
 

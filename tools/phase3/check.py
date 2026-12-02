@@ -115,10 +115,12 @@ def replay(t0):
             print(f"    account {a['key']} {a['field']}: original {short(a['a'], 200)} | yours {short(a['b'], 200)}")
     nvar = sum(n for n, _ in r["variants"].values())
     vok = sum(m for _, m in r["variants"].values())
-    summary = (f"{r['ab_match']}/{r['transactions']} mainnet transactions match, "
-               f"{vok}/{nvar} variants agree ({sum(r.get('known_gaps', {}).values())} explained by a known gap)")
+    gap_tx = r.get("ab_known_gap", 0)
+    summary = (f"{r['ab_match']}/{r['transactions']} mainnet transactions match"
+               + (f" (+ {gap_tx} explained by a known gap)" if gap_tx else "") + ", "
+               f"{vok}/{nvar} variants agree ({sum(r.get('known_gaps', {}).values()) - gap_tx} explained by a known gap)")
     print("\n" + summary)
-    passed = r["ab_match"] == r["transactions"] and not r["variant_divergences"]
+    passed = r["ab_match"] + gap_tx == r["transactions"] and not r["variant_divergences"]
     return log("differential", passed, summary, t0)
 
 

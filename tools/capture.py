@@ -34,7 +34,7 @@ Every value is public chain data. The RPC is trusted for what no signature cover
 logs, balances): the replay re-executes every transaction and checks them (docs/phase1/REPORT.md).
 `verify` needs the `cryptography` package (Ed25519).
 """
-import base64, json, os, struct, sys, time, urllib.request
+import base64, json, os, random, struct, sys, time, urllib.request
 
 RPC = os.environ.get("RPC_URL", "https://api.mainnet-beta.solana.com")
 PACE = float(os.environ.get("CAPTURE_PACE", "0.1"))
@@ -52,7 +52,10 @@ def rpc(method, params):
             return r["result"]
         except Exception as e:  # rate limits and transient errors: back off
             err = e
-            time.sleep(min(60, 2 ** i))
+            # the public endpoint answers 429 per method and per IP: a short pause clears it; a
+            # long exponential back-off only idles the other workers' quota
+            limited = "429" in str(e) or "Too many requests" in str(e)
+            time.sleep(2 + random.random() * 3 if limited else min(60, 2 ** i))
     raise err
 
 def signatures(pid, out):
@@ -129,9 +132,14 @@ def transactions(sig_file, out, *opts):
     todo = [s for s in reversed(sigs) if s["signature"] not in done]
     print(f"{len(done)} already captured, {len(todo)} to fetch", flush=True)
     with open(out, "a") as f, ThreadPoolExecutor(int(workers)) as ex:
-        futs = [ex.submit(fetch_tx, s) for s in todo]
+        futs = {ex.submit(fetch_tx, s): s for s in todo}
         for n, fu in enumerate(as_completed(futs)):
-            f.write(json.dumps(fu.result()) + "\n")
+            try:
+                rec = fu.result()
+            except Exception as e:  # out of retries: marked missing, fetched again by a rerun
+                print(f"{futs[fu]['signature']}: {e}", flush=True)
+                rec = {"signature": futs[fu]["signature"], "slot": futs[fu]["slot"], "missing": True}
+            f.write(json.dumps(rec) + "\n")
             f.flush()  # an interrupted run loses nothing it fetched
             if n % 100 == 0:
                 print(f"{n}/{len(todo)}", flush=True)
@@ -162,9 +170,24 @@ def elf(pid, out, *opts):
     print(f"programData {pd} deployed at slot {slot}, ELF {end} bytes, sha256 {h}"
           + (" (as expected)" if expect else ""))
 
+def programdata(pid, out):
+    """The header of the program's ProgramData (upgradeable loader): its deployment slot and its
+    upgrade authority, which a program may read (`Account<ProgramData>`, an upgrade-authority
+    check in `initialize`). LiteSVM installs a program with no authority (replay rule 24)."""
+    acc = rpc("getAccountInfo", [pid, {"encoding": "jsonParsed"}])["value"]
+    if acc["owner"] != "BPFLoaderUpgradeab1e11111111111111111111111":
+        print(f"{pid}: not an upgradeable program, no ProgramData")
+        return
+    pd = acc["data"]["parsed"]["info"]["programData"]
+    raw = base64.b64decode(rpc("getAccountInfo", [pd, {"encoding": "base64", "dataSlice": {"offset": 0, "length": 45}}])["value"]["data"][0])
+    slot = struct.unpack("<Q", raw[4:12])[0]
+    auth = b58encode(raw[13:45]) if raw[12] == 1 else None
+    json.dump({"programdata": pd, "slot": slot, "authority": auth}, open(out, "w"), indent=1)
+    print(f"programData {pd}: slot {slot}, upgrade authority {auth}")
+
 def accounts(keys_file, out):
     keys = [k.strip() for k in open(keys_file) if k.strip()]
-    res = {}
+    res = {"__slot": rpc("getSlot", [])}
     for i in range(0, len(keys), 90):
         r = rpc("getMultipleAccounts", [keys[i:i + 90], {"encoding": "base64"}])
         for k, v in zip(keys[i:i + 90], r["value"]):
@@ -216,10 +239,24 @@ def b58dec(x):
     return b"\0" * (len(x) - len(x.lstrip("1"))) + b
 
 
+def b58encode(b):
+    n = int.from_bytes(b, "big")
+    s = ""
+    while n:
+        n, r = divmod(n, 58)
+        s = B58[r] + s
+    return "1" * (len(b) - len(b.lstrip(b"\0"))) + s
+
+
+TOKEN_PROGRAMS = ("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
+
+
 def external(sig_file, txs, pid, out, dry=None):
     """Keys a top-level instruction of the program receives on their first appearance, already
     funded, and that no System instruction of the history created: then, today's owner and size
-    of those the program owns."""
+    of those the program owns, and today's whole account for the Token / Token-2022 mints among
+    them that no token balance of the history shows (the replay's token rules cannot rebuild
+    them; replay rule 25)."""
     order = {s["signature"]: i for i, s in enumerate(reversed(json.load(open(sig_file))))}
     recs = [r for r in records(txs) if "accountKeys" in r]
     recs.sort(key=lambda r: (r["slot"], order.get(r["signature"], 0)))
@@ -244,15 +281,25 @@ def external(sig_file, txs, pid, out, dry=None):
                 seen.add(k)
         seen.update(keys)
     cands = sorted(set(cands) - created)
+    balance_mints = {b["mint"] for r in recs for b in (r.get("preTokenBalances") or []) + (r.get("postTokenBalances") or [])}
     print(f"{len(cands)} candidate accounts")
     if dry:
         return
-    res = {}
+    res, mints = {}, []
     for i in range(0, len(cands), 90):
         r = rpc("getMultipleAccounts", [cands[i:i + 90], {"encoding": "base64", "dataSlice": {"offset": 0, "length": 0}}])
         for k, v in zip(cands[i:i + 90], r["value"]):
             if v is not None and v["owner"] == pid:
                 res[k] = {"owner": v["owner"], "space": v.get("space")}
+            elif v is not None and v["owner"] in TOKEN_PROGRAMS and k not in balance_mints:
+                mints.append(k)
+    # a mint: 82 bytes, or a Token-2022 mint with extensions (account type 1 at offset 165)
+    for i in range(0, len(mints), 90):
+        r = rpc("getMultipleAccounts", [mints[i:i + 90], {"encoding": "base64"}])
+        for k, v in zip(mints[i:i + 90], r["value"]):
+            d = base64.b64decode(v["data"][0]) if v else b""
+            if len(d) == 82 or (len(d) > 165 and d[165] == 1):
+                res[k] = {"owner": v["owner"], "space": len(d), "data": d.hex(), "lamports": v["lamports"], "mint": True}
     # the size: `space` when the RPC reports it, else the full account
     missing = [k for k, v in res.items() if v["space"] is None]
     for i in range(0, len(missing), 90):
@@ -260,7 +307,8 @@ def external(sig_file, txs, pid, out, dry=None):
         for k, v in zip(missing[i:i + 90], r["value"]):
             res[k]["space"] = len(base64.b64decode(v["data"][0]))
     json.dump(res, open(out, "w"), indent=0)
-    print(f"{len(res)} of them owned by the program today")
+    n_mints = sum(1 for v in res.values() if v.get("mint"))
+    print(f"{len(res) - n_mints} of them owned by the program today, {n_mints} mints no token balance shows")
 
 
 def cu16(n):
@@ -370,4 +418,4 @@ if __name__ == "__main__":
     cmd = sys.argv[1]
     {"signatures": signatures, "transactions": transactions, "elf": elf, "accounts": accounts,
      "clock": clock, "prefix": prefix, "external": external, "verify": verify,
-     "ottersec": ottersec}[cmd](*sys.argv[2:])
+     "ottersec": ottersec, "programdata": programdata}[cmd](*sys.argv[2:])

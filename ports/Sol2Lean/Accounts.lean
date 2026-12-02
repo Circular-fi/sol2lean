@@ -158,6 +158,69 @@ namespace Sol2Lean
   requireA (← pubkeyEq (tokOwnerPtr tok) (AccountView.keyPtr authority)) AErr.constraintTokenOwner
   requireA (← pubkeyEq (tokMintPtr tok) (AccountView.keyPtr mint)) AErr.constraintTokenMint
 
+/-- A bincode `Option<Pubkey>` at offset `at_` of `len` bytes at `dp` decodes: a tag 0, or a tag 1
+    followed by 32 bytes. -/
+@[inline] def bincodeOptKeyOk (dp len at_ : UInt64) : SolanaM Bool := do
+  if len < at_ + 1 then return false
+  let o := (← loadU8 dp at_).toUInt64
+  return o == 0 || (o == 1 && len >= at_ + 33)
+
+/-- The variant of the bincode `UpgradeableLoaderState` in `len` bytes at `dp`: 0 `Uninitialized`,
+    1 `Buffer`, 2 `Program`, 3 `ProgramData`; 4 when the bytes do not decode (a short record, an
+    unknown variant, an option tag other than 0 / 1). bincode reads only the prefix it needs. -/
+@[noinline] def loaderStateTag (dp len : Ptr) : SolanaM UInt64 := do
+  if len < 4 then return 4
+  let t := (← loadU32 dp 0).toUInt64
+  if t == 0 then return 0
+  if t == 1 then return (if ← bincodeOptKeyOk dp len 4 then 1 else 4)
+  if t == 2 then return (if len >= 36 then 2 else 4)
+  if t == 3 then return (if len >= 12 && (← bincodeOptKeyOk dp len 12) then 3 else 4)
+  return 4
+
+/-- `Account<'info, ProgramData>` (anchor-lang `bpf_upgradeable_state.rs`): initialized, owned by
+    the upgradeable loader (`AccountOwnedByWrongProgram`); bytes that do not decode are
+    `InvalidAccountData`, another variant `AccountNotProgramData`. Fills the record at `rec`:
+    `slot`, then `upgrade_authority_address` as an option (tag cell, key pointer cell). -/
+@[noinline] def chkProgramDataAcc (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  chkInitialized acc
+  requireA (← isUpgradeableLoaderKey (AccountView.ownerPtr acc)) AErr.accountOwnedByWrongProgram
+  let dp := AccountView.dataPtr acc
+  let t ← loaderStateTag dp (← AccountView.dataLen acc)
+  SolanaM.require (t != 4) Err.invalidAccountData
+  requireA (t == 3) AErr.accountNotProgramData
+  storeU64 rec 0 (← loadU64 dp 4)
+  storeU64 rec 8 (← loadU8 dp 12).toUInt64
+  storeU64 rec 16 (dp + 13)
+
+/-- `Program::programdata_address()` (on a checked, hence executable, `Program<'info, T>`): with
+    the upgradeable loader as owner, `Some(programdata_address)` of its bincode `Program` record
+    (another variant is `unreachable!()`, a panic; undecodable bytes `InvalidAccountData`);
+    `None` otherwise. Writes the option's cells (tag, key pointer) at `out`. -/
+@[noinline] def programDataAddress (acc : AccountView) (out : Ptr) : SolanaM Unit := do
+  if ← isUpgradeableLoaderKey (AccountView.ownerPtr acc) then
+    let dp := AccountView.dataPtr acc
+    let t ← loaderStateTag dp (← AccountView.dataLen acc)
+    SolanaM.require (t != 4) Err.invalidAccountData
+    if t != 2 then rustPanic
+    storeU64 out 0 1
+    storeU64 out 8 (dp + 4)
+  else
+    storeU64 out 0 0
+    storeU64 out 8 0
+
+/-- `token::authority = authority` alone (`ConstraintTokenOwner`). -/
+@[noinline] def chkTokenAuthority (tok authority : AccountView) : SolanaM Unit := do
+  requireA (← pubkeyEq (tokOwnerPtr tok) (AccountView.keyPtr authority)) AErr.constraintTokenOwner
+
+/-- `token::mint = mint` alone (`ConstraintTokenMint`). -/
+@[noinline] def chkTokenMint (tok mint : AccountView) : SolanaM Unit := do
+  requireA (← pubkeyEq (tokMintPtr tok) (AccountView.keyPtr mint)) AErr.constraintTokenMint
+
+/-- `token::token_program = tp`: the token account is owned by `tp` (`ConstraintTokenTokenProgram`),
+    checked after `token::authority` and `token::mint`. -/
+@[noinline] def chkTokenTokenProgram (tok tp : AccountView) : SolanaM Unit := do
+  requireA (← pubkeyEq (AccountView.ownerPtr tok) (AccountView.keyPtr tp)) AErr.constraintTokenTokenProgram
+
 /-- `has_one = target`: the 32-byte field at `fieldPtr` equals `target`'s key. -/
 @[noinline] def chkHasOne (fieldPtr : Ptr) (target : AccountView) : SolanaM Unit := do
   requireA (← pubkeyEq fieldPtr (AccountView.keyPtr target)) AErr.constraintHasOne

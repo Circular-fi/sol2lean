@@ -25,7 +25,8 @@ The oracle is {{ORACLE}}. `./check.sh` does three things:
 
 It prints what disagrees, and the task is done when it exits 0. A step marked *known gap* is a
 documented difference of the generated code (e.g. instructions the original was compiled with and
-the port deliberately does not support). It does not count. Logs are compared loosely: a
+the port deliberately does not support) or of the environment (`cu-budget`: the original runs out
+of compute units where the cheaper port fails with its own error). It does not count. Logs are compared loosely: a
 missing `msg!` line does not fail. Results, account bytes, lamports, events (`emit!`) and return
 data are compared exactly.
 
@@ -54,7 +55,9 @@ data are compared exactly.
   - integers, bools and unit enums: one cell holding the value (`u128`: two cells, low first);
   - `Pubkey`, `[u8; N]`: one cell holding a **pointer** to the bytes;
   - `Vec<T>`, `String`: three cells, `[ptr to the first element, count, byte length]`. The
-    pointer is past the 4-byte length prefix; `exit` writes the prefix from the count;
+    pointer is past the 4-byte length prefix; `exit` writes the prefix from the count. The
+    elements stay **serialized** (Borsh) at their encoded stride (32 bytes for a `Pubkey`, a
+    struct's encoded size, e.g. 41 for `{ Pubkey, u64, u8 }`): read them at their byte offsets;
   - `Option<T>`: a tag cell (0/1), then `T`'s cells;
   - nested structs: their fields inline.
 - **arguments:** at `ctx + Ctx<Ix>.arg_<name>`, same cell rules.
@@ -72,6 +75,9 @@ data are compared exactly.
     buffer does not survive; use `heapUser`, an argument's cells or account data.
   - A `String` / `Vec` field takes all three cells: pointer, count, byte length. For a
     `String` or `Vec<u8>`, count = byte length.
+  - Changing an element's bytes where the cell points (in the account data) is safe: `exit` copies
+    from the cell's pointer. A `Vec` that grows or shrinks cannot change in place (the fields after
+    it would move): build the new elements in `heapUser` and point the three cells at them.
 - `T.detach rec` copies a record's borrowed fields aside. It reproduces Anchor's deserialized
   copy: call it before a CPI that may rewrite that same account if Rust writes the struct back
   after the CPI.
@@ -82,6 +88,11 @@ Errors and panics:
   the constants in `Types.lean`. `requireA cond code` is the same as
   `SolanaM.require cond (aerr code)`.
 - Anchor framework errors: `aerr AErr.<name>` (1.x, 0.27–0.32) or `aerr AErr014.<name>` (0.14).
+  `require_eq!` … `require_gte!` are `AErr.requireEqViolated` (2501), `requireKeysEqViolated`,
+  `requireNeqViolated`, `requireKeysNeqViolated`, `requireGtViolated`, `requireGteViolated` (2506).
+- Solana `ProgramError`s (`ProgramError::InvalidAccountData`, `InvalidArgument`, …): LeanSVM's
+  `Err.<name>` (`Err.invalidAccountData`, `Err.invalidArgument`, `Err.arithmeticOverflow`, …),
+  e.g. `SolanaM.require ok Err.invalidAccountData`.
 - A Rust panic (index out of bounds, `unwrap` on `None`, arithmetic overflow when the build checks
   it, see `rust/Cargo.toml` and `rust/workspace-Cargo.toml` `overflow-checks`) is `rustPanic`.
 
@@ -96,7 +107,9 @@ Arithmetic and time (`Sol2Lean.Num`):
 - `satSub`, `satAdd`, `minU`, `maxU` are pure.
 - **`i64`** values are their two's-complement bits in a `UInt64` cell. Compare them with `sLt`,
   `sLe`, `sGt`, `sGe` (pure `Bool`), never with `<` on the bits. `sNeg a` is `a < 0`.
-- **`Clock::get()?`:** `clockUnixTimestamp` (an `i64`), `clockSlot`, `clockEpoch`.
+- **`Clock::get()?`:** `clockUnixTimestamp` (an `i64`), `clockSlot`, `clockEpoch`, one syscall
+  each. To read it once: `let _ ← getClock buf` (LeanSVM) fills 40 bytes: `slot` (0),
+  `epoch_start_timestamp` (8), `epoch` (16), `leader_schedule_epoch` (24), `unix_timestamp` (32).
 
 Other building blocks:
 
@@ -107,8 +120,8 @@ Other building blocks:
     returns the new offset, so they chain:
     - the generated `lit…` writers in `Types.lean`, one per text piece of each `msg!` format
       string of the Rust source (listed in the interface below);
-    - `fmtU64`, `fmtBase58` (a `Pubkey`'s `Display`, also its `{:?}`), `fmtDebugStr` (`{:?}` of a
-      `&str`);
+    - `fmtU64`, `fmtBase58` (a `Pubkey`'s `Display`, also its `{:?}`; a `Hash`'s `Display` and
+      `{:?}` too), `fmtDebugStr` (`{:?}` of a `&str`);
     - `fmtF64Fixed buf off x prec` (`{:.prec$}` of an `f64`).
 
     For example, `msg!("Vote committed by {}", key)` is
@@ -147,7 +160,12 @@ Other building blocks:
 - `AccountView.keyPtr / ownerPtr / dataPtr acc` (pointers), `AccountView.lamports / dataLen /
   isSigner / isWritable acc` (reads), `AccountView.setLamports acc v`,
   `AccountView.readDataU8/U64 acc off`, `AccountView.writeDataU8/U64 acc off v`.
-- `pubkeyEq p q : SolanaM Bool` (32 bytes); `isSystemKey p` is `== Pubkey::default()` (all zeros).
+- `pubkeyEq p q : SolanaM Bool` (32 bytes); `pubkeyCopy dst src`; `isSystemKey p` is
+  `== Pubkey::default()` (all zeros).
+- Syscalls: `getClock out`, `sha256 slices nSlices out` / `keccak256` (`slices`: `{ptr, len}`, 16
+  bytes each; they return a status to discard), `sysMemcmp a b len r` (writes an `i32` at `r`:
+  negative when `a` is smaller at the first byte that differs, 0 when equal; `bytesEq` wraps it).
+- The full LeanSVM source is `vendor/lean-svm/LeanSVM/` (a link, part of the workspace).
 - `LeanSVM.log "…"`, `logBuf ptr len`, `logData slices n`.
 - `SolanaM.fail code`, `SolanaM.require cond code`, `return`.
 - CPI: `LeanSVM.CPI.writeInstruction ix programIdPtr metas nMetas data dataLen`,
@@ -156,7 +174,16 @@ Other building blocks:
 
 ## Lean pitfalls
 
-`rec` is a keyword (`let rec`): do not name a variable `rec`.
+- `rec` is a keyword (`let rec`): do not name a variable `rec`.
+- A nested `(← e)` runs **before the whole `do` statement** that contains it:
+  - in a term-level `if`: `let x ← if p == 0 then pure 0 else pure (← loadU64 p 0)` loads from
+    `p` when `p == 0` too;
+  - in an `else if` condition: it runs before the first `if` is tested.
+
+  Read in a statement of its own, inside the branch (`else do let v ← loadU64 p 0 …`).
+- A `let mut` variable reassigned inside an `if` branch becomes a join point (a closure), which
+  lean-svm refuses. Return the value from a helper instead (two small values can share one
+  `UInt64`).
 
 ## lean-svm, the Lean → sBPF compiler
 
@@ -183,6 +210,9 @@ It accepts first-order code over `UInt64` / `UInt8` / `Ptr` in the `SolanaM` mon
   on `f64` bit patterns held in `UInt64`: `f64OfU64` / `f64OfI64` (`as f64`), `f64Add`, `f64Sub`,
   `f64Mul`, `f64Div`, `f64ToU64` / `f64ToI64` (`as u64`, saturating), `f64Lt` / `f64Le` /
   `f64Eq`, `fmtF64Fixed`. A literal like `100.0` is its bits (`0x4059000000000000`);
+- byte slices: `bytesEq a b len` (Rust `a[..len] == b[..len]`, the `sol_memcmp_` syscall),
+  `pubkeyEq` for 32 bytes; known keys: `Sol2Lean.Ids` and `isSystemKey`, `isEd25519Key`,
+  `isInstructionsSysvarKey`, …;
 - hashes are syscalls: `keccakHash` / `sha256Hash` (`Sol2Lean.Svm`) for one slice, LeanSVM's
   `keccak256` / `sha256 slices nSlices out` for several;
 - string literals only in `LeanSVM.log "..."`.

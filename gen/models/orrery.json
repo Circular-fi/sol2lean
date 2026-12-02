@@ -1,0 +1,2526 @@
+{
+  "anchor": "1.2.0",
+  "parser": "anchor-syn 1.2.2",
+  "name": "orrery",
+  "program_id": "7UHevY47LgbJv9hz4iymecR8FURy27jX55KYb1sxytZS",
+  "instructions": [
+    {
+      "name": "initialize",
+      "args": [
+        {
+          "name": "args",
+          "ty": "ParamsArgs"
+        }
+      ],
+      "accounts": "Initialize"
+    },
+    {
+      "name": "set_params",
+      "args": [
+        {
+          "name": "args",
+          "ty": "ParamsArgs"
+        }
+      ],
+      "accounts": "AdminOnly"
+    },
+    {
+      "name": "set_bond_mint",
+      "args": [],
+      "accounts": "SetBondMint"
+    },
+    {
+      "name": "propose_admin",
+      "args": [
+        {
+          "name": "next",
+          "ty": "Pubkey"
+        }
+      ],
+      "accounts": "AdminOnly"
+    },
+    {
+      "name": "accept_admin",
+      "args": [],
+      "accounts": "AcceptAdmin"
+    },
+    {
+      "name": "register_provider",
+      "args": [
+        {
+          "name": "node_key",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "endpoint",
+          "ty": "String"
+        },
+        {
+          "name": "manifest_hash",
+          "ty": "[u8 ; 32]"
+        }
+      ],
+      "accounts": "RegisterProvider"
+    },
+    {
+      "name": "update_provider",
+      "args": [
+        {
+          "name": "args",
+          "ty": "UpdateProviderArgs"
+        }
+      ],
+      "accounts": "UpdateProvider"
+    },
+    {
+      "name": "attest",
+      "args": [
+        {
+          "name": "args",
+          "ty": "AttestArgs"
+        }
+      ],
+      "accounts": "Attest"
+    },
+    {
+      "name": "bond",
+      "args": [
+        {
+          "name": "amount",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "Bond"
+    },
+    {
+      "name": "unbond",
+      "args": [
+        {
+          "name": "amount",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "UnbondCtx"
+    },
+    {
+      "name": "withdraw_bond",
+      "args": [],
+      "accounts": "WithdrawBond"
+    },
+    {
+      "name": "open_channel",
+      "args": [
+        {
+          "name": "id",
+          "ty": "u64"
+        },
+        {
+          "name": "deposit",
+          "ty": "u64"
+        },
+        {
+          "name": "session_key",
+          "ty": "Pubkey"
+        }
+      ],
+      "accounts": "OpenChannel"
+    },
+    {
+      "name": "top_up",
+      "args": [
+        {
+          "name": "amount",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "TopUp"
+    },
+    {
+      "name": "redeem",
+      "args": [
+        {
+          "name": "cumulative",
+          "ty": "u64"
+        },
+        {
+          "name": "usage_hash",
+          "ty": "[u8 ; 32]"
+        }
+      ],
+      "accounts": "Redeem"
+    },
+    {
+      "name": "request_close",
+      "args": [],
+      "accounts": "PayerChannel"
+    },
+    {
+      "name": "close_channel",
+      "args": [],
+      "accounts": "CloseChannel"
+    }
+  ],
+  "accounts": {
+    "AcceptAdmin": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "pending_admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "pending_admin",
+              "error": "OrreryError :: NotAdmin"
+            }
+          ]
+        }
+      ]
+    },
+    "AdminOnly": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "admin",
+              "error": "OrreryError :: NotAdmin"
+            }
+          ]
+        }
+      ]
+    },
+    "Attest": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "signer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "provider",
+          "kind": "Account",
+          "inner": "Provider",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "PROVIDER_SEED",
+                "provider . authority . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "provider . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "Bond": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "has_one",
+              "target": "bond_mint",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "provider",
+          "kind": "Account",
+          "inner": "Provider",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "PROVIDER_SEED",
+                "authority . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "provider . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": "OrreryError :: NotProvider"
+            }
+          ]
+        },
+        {
+          "name": "bond_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "authority_tokens",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "token_account",
+              "mint": "bond_mint",
+              "authority": "authority",
+              "token_program": "token_program"
+            }
+          ]
+        },
+        {
+          "name": "bond_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "authority",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "provider",
+                "mint": "bond_mint",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "CloseChannel": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "closer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "provider",
+          "kind": "Account",
+          "inner": "Provider",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "PROVIDER_SEED",
+                "provider . authority . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "provider . bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "channel",
+          "kind": "Account",
+          "inner": "Channel",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CHANNEL_SEED",
+                "channel . payer . as_ref ()",
+                "provider . key () . as_ref ()",
+                "& channel . id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "channel . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "provider",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "payer",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "mint",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "payer"
+            }
+          ]
+        },
+        {
+          "name": "payer",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "channel",
+              "mint": "mint",
+              "token_program": "token_program"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "payer_tokens",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "closer",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "payer",
+                "mint": "mint",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "Initialize": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "program",
+          "kind": "Program",
+          "inner": "Orrery",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "program . programdata_address () ? == Some (program_data . key ())",
+              "error": "OrreryError :: NotUpgradeAuthority"
+            }
+          ]
+        },
+        {
+          "name": "program_data",
+          "kind": "Account",
+          "inner": "ProgramData",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "program_data . upgrade_authority_address == Some (admin . key ())",
+              "error": "OrreryError :: NotUpgradeAuthority"
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "admin",
+              "space": "8 + Config :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "CONFIG_SEED"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "settle_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "OpenChannel": {
+      "ix_args": [
+        {
+          "name": "id",
+          "ty": "u64"
+        }
+      ],
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "config . settle_mint == mint . key ()",
+              "error": "OrreryError :: WrongMint"
+            }
+          ]
+        },
+        {
+          "name": "provider",
+          "kind": "Account",
+          "inner": "Provider",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "PROVIDER_SEED",
+                "provider . authority . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "provider . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "channel",
+          "kind": "Account",
+          "inner": "Channel",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": "8 + Channel :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "CHANNEL_SEED",
+                  "payer . key () . as_ref ()",
+                  "provider . key () . as_ref ()",
+                  "& id . to_le_bytes ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "CHANNEL_SEED",
+                "payer . key () . as_ref ()",
+                "provider . key () . as_ref ()",
+                "& id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "payer_tokens",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "token_account",
+              "mint": "mint",
+              "authority": "payer",
+              "token_program": "token_program"
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "payer",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "channel",
+                "mint": "mint",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "PayerChannel": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "channel",
+          "kind": "Account",
+          "inner": "Channel",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CHANNEL_SEED",
+                "payer . key () . as_ref ()",
+                "channel . provider . as_ref ()",
+                "& channel . id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "channel . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "payer",
+              "error": "OrreryError :: NotPayer"
+            }
+          ]
+        }
+      ]
+    },
+    "Redeem": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "caller",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "provider",
+          "kind": "Account",
+          "inner": "Provider",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "PROVIDER_SEED",
+                "provider . authority . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "provider . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "channel",
+          "kind": "Account",
+          "inner": "Channel",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CHANNEL_SEED",
+                "channel . payer . as_ref ()",
+                "provider . key () . as_ref ()",
+                "& channel . id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "channel . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "provider",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "mint",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "channel",
+              "mint": "mint",
+              "token_program": "token_program"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "provider_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "address",
+              "address": "provider . authority",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "payout",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "caller",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "provider_authority",
+                "mint": "mint",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "instructions",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "address",
+              "address": "voucher :: INSTRUCTIONS_SYSVAR_ID",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "RegisterProvider": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "provider",
+          "kind": "Account",
+          "inner": "Provider",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "authority",
+              "space": "8 + Provider :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "PROVIDER_SEED",
+                  "authority . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "PROVIDER_SEED",
+                "authority . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "SetBondMint": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "admin",
+              "error": "OrreryError :: NotAdmin"
+            }
+          ]
+        },
+        {
+          "name": "bond_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "TopUp": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "channel",
+          "kind": "Account",
+          "inner": "Channel",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CHANNEL_SEED",
+                "payer . key () . as_ref ()",
+                "channel . provider . as_ref ()",
+                "& channel . id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "channel . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "payer",
+              "error": "OrreryError :: NotPayer"
+            },
+            {
+              "kind": "has_one",
+              "target": "mint",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "payer_tokens",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "token_account",
+              "mint": "mint",
+              "authority": "payer",
+              "token_program": "token_program"
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "channel",
+              "mint": "mint",
+              "token_program": "token_program"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "UnbondCtx": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "provider",
+          "kind": "Account",
+          "inner": "Provider",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "PROVIDER_SEED",
+                "authority . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "provider . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": "OrreryError :: NotProvider"
+            }
+          ]
+        }
+      ]
+    },
+    "UpdateProvider": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "provider",
+          "kind": "Account",
+          "inner": "Provider",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "PROVIDER_SEED",
+                "authority . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "provider . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": "OrreryError :: NotProvider"
+            }
+          ]
+        }
+      ]
+    },
+    "WithdrawBond": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "has_one",
+              "target": "bond_mint",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "provider",
+          "kind": "Account",
+          "inner": "Provider",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "PROVIDER_SEED",
+                "authority . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "provider . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": "OrreryError :: NotProvider"
+            }
+          ]
+        },
+        {
+          "name": "bond_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "authority_tokens",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "authority",
+              "space": null,
+              "seeds": null,
+              "init_kind": "associated_token",
+              "args": {
+                "authority": "authority",
+                "mint": "bond_mint",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "bond_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "associated_token",
+              "wallet": "provider",
+              "mint": "bond_mint",
+              "token_program": "token_program"
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "associated_token_program",
+          "kind": "Program",
+          "inner": "AssociatedToken",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "Config",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "admin",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "pending_admin",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "settle_mint",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "bond_mint",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "close_grace_secs",
+          "ty": "i64"
+        },
+        {
+          "name": "unbond_secs",
+          "ty": "i64"
+        },
+        {
+          "name": "min_deposit",
+          "ty": "u64"
+        },
+        {
+          "name": "providers",
+          "ty": "u64"
+        },
+        {
+          "name": "channels",
+          "ty": "u64"
+        },
+        {
+          "name": "settled",
+          "ty": "u64"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Provider",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "authority",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "node_key",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "endpoint",
+          "ty": "String",
+          "max_len": [
+            120
+          ]
+        },
+        {
+          "name": "manifest_hash",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "manifest_seq",
+          "ty": "u32"
+        },
+        {
+          "name": "active",
+          "ty": "bool"
+        },
+        {
+          "name": "tee_kind",
+          "ty": "u8"
+        },
+        {
+          "name": "tee_measurement",
+          "ty": "[u8 ; 48]"
+        },
+        {
+          "name": "tee_report_hash",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "tee_key",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "tee_expires_at",
+          "ty": "i64"
+        },
+        {
+          "name": "bonded",
+          "ty": "u64"
+        },
+        {
+          "name": "unbonding",
+          "ty": "u64"
+        },
+        {
+          "name": "unbond_at",
+          "ty": "i64"
+        },
+        {
+          "name": "settled",
+          "ty": "u64"
+        },
+        {
+          "name": "redeems",
+          "ty": "u64"
+        },
+        {
+          "name": "channels",
+          "ty": "u64"
+        },
+        {
+          "name": "registered_at",
+          "ty": "i64"
+        },
+        {
+          "name": "last_settled_at",
+          "ty": "i64"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Channel",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "payer",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "session_key",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "mint",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "id",
+          "ty": "u64"
+        },
+        {
+          "name": "deposit",
+          "ty": "u64"
+        },
+        {
+          "name": "redeemed",
+          "ty": "u64"
+        },
+        {
+          "name": "usage_hash",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "opened_at",
+          "ty": "i64"
+        },
+        {
+          "name": "closing_at",
+          "ty": "i64"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "ParamsArgs",
+      "init_space": false,
+      "attr": null,
+      "fields": [
+        {
+          "name": "close_grace_secs",
+          "ty": "i64"
+        },
+        {
+          "name": "unbond_secs",
+          "ty": "i64"
+        },
+        {
+          "name": "min_deposit",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "UpdateProviderArgs",
+      "init_space": false,
+      "attr": null,
+      "fields": [
+        {
+          "name": "node_key",
+          "ty": "Option < Pubkey >"
+        },
+        {
+          "name": "endpoint",
+          "ty": "Option < String >"
+        },
+        {
+          "name": "manifest_hash",
+          "ty": "Option < [u8 ; 32] >"
+        },
+        {
+          "name": "active",
+          "ty": "Option < bool >"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "AttestArgs",
+      "init_space": false,
+      "attr": null,
+      "fields": [
+        {
+          "name": "kind",
+          "ty": "u8"
+        },
+        {
+          "name": "measurement",
+          "ty": "[u8 ; 48]"
+        },
+        {
+          "name": "report_hash",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "tee_key",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "expires_at",
+          "ty": "i64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "ParamsChanged",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "close_grace_secs",
+          "ty": "i64"
+        },
+        {
+          "name": "unbond_secs",
+          "ty": "i64"
+        },
+        {
+          "name": "min_deposit",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "BondMintSet",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "bond_mint",
+          "ty": "Pubkey"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "ProviderRegistered",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "authority",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "node_key",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "endpoint",
+          "ty": "String"
+        },
+        {
+          "name": "manifest_hash",
+          "ty": "[u8 ; 32]"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "ProviderUpdated",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "node_key",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "endpoint",
+          "ty": "String"
+        },
+        {
+          "name": "manifest_hash",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "manifest_seq",
+          "ty": "u32"
+        },
+        {
+          "name": "active",
+          "ty": "bool"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Attested",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "kind",
+          "ty": "u8"
+        },
+        {
+          "name": "measurement",
+          "ty": "[u8 ; 48]"
+        },
+        {
+          "name": "report_hash",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "expires_at",
+          "ty": "i64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Bonded",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "amount",
+          "ty": "u64"
+        },
+        {
+          "name": "bonded",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Unbonding",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "amount",
+          "ty": "u64"
+        },
+        {
+          "name": "bonded",
+          "ty": "u64"
+        },
+        {
+          "name": "unbonding",
+          "ty": "u64"
+        },
+        {
+          "name": "unbond_at",
+          "ty": "i64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "BondWithdrawn",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "amount",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "ChannelOpened",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "channel",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "payer",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "session_key",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "deposit",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "ToppedUp",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "channel",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "amount",
+          "ty": "u64"
+        },
+        {
+          "name": "deposit",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Redeemed",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "channel",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "payer",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "cumulative",
+          "ty": "u64"
+        },
+        {
+          "name": "paid",
+          "ty": "u64"
+        },
+        {
+          "name": "redeemed",
+          "ty": "u64"
+        },
+        {
+          "name": "usage_hash",
+          "ty": "[u8 ; 32]"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "CloseRequested",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "channel",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "closing_at",
+          "ty": "i64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "ChannelClosed",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "channel",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "payer",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "provider",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "deposit",
+          "ty": "u64"
+        },
+        {
+          "name": "redeemed",
+          "ty": "u64"
+        },
+        {
+          "name": "refund",
+          "ty": "u64"
+        },
+        {
+          "name": "by_provider",
+          "ty": "bool"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": {
+    "name": "OrreryError",
+    "offset": 6000,
+    "codes": [
+      {
+        "name": "NotUpgradeAuthority",
+        "code": 6000,
+        "msg": "only the program's upgrade authority can initialize"
+      },
+      {
+        "name": "NotAdmin",
+        "code": 6001,
+        "msg": "only the admin can do this"
+      },
+      {
+        "name": "BadParams",
+        "code": 6002,
+        "msg": "parameter out of bounds"
+      },
+      {
+        "name": "BondMintSet",
+        "code": 6003,
+        "msg": "the bond mint is already set"
+      },
+      {
+        "name": "BadEndpoint",
+        "code": 6004,
+        "msg": "endpoint must be an http(s) URL of at most 120 printable characters"
+      },
+      {
+        "name": "NotProvider",
+        "code": 6005,
+        "msg": "only the provider's wallet or node key can do this"
+      },
+      {
+        "name": "NotPayer",
+        "code": 6006,
+        "msg": "only the channel's user can do this"
+      },
+      {
+        "name": "BadAttestation",
+        "code": 6007,
+        "msg": "attestation claim is malformed or expired"
+      },
+      {
+        "name": "ZeroAmount",
+        "code": 6008,
+        "msg": "amount must be more than zero"
+      },
+      {
+        "name": "InsufficientBond",
+        "code": 6009,
+        "msg": "not enough bonded"
+      },
+      {
+        "name": "TooEarly",
+        "code": 6010,
+        "msg": "too early"
+      },
+      {
+        "name": "ProviderInactive",
+        "code": 6011,
+        "msg": "provider is not taking new channels"
+      },
+      {
+        "name": "DepositTooSmall",
+        "code": 6012,
+        "msg": "deposit is below the minimum"
+      },
+      {
+        "name": "WrongMint",
+        "code": 6013,
+        "msg": "wrong mint"
+      },
+      {
+        "name": "ChannelClosing",
+        "code": 6014,
+        "msg": "channel is closing"
+      },
+      {
+        "name": "BadVoucher",
+        "code": 6015,
+        "msg": "no signed voucher for this channel, total and usage in this transaction"
+      },
+      {
+        "name": "NothingToRedeem",
+        "code": 6016,
+        "msg": "nothing new to redeem"
+      },
+      {
+        "name": "Overflow",
+        "code": 6017,
+        "msg": "arithmetic overflow"
+      }
+    ]
+  },
+  "consts": {
+    "CHANNEL_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"channel\""
+    },
+    "CONFIG_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"config\""
+    },
+    "ED25519_PROGRAM_ID": {
+      "ty": "Pubkey",
+      "expr": "solana_sdk_ids :: ed25519_program :: ID"
+    },
+    "INSTRUCTIONS_SYSVAR_ID": {
+      "ty": "Pubkey",
+      "expr": "solana_sdk_ids :: sysvar :: instructions :: ID"
+    },
+    "MAX_ATTESTATION_SECS": {
+      "ty": "i64",
+      "expr": "30 * 86_400"
+    },
+    "MAX_ENDPOINT": {
+      "ty": "usize",
+      "expr": "120"
+    },
+    "MAX_GRACE_SECS": {
+      "ty": "i64",
+      "expr": "7 * 86_400"
+    },
+    "MAX_UNBOND_SECS": {
+      "ty": "i64",
+      "expr": "30 * 86_400"
+    },
+    "MIN_GRACE_SECS": {
+      "ty": "i64",
+      "expr": "10 * 60"
+    },
+    "MIN_UNBOND_SECS": {
+      "ty": "i64",
+      "expr": "3_600"
+    },
+    "OFFSETS_LEN": {
+      "ty": "usize",
+      "expr": "14"
+    },
+    "OFFSETS_START": {
+      "ty": "usize",
+      "expr": "2"
+    },
+    "PROVIDER_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"provider\""
+    },
+    "SAME_INSTRUCTION": {
+      "ty": "u16",
+      "expr": "u16 :: MAX"
+    },
+    "TEE_AMD_SEV_SNP": {
+      "ty": "u8",
+      "expr": "2"
+    },
+    "TEE_INTEL_TDX": {
+      "ty": "u8",
+      "expr": "1"
+    },
+    "TEE_NONE": {
+      "ty": "u8",
+      "expr": "0"
+    },
+    "TEE_TDX_NVIDIA_CC": {
+      "ty": "u8",
+      "expr": "3"
+    },
+    "VOUCHER_LEN": {
+      "ty": "usize",
+      "expr": "16 + 32 + 8 + 32"
+    },
+    "VOUCHER_PREFIX": {
+      "ty": "& [u8 ; 16]",
+      "expr": "b\"orrery/voucher/1\""
+    }
+  },
+  "fns": {
+    "instruction_count": {
+      "params": [
+        "data"
+      ],
+      "body": "read_u16 (data , 0)"
+    },
+    "slice_at": {
+      "params": [
+        "data",
+        "offset",
+        "len"
+      ],
+      "body": "data . get (offset .. offset . checked_add (len) ?)"
+    }
+  },
+  "logs": []
+}

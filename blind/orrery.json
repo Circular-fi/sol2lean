@@ -1,0 +1,16 @@
+{
+ "name": "orrery",
+ "program_id": "7UHevY47LgbJv9hz4iymecR8FURy27jX55KYb1sxytZS",
+ "repo": "https://github.com/orrery-node/orrery",
+ "commit": "6c04e0f7fbd0424b8b5ac10c5fa8494c54e0da90",
+ "crate": "programs/blind/orrery/program/programs/orrery",
+ "workspace": "programs/blind/orrery/program",
+ "module": "Orrery",
+ "elf": "orrery",
+ "oracle": "replay:orrery:7UHevY47LgbJv9hz4iymecR8FURy27jX55KYb1sxytZS",
+ "gen_args": [
+  "--program-id",
+  "7UHevY47LgbJv9hz4iymecR8FURy27jX55KYb1sxytZS"
+ ],
+ "elf_sha256": "0880750c6dffd0cc81a091dd66e62508c64e07651b2dafdfca814a1f07075451"
+}

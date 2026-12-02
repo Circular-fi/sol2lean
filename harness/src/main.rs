@@ -11,7 +11,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4 {
         eprintln!("usage: s2l-diff <scenario> <original.so> <lean.so> [--json out.json] [--rent mainnet] [--strict-logs]");
-        eprintln!("scenarios: anchor-vault, escrow, token-swap, favorites, realloc, multisig");
+        eprintln!("scenarios: anchor-vault, escrow, token-swap, favorites, realloc, multisig, orrery, ncn-snapshot");
         return ExitCode::from(2);
     }
     let (scenario, pa, pb) = (&args[1], &args[2], &args[3]);
@@ -28,6 +28,8 @@ fn main() -> ExitCode {
         "favorites" => scenarios::dynamic::FAVORITES_ID,
         "realloc" => scenarios::dynamic::REALLOC_ID,
         "multisig" => scenarios::multisig::PROGRAM_ID,
+        "orrery" => scenarios::orrery::PROGRAM_ID,
+        "ncn-snapshot" => scenarios::ncn_snapshot::PROGRAM_ID,
         other => {
             eprintln!("unknown scenario {other}");
             return ExitCode::from(2);
@@ -60,6 +62,8 @@ fn main() -> ExitCode {
         "favorites" => scenarios::dynamic::run_favorites(&mut p),
         "realloc" => scenarios::dynamic::run_realloc(&mut p),
         "multisig" => scenarios::multisig::run(&mut p),
+        "orrery" => scenarios::orrery::run(&mut p),
+        "ncn-snapshot" => scenarios::ncn_snapshot::run(&mut p),
         _ => unreachable!(),
     }
     print_report(&p.report);

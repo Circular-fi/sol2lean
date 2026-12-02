@@ -290,7 +290,21 @@ fn run(svm: &mut LiteSVM, ixs: &[Instruction], payer: &Keypair, signers: &[&Keyp
         let nrs = h.num_required_signatures as usize;
         if i < nrs { i < nrs - h.num_readonly_signed_accounts as usize } else { i < n - h.num_readonly_unsigned_accounts as usize }
     };
-    let tx = Transaction::new(&all, msg, bh);
+    // A signer with no keypair among `signers` (a PDA, as a program's `invoke_signed` makes it)
+    // keeps an empty signature: the scenario runs such steps with signature verification off.
+    let nsig = h.num_required_signatures as usize;
+    let tx = if keys[..nsig].iter().all(|k| all.iter().any(|s| s.pubkey() == *k)) {
+        Transaction::new(&all, msg, bh)
+    } else {
+        let mut tx = Transaction::new_unsigned(msg);
+        let data = tx.message_data();
+        for s in &all {
+            if let Some(i) = keys[..nsig].iter().position(|k| *k == s.pubkey()) {
+                tx.signatures[i] = s.sign_message(&data);
+            }
+        }
+        tx
+    };
     let inner_of = |list: &Vec<Vec<solana_message::inner_instruction::InnerInstruction>>| {
         let compiled: Vec<(usize, Vec<usize>, Vec<u8>)> = list
             .iter()

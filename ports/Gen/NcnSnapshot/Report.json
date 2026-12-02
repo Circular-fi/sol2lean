@@ -1,0 +1,868 @@
+{
+ "profile": "0.32",
+ "checks": [
+  {
+   "id": "InitProgramConfig.payer.signer-type",
+   "instruction": "InitProgramConfig",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "InitProgramConfig.authority.signer-type",
+   "instruction": "InitProgramConfig",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "InitProgramConfig.system_program.program",
+   "instruction": "InitProgramConfig",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "InitProgramConfig.program_config.init-seeds",
+   "instruction": "InitProgramConfig",
+   "account": "program_config",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "InitProgramConfig.program_config.init",
+   "instruction": "InitProgramConfig",
+   "account": "program_config",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "InitProgramConfig.program_config.mut",
+   "instruction": "InitProgramConfig",
+   "account": "program_config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "InitProgramConfig.program_config.rent_exempt",
+   "instruction": "InitProgramConfig",
+   "account": "program_config",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "InitProgramConfig.payer.mut",
+   "instruction": "InitProgramConfig",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "UpdateOperatorWhitelist.authority.signer-type",
+   "instruction": "UpdateOperatorWhitelist",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "UpdateOperatorWhitelist.program_config.account",
+   "instruction": "UpdateOperatorWhitelist",
+   "account": "program_config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "UpdateOperatorWhitelist.program_config.mut",
+   "instruction": "UpdateOperatorWhitelist",
+   "account": "program_config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "UpdateOperatorWhitelist.program_config.has_one:authority",
+   "instruction": "UpdateOperatorWhitelist",
+   "account": "program_config",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "UpdateProgramConfig.authority.signer-type",
+   "instruction": "UpdateProgramConfig",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "UpdateProgramConfig.program_config.account",
+   "instruction": "UpdateProgramConfig",
+   "account": "program_config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "UpdateProgramConfig.program_config.mut",
+   "instruction": "UpdateProgramConfig",
+   "account": "program_config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "UpdateProgramConfig.program_config.has_one:authority",
+   "instruction": "UpdateProgramConfig",
+   "account": "program_config",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "FinalizeProposedAuthority.authority.signer-type",
+   "instruction": "FinalizeProposedAuthority",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "FinalizeProposedAuthority.program_config.account",
+   "instruction": "FinalizeProposedAuthority",
+   "account": "program_config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "FinalizeProposedAuthority.program_config.mut",
+   "instruction": "FinalizeProposedAuthority",
+   "account": "program_config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "FinalizeProposedAuthority.program_config.raw",
+   "instruction": "FinalizeProposedAuthority",
+   "account": "program_config",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "InitBallotBox.payer.signer-type",
+   "instruction": "InitBallotBox",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "InitBallotBox.proposal.signer-type",
+   "instruction": "InitBallotBox",
+   "account": "proposal",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "InitBallotBox.program_config.account",
+   "instruction": "InitBallotBox",
+   "account": "program_config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "InitBallotBox.system_program.program",
+   "instruction": "InitBallotBox",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "InitBallotBox.ballot_box.init-seeds",
+   "instruction": "InitBallotBox",
+   "account": "ballot_box",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "InitBallotBox.ballot_box.init",
+   "instruction": "InitBallotBox",
+   "account": "ballot_box",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "InitBallotBox.ballot_box.mut",
+   "instruction": "InitBallotBox",
+   "account": "ballot_box",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "InitBallotBox.ballot_box.rent_exempt",
+   "instruction": "InitBallotBox",
+   "account": "ballot_box",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "InitBallotBox.payer.mut",
+   "instruction": "InitBallotBox",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "InitBallotBox.proposal.seeds",
+   "instruction": "InitBallotBox",
+   "account": "proposal",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CastVote.operator.signer-type",
+   "instruction": "CastVote",
+   "account": "operator",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "CastVote.ballot_box.account",
+   "instruction": "CastVote",
+   "account": "ballot_box",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "CastVote.ballot_box.mut",
+   "instruction": "CastVote",
+   "account": "ballot_box",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "RemoveVote.operator.signer-type",
+   "instruction": "RemoveVote",
+   "account": "operator",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "RemoveVote.ballot_box.account",
+   "instruction": "RemoveVote",
+   "account": "ballot_box",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "RemoveVote.ballot_box.mut",
+   "instruction": "RemoveVote",
+   "account": "ballot_box",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SetTieBreaker.tie_breaker_admin.signer-type",
+   "instruction": "SetTieBreaker",
+   "account": "tie_breaker_admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "SetTieBreaker.ballot_box.account",
+   "instruction": "SetTieBreaker",
+   "account": "ballot_box",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "SetTieBreaker.program_config.account",
+   "instruction": "SetTieBreaker",
+   "account": "program_config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "SetTieBreaker.ballot_box.mut",
+   "instruction": "SetTieBreaker",
+   "account": "ballot_box",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "SetTieBreaker.program_config.has_one:tie_breaker_admin",
+   "instruction": "SetTieBreaker",
+   "account": "program_config",
+   "constraint": "has_one:tie_breaker_admin",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "ResetBallotBox.tie_breaker_admin.signer-type",
+   "instruction": "ResetBallotBox",
+   "account": "tie_breaker_admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "ResetBallotBox.ballot_box.account",
+   "instruction": "ResetBallotBox",
+   "account": "ballot_box",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "ResetBallotBox.program_config.account",
+   "instruction": "ResetBallotBox",
+   "account": "program_config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "ResetBallotBox.ballot_box.mut",
+   "instruction": "ResetBallotBox",
+   "account": "ballot_box",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ResetBallotBox.program_config.has_one:tie_breaker_admin",
+   "instruction": "ResetBallotBox",
+   "account": "program_config",
+   "constraint": "has_one:tie_breaker_admin",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "FinalizeBallot.payer.signer-type",
+   "instruction": "FinalizeBallot",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "FinalizeBallot.ballot_box.account",
+   "instruction": "FinalizeBallot",
+   "account": "ballot_box",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "FinalizeBallot.system_program.program",
+   "instruction": "FinalizeBallot",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "FinalizeBallot.consensus_result.init-seeds",
+   "instruction": "FinalizeBallot",
+   "account": "consensus_result",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "FinalizeBallot.consensus_result.init",
+   "instruction": "FinalizeBallot",
+   "account": "consensus_result",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "FinalizeBallot.consensus_result.mut",
+   "instruction": "FinalizeBallot",
+   "account": "consensus_result",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "FinalizeBallot.consensus_result.rent_exempt",
+   "instruction": "FinalizeBallot",
+   "account": "consensus_result",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "FinalizeBallot.payer.mut",
+   "instruction": "FinalizeBallot",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "InitMetaMerkleProof.payer.signer-type",
+   "instruction": "InitMetaMerkleProof",
+   "account": "payer",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "InitMetaMerkleProof.consensus_result.account",
+   "instruction": "InitMetaMerkleProof",
+   "account": "consensus_result",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "InitMetaMerkleProof.system_program.program",
+   "instruction": "InitMetaMerkleProof",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "InitMetaMerkleProof.merkle_proof.init-seeds",
+   "instruction": "InitMetaMerkleProof",
+   "account": "merkle_proof",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "InitMetaMerkleProof.merkle_proof.init",
+   "instruction": "InitMetaMerkleProof",
+   "account": "merkle_proof",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "InitMetaMerkleProof.merkle_proof.mut",
+   "instruction": "InitMetaMerkleProof",
+   "account": "merkle_proof",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "InitMetaMerkleProof.merkle_proof.rent_exempt",
+   "instruction": "InitMetaMerkleProof",
+   "account": "merkle_proof",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "InitMetaMerkleProof.payer.mut",
+   "instruction": "InitMetaMerkleProof",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CloseMetaMerkleProof.meta_merkle_proof.account",
+   "instruction": "CloseMetaMerkleProof",
+   "account": "meta_merkle_proof",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "CloseMetaMerkleProof.system_program.program",
+   "instruction": "CloseMetaMerkleProof",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CloseMetaMerkleProof.payer.mut",
+   "instruction": "CloseMetaMerkleProof",
+   "account": "payer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CloseMetaMerkleProof.meta_merkle_proof.mut",
+   "instruction": "CloseMetaMerkleProof",
+   "account": "meta_merkle_proof",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CloseMetaMerkleProof.meta_merkle_proof.has_one:payer",
+   "instruction": "CloseMetaMerkleProof",
+   "account": "meta_merkle_proof",
+   "constraint": "has_one:payer",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "CloseMetaMerkleProof.meta_merkle_proof.close",
+   "instruction": "CloseMetaMerkleProof",
+   "account": "meta_merkle_proof",
+   "constraint": "close",
+   "error": "constraintClose"
+  },
+  {
+   "id": "VerifyMerkleProof.meta_merkle_proof.account",
+   "instruction": "VerifyMerkleProof",
+   "account": "meta_merkle_proof",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "VerifyMerkleProof.consensus_result.account",
+   "instruction": "VerifyMerkleProof",
+   "account": "consensus_result",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "VerifyMerkleProof.meta_merkle_proof.has_one:consensus_result",
+   "instruction": "VerifyMerkleProof",
+   "account": "meta_merkle_proof",
+   "constraint": "has_one:consensus_result",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlCreateAccount.system_program.program",
+   "instruction": "IdlCreateAccount",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "IdlCreateAccount.from.signer",
+   "instruction": "IdlCreateAccount",
+   "account": "from",
+   "constraint": "signer",
+   "error": "constraintSigner"
+  },
+  {
+   "id": "IdlCreateAccount.to.mut",
+   "instruction": "IdlCreateAccount",
+   "account": "to",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlCreateAccount.base.seeds",
+   "instruction": "IdlCreateAccount",
+   "account": "base",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "IdlCreateAccount.program.executable",
+   "instruction": "IdlCreateAccount",
+   "account": "program",
+   "constraint": "executable",
+   "error": "constraintExecutable"
+  },
+  {
+   "id": "IdlCreateBuffer.authority.signer-type",
+   "instruction": "IdlCreateBuffer",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlCreateBuffer.buffer.zero",
+   "instruction": "IdlCreateBuffer",
+   "account": "buffer",
+   "constraint": "zero",
+   "error": "constraintZero"
+  },
+  {
+   "id": "IdlCreateBuffer.buffer.mut",
+   "instruction": "IdlCreateBuffer",
+   "account": "buffer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlCreateBuffer.buffer.rent_exempt",
+   "instruction": "IdlCreateBuffer",
+   "account": "buffer",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "IdlCreateBuffer.authority.raw",
+   "instruction": "IdlCreateBuffer",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlWrite.idl.account",
+   "instruction": "IdlWrite",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlWrite.authority.signer-type",
+   "instruction": "IdlWrite",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlWrite.idl.mut",
+   "instruction": "IdlWrite",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlWrite.idl.has_one:authority",
+   "instruction": "IdlWrite",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlWrite.authority.raw",
+   "instruction": "IdlWrite",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlSetBuffer.buffer.account",
+   "instruction": "IdlSetBuffer",
+   "account": "buffer",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlSetBuffer.idl.account",
+   "instruction": "IdlSetBuffer",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlSetBuffer.authority.signer-type",
+   "instruction": "IdlSetBuffer",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlSetBuffer.buffer.mut",
+   "instruction": "IdlSetBuffer",
+   "account": "buffer",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlSetBuffer.buffer.raw",
+   "instruction": "IdlSetBuffer",
+   "account": "buffer",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlSetBuffer.idl.mut",
+   "instruction": "IdlSetBuffer",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlSetBuffer.idl.has_one:authority",
+   "instruction": "IdlSetBuffer",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlSetBuffer.authority.raw",
+   "instruction": "IdlSetBuffer",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlSetAuthority.idl.account",
+   "instruction": "IdlSetAuthority",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlSetAuthority.authority.signer-type",
+   "instruction": "IdlSetAuthority",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlSetAuthority.idl.mut",
+   "instruction": "IdlSetAuthority",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlSetAuthority.idl.has_one:authority",
+   "instruction": "IdlSetAuthority",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlSetAuthority.authority.raw",
+   "instruction": "IdlSetAuthority",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlCloseAccount.account.account",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlCloseAccount.authority.signer-type",
+   "instruction": "IdlCloseAccount",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlCloseAccount.account.mut",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlCloseAccount.account.has_one:authority",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlCloseAccount.account.close",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "close",
+   "error": "constraintClose"
+  },
+  {
+   "id": "IdlCloseAccount.authority.raw",
+   "instruction": "IdlCloseAccount",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "IdlCloseAccount.sol_destination.mut",
+   "instruction": "IdlCloseAccount",
+   "account": "sol_destination",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlResizeAccount.idl.account",
+   "instruction": "IdlResizeAccount",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "IdlResizeAccount.authority.signer-type",
+   "instruction": "IdlResizeAccount",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "IdlResizeAccount.system_program.program",
+   "instruction": "IdlResizeAccount",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "IdlResizeAccount.idl.mut",
+   "instruction": "IdlResizeAccount",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlResizeAccount.idl.has_one:authority",
+   "instruction": "IdlResizeAccount",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "IdlResizeAccount.authority.mut",
+   "instruction": "IdlResizeAccount",
+   "account": "authority",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "IdlResizeAccount.authority.raw",
+   "instruction": "IdlResizeAccount",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  }
+ ],
+ "holes": [],
+ "proofs": {
+  "fields_with_theorem": 23,
+  "fields": 39,
+  "not_covered": [
+   {
+    "function": "conInitProgramConfig_program_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conFinalizeProposedAuthority_program_config",
+    "first_statement": "let sc0 \u2190 if ((\u2190 loadU64 ctx (16 + 8)) == 1) then do"
+   },
+   {
+    "function": "conInitBallotBox_ballot_box",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conInitBallotBox_proposal",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conFinalizeBallot_consensus_result",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conInitMetaMerkleProof_merkle_proof",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conIdlCreateAccount_base",
+    "first_statement": "let sd \u2190 stackAlloc 64"
+   },
+   {
+    "function": "conIdlCreateAccount_program",
+    "first_statement": "requireA (\u2190 AccountView.isExecutable a4) AErr.constraintExecutable"
+   },
+   {
+    "function": "conIdlCreateBuffer_buffer",
+    "first_statement": "chkZeroDiscPanic a0"
+   },
+   {
+    "function": "conIdlCreateBuffer_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlWrite_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlSetBuffer_buffer",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (\u2190 loadU64 ctx (24 + 0)) (\u2190 loadU64 ctx (40 + 0))) (aerr AErr.constraintRaw)"
+   },
+   {
+    "function": "conIdlSetBuffer_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlSetAuthority_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlCloseAccount_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conIdlResizeAccount_authority",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   }
+  ]
+ },
+ "validation_codes": []
+}

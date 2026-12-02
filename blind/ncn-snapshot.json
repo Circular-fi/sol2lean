@@ -1,0 +1,16 @@
+{
+ "name": "ncn-snapshot",
+ "program_id": "ncnwF8AgynRcdEnGLcprSQNaKvgSMTgk3yPRc8cf9Zf",
+ "repo": "https://github.com/solana-foundation/solana-governance",
+ "commit": "2cc40baa9917000dd1845883108bcdd6642fe823",
+ "crate": "programs/blind/ncn-snapshot/ncn/programs/ncn-snapshot",
+ "workspace": "programs/blind/ncn-snapshot",
+ "module": "NcnSnapshot",
+ "elf": "ncn-snapshot",
+ "oracle": "replay:ncn-snapshot:ncnwF8AgynRcdEnGLcprSQNaKvgSMTgk3yPRc8cf9Zf",
+ "gen_args": [
+  "--program-id",
+  "ncnwF8AgynRcdEnGLcprSQNaKvgSMTgk3yPRc8cf9Zf"
+ ],
+ "elf_sha256": "04683d84eff32bac97fe6919d4d9dd08379d7f80de6ff29740d271b8f4424545"
+}

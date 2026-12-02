@@ -219,8 +219,9 @@ the handler, a `String` takes three cells, `bump_*` cells, and `isSystemKey` for
 
 ## Next steps
 
-1. **Other programs.** More blind targets from the registry's candidates (the subagent's list
-   in the session scratchpad), including larger ones, to turn one sample into a rate.
+1. **Other programs.** More blind targets from the registry's candidates, including larger
+   ones, to turn one sample into a rate. Started: [blind trial 2](REPORT-2.md) runs the same
+   protocol on orrery and ncn-snapshot.
 2. **State-perturbation variants.** Using the generated layouts, change stored numeric fields
    before an instruction (e.g. vote counts before `finalize_voting`), so the oracle reaches values
    the history never produced.

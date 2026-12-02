@@ -68,6 +68,12 @@ jobs:
           (cd ports && lake build Ports.KeccakProbe && lake exe lean-svm build Ports.KeccakProbe Ports.KeccakProbe.entrypoint -o ../programs/elf/probe/keccak.so)
           (cd harness && cargo test --test keccak_probe)
 
+      - name: Byte-slice equality (sol_memcmp_) against Rust
+        run: |
+          mkdir -p programs/elf/probe
+          (cd ports && lake build Ports.BytesEqProbe && lake exe lean-svm build Ports.BytesEqProbe Ports.BytesEqProbe.entrypoint -o ../programs/elf/probe/bytes_eq.so)
+          (cd harness && cargo test --test bytes_eq_probe)
+
       - name: Token state the replay synthesizes, against the token programs
         run: (cd harness && cargo test --test token_state)
 
