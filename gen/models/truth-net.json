@@ -1,0 +1,1671 @@
+{
+  "anchor": "0.30.1",
+  "parser": "anchor-syn 1.2.2",
+  "name": "truth_network",
+  "program_id": "4sC1fceX7osnaP8JkY4AfgK5tSFSfS44rXMhX361WEPF",
+  "instructions": [
+    {
+      "name": "join_network",
+      "args": [],
+      "accounts": "JoinNetwork"
+    },
+    {
+      "name": "leave_network",
+      "args": [],
+      "accounts": "LeaveNetwork"
+    },
+    {
+      "name": "create_question",
+      "args": [
+        {
+          "name": "question_text",
+          "ty": "String"
+        },
+        {
+          "name": "reward",
+          "ty": "u64"
+        },
+        {
+          "name": "commit_end_time",
+          "ty": "i64"
+        },
+        {
+          "name": "reveal_end_time",
+          "ty": "i64"
+        }
+      ],
+      "accounts": "CreateQuestion"
+    },
+    {
+      "name": "delete_expired_question",
+      "args": [],
+      "accounts": "DeleteExpiredQuestion"
+    },
+    {
+      "name": "finalize_voting",
+      "args": [
+        {
+          "name": "question_id",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "FinalizeVoting"
+    },
+    {
+      "name": "initialize_counter",
+      "args": [],
+      "accounts": "InitializeCounter"
+    },
+    {
+      "name": "create_voter_record",
+      "args": [],
+      "accounts": "CreateVoterRecord"
+    },
+    {
+      "name": "commit_vote",
+      "args": [
+        {
+          "name": "commitment",
+          "ty": "[u8 ; 32]"
+        }
+      ],
+      "accounts": "CommitVote"
+    },
+    {
+      "name": "reveal_vote",
+      "args": [
+        {
+          "name": "password",
+          "ty": "String"
+        }
+      ],
+      "accounts": "RevealVote"
+    },
+    {
+      "name": "claim_reward",
+      "args": [
+        {
+          "name": "tx_id",
+          "ty": "String"
+        }
+      ],
+      "accounts": "ClaimReward"
+    },
+    {
+      "name": "drain_unclaimed_reward",
+      "args": [],
+      "accounts": "DrainUnclaimedReward"
+    },
+    {
+      "name": "reclaim_commit_or_loser_rent",
+      "args": [],
+      "accounts": "ReclaimCommitOrLoserRent"
+    }
+  ],
+  "accounts": {
+    "ClaimReward": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "voter",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "voter_record",
+          "kind": "Account",
+          "inner": "VoterRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "voter",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "voter"
+            }
+          ]
+        },
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"question\"",
+                "question . asker . as_ref ()",
+                "& question . id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "user_record",
+          "kind": "Account",
+          "inner": "UserRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"user_record\"",
+                "voter . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "Account",
+          "inner": "Vault",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "fee_receiver",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "address",
+              "address": "FEE_RECEIVER_PUBKEY",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "CommitVote": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "voter_record",
+          "kind": "Account",
+          "inner": "VoterRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "voter",
+              "space": "8 + 200",
+              "seeds": {
+                "list": [
+                  "b\"vote\"",
+                  "voter . key () . as_ref ()",
+                  "question . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vote\"",
+                "voter . key () . as_ref ()",
+                "question . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "user_record",
+          "kind": "Account",
+          "inner": "UserRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"user_record\"",
+                "voter . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "voter",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "CreateQuestion": {
+      "ix_args": [
+        {
+          "name": "question_text",
+          "ty": "String"
+        }
+      ],
+      "fields": [
+        {
+          "name": "question_counter",
+          "kind": "Account",
+          "inner": "QuestionCounter",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"question_counter\"",
+                "asker . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "asker",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "asker",
+              "space": "450",
+              "seeds": {
+                "list": [
+                  "b\"question\"",
+                  "asker . key () . as_ref ()",
+                  "& question_counter . count . to_le_bytes ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"question\"",
+                "asker . key () . as_ref ()",
+                "& question_counter . count . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "Account",
+          "inner": "Vault",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "asker",
+              "space": "8",
+              "seeds": {
+                "list": [
+                  "b\"vault\"",
+                  "question . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vault\"",
+                "question . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "asker",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "CreateVoterRecord": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "voter_record",
+          "kind": "Account",
+          "inner": "VoterRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "voter",
+              "space": "8 + 200",
+              "seeds": {
+                "list": [
+                  "b\"vote\"",
+                  "voter . key () . as_ref ()",
+                  "question . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vote\"",
+                "voter . key () . as_ref ()",
+                "question . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "voter",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "DeleteExpiredQuestion": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"question\"",
+                "asker . key () . as_ref ()",
+                "& question . id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "asker"
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "Account",
+          "inner": "Vault",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vault\"",
+                "question . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "asker"
+            }
+          ]
+        },
+        {
+          "name": "asker",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "DrainUnclaimedReward": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"question\"",
+                "question . asker . as_ref ()",
+                "& question . id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "question . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "Account",
+          "inner": "Vault",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vault\"",
+                "question . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "fee_receiver",
+          "kind": "AccountInfo",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "address",
+              "address": "FEE_RECEIVER_PUBKEY",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "FinalizeVoting": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "InitializeCounter": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "question_counter",
+          "kind": "Account",
+          "inner": "QuestionCounter",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "asker",
+              "space": "8 + 40",
+              "seeds": {
+                "list": [
+                  "b\"question_counter\"",
+                  "asker . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"question_counter\"",
+                "asker . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "asker",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "JoinNetwork": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "user_record",
+          "kind": "Account",
+          "inner": "UserRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "user",
+              "space": "8 + 80",
+              "seeds": {
+                "list": [
+                  "b\"user_record\"",
+                  "user . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"user_record\"",
+                "user . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "vault",
+          "kind": "Account",
+          "inner": "Vault",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "user",
+              "space": "8",
+              "seeds": {
+                "list": [
+                  "b\"vault\"",
+                  "user . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vault\"",
+                "user . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "user",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "LeaveNetwork": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "vault",
+          "kind": "Account",
+          "inner": "Vault",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vault\"",
+                "user . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "user"
+            }
+          ]
+        },
+        {
+          "name": "user_record",
+          "kind": "Account",
+          "inner": "UserRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"user_record\"",
+                "user . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "user"
+            }
+          ]
+        },
+        {
+          "name": "user",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "signer",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "ReclaimCommitOrLoserRent": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "voter_record",
+          "kind": "Account",
+          "inner": "VoterRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vote\"",
+                "voter . key () . as_ref ()",
+                "question . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "close",
+              "sol_dest": "voter"
+            }
+          ]
+        },
+        {
+          "name": "voter",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"question\"",
+                "question . asker . as_ref ()",
+                "& question . id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "question . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "RevealVote": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "voter_record",
+          "kind": "Account",
+          "inner": "VoterRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"vote\"",
+                "voter . key () . as_ref ()",
+                "question . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "user_record",
+          "kind": "Account",
+          "inner": "UserRecord",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"user_record\"",
+                "voter . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "voter",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "SnapshotWinningOption": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "question",
+          "kind": "Account",
+          "inner": "Question",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"question\"",
+                "question . asker . as_ref ()",
+                "& question . id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "question . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "Vault",
+      "init_space": false,
+      "attr": "account",
+      "fields": [],
+      "variants": null
+    },
+    {
+      "name": "Question",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "u64"
+        },
+        {
+          "name": "asker",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "question_key",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "vault_address",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "question_text",
+          "ty": "String"
+        },
+        {
+          "name": "option_1",
+          "ty": "String"
+        },
+        {
+          "name": "option_2",
+          "ty": "String"
+        },
+        {
+          "name": "commit_end_time",
+          "ty": "i64"
+        },
+        {
+          "name": "reveal_end_time",
+          "ty": "i64"
+        },
+        {
+          "name": "rent_expiration",
+          "ty": "i64"
+        },
+        {
+          "name": "votes_option_1",
+          "ty": "u64"
+        },
+        {
+          "name": "votes_option_2",
+          "ty": "u64"
+        },
+        {
+          "name": "finalized",
+          "ty": "bool"
+        },
+        {
+          "name": "committed_voters",
+          "ty": "u64"
+        },
+        {
+          "name": "eligible_voters",
+          "ty": "u64"
+        },
+        {
+          "name": "winning_option",
+          "ty": "u8"
+        },
+        {
+          "name": "winning_percent",
+          "ty": "f64"
+        },
+        {
+          "name": "reward_fee_taken",
+          "ty": "bool"
+        },
+        {
+          "name": "snapshot_reward",
+          "ty": "u64"
+        },
+        {
+          "name": "original_reward",
+          "ty": "u64"
+        },
+        {
+          "name": "claimed_remainder_count",
+          "ty": "u64"
+        },
+        {
+          "name": "snapshot_total_weight",
+          "ty": "u64"
+        },
+        {
+          "name": "total_distributed",
+          "ty": "u64"
+        },
+        {
+          "name": "claimed_voters_count",
+          "ty": "u64"
+        },
+        {
+          "name": "claimed_weight",
+          "ty": "u64"
+        },
+        {
+          "name": "voter_records_count",
+          "ty": "u64"
+        },
+        {
+          "name": "voter_records_closed",
+          "ty": "u64"
+        },
+        {
+          "name": "reward_drained",
+          "ty": "bool"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "WinnerResult",
+      "init_space": false,
+      "attr": null,
+      "fields": [
+        {
+          "name": "total_votes",
+          "ty": "u64"
+        },
+        {
+          "name": "votes_option1",
+          "ty": "u64"
+        },
+        {
+          "name": "votes_option2",
+          "ty": "u64"
+        },
+        {
+          "name": "winning_option",
+          "ty": "u8"
+        },
+        {
+          "name": "winning_percent",
+          "ty": "f64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "QuestionCounter",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "asker",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "count",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "UserRecord",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "user",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "reputation",
+          "ty": "u8"
+        },
+        {
+          "name": "total_earnings",
+          "ty": "u64"
+        },
+        {
+          "name": "total_revealed_votes",
+          "ty": "u64"
+        },
+        {
+          "name": "total_correct_votes",
+          "ty": "u64"
+        },
+        {
+          "name": "created_at",
+          "ty": "i64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "VoterRecord",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "question",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "voter",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "selected_option",
+          "ty": "u8"
+        },
+        {
+          "name": "commitment",
+          "ty": "[u8 ; 32]"
+        },
+        {
+          "name": "revealed",
+          "ty": "bool"
+        },
+        {
+          "name": "claimed",
+          "ty": "bool"
+        },
+        {
+          "name": "claim_tx_id",
+          "ty": "[u8 ; 64]"
+        },
+        {
+          "name": "vote_weight",
+          "ty": "u64"
+        },
+        {
+          "name": "user_record_join_time",
+          "ty": "i64"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": {
+    "name": "VotingError",
+    "offset": 6000,
+    "codes": [
+      {
+        "name": "VotingEnded",
+        "code": 6000,
+        "msg": "Voting period has ended."
+      },
+      {
+        "name": "VotingStillActive",
+        "code": 6001,
+        "msg": "Voting is still active."
+      },
+      {
+        "name": "AlreadyFinalized",
+        "code": 6002,
+        "msg": "Voting has already been finalized."
+      },
+      {
+        "name": "AlreadyJoined",
+        "code": 6003,
+        "msg": "You have already joined the network."
+      },
+      {
+        "name": "AlreadyInitialized",
+        "code": 6004,
+        "msg": "Question counter already exists."
+      },
+      {
+        "name": "AlreadyVoted",
+        "code": 6005,
+        "msg": "You have already voted on this question."
+      },
+      {
+        "name": "AlreadyRevealed",
+        "code": 6006,
+        "msg": "You have already revealed your vote."
+      },
+      {
+        "name": "InvalidReveal",
+        "code": 6007,
+        "msg": "Invalid voting reveal."
+      },
+      {
+        "name": "NotJoined",
+        "code": 6008,
+        "msg": "You have already leaved the network."
+      },
+      {
+        "name": "RentNotExpiredOrVotesExist",
+        "code": 6009,
+        "msg": "Rent period has not expired or votes have been committed."
+      },
+      {
+        "name": "InvalidTimeframe",
+        "code": 6010,
+        "msg": "Invalid timeframe."
+      },
+      {
+        "name": "CommitPhaseEnded",
+        "code": 6011,
+        "msg": "Commit phase ended."
+      },
+      {
+        "name": "RevealPhaseEnded",
+        "code": 6012,
+        "msg": "Reveal phase ended."
+      },
+      {
+        "name": "NotEligible",
+        "code": 6013,
+        "msg": "You're not eligible"
+      },
+      {
+        "name": "AlreadyClaimed",
+        "code": 6014,
+        "msg": "Already claimed."
+      },
+      {
+        "name": "NoEligibleVoters",
+        "code": 6015,
+        "msg": "No eligible voters."
+      },
+      {
+        "name": "InvalidVaultAccount",
+        "code": 6016,
+        "msg": "Invalid vault account"
+      },
+      {
+        "name": "InsufficientFunds",
+        "code": 6017,
+        "msg": "Insufficient funds."
+      },
+      {
+        "name": "Overflow",
+        "code": 6018,
+        "msg": "Overflow"
+      },
+      {
+        "name": "InsufficientMajority",
+        "code": 6019,
+        "msg": "Winning votes do not meet the required 51% majority."
+      },
+      {
+        "name": "QuestionIdMismatch",
+        "code": 6020,
+        "msg": "Question ID mismatch."
+      },
+      {
+        "name": "NotPartOfVoterList",
+        "code": 6021,
+        "msg": "Not a part of the voters list."
+      },
+      {
+        "name": "RemainingRewardExists",
+        "code": 6022,
+        "msg": "Remaining reward exists, cannot delete."
+      },
+      {
+        "name": "QuestionTooShort",
+        "code": 6023,
+        "msg": "Question must be at least 10 characters long."
+      },
+      {
+        "name": "RewardTooSmall",
+        "code": 6024,
+        "msg": "Reward must be at least 0.05 SOL."
+      },
+      {
+        "name": "RevealPhaseNotOver",
+        "code": 6025,
+        "msg": "Reveal phase is not yet over."
+      },
+      {
+        "name": "CannotDrainReward",
+        "code": 6026,
+        "msg": "Cannot drain: commits or reveals exist or phases not ended."
+      },
+      {
+        "name": "CannotDeleteQuestion",
+        "code": 6027,
+        "msg": "Cannot delete: question still has active or unclaimed participation."
+      },
+      {
+        "name": "RentNotExpired",
+        "code": 6028,
+        "msg": "Rent has not yet expired."
+      },
+      {
+        "name": "AlreadyEligibleOrWinner",
+        "code": 6029,
+        "msg": "You were a winner or already eligible for reward."
+      },
+      {
+        "name": "AlreadyDrained",
+        "code": 6030,
+        "msg": "Vault is already drained."
+      },
+      {
+        "name": "QuestionTooLong",
+        "code": 6031,
+        "msg": "The question is too long."
+      },
+      {
+        "name": "RejoinedAfterCommit",
+        "code": 6032,
+        "msg": "You rejoined after committing. You can't reveal this vote."
+      }
+    ]
+  },
+  "consts": {
+    "FEE_RECEIVER_PUBKEY": {
+      "ty": "Pubkey",
+      "expr": "Pubkey :: new_from_array ([2 , 236 , 12 , 165 , 146 , 38 , 247 , 217 , 125 , 178 , 209 , 199 , 181 , 40 , 192 , 253 , 47 , 12 , 147 , 34 , 41 , 1 , 63 , 2 , 102 , 250 , 134 , 97 , 98 , 61 , 247 , 241])"
+    }
+  },
+  "fns": {},
+  "logs": [
+    "User joined: {}",
+    "Vault and UserRecord closed successfully. Goodbye, {}!",
+    "Question Created: {}",
+    "Vault PDA: {}",
+    "Expired question deleted. Rent refunded to {}",
+    "Voting Finalized. Total Votes: {}. Option 1: {} votes, Option 2: {} votes. Winning Option: {} with {:.0}% votes",
+    "Initialized Question Counter",
+    "Voter Record Created: {:?}",
+    "Voter Record already exists",
+    "Vote committed by {}",
+    "Vote Revealed Successfully! Option {}",
+    "New reputation: {}",
+    "Reward snapshot initialized. Total weight: {}",
+    "Reward claimed successfully! Earned: {} lamports",
+    "Unclaimed reward of {} lamports sent to fee receiver: {}",
+    "Voter {} reclaiming rent due to unrevealed or incorrect vote."
+  ]
+}

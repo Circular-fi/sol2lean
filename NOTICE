@@ -30,10 +30,6 @@ Programs ported by the experiments (copies kept here)
 Programs fetched, not redistributed
 - solana-developers/program-examples @f766367 (MIT): escrow, token-swap, favorites, realloc
   (scripts/fetch.sh, run by scripts/setup.sh).
-- truth-net (Vermont-Secure-Computing/truth-net @29a0b1c), the blind-trial target, fetched only
-  on demand (scripts/blind.sh fetch truth-net). It has no license: its source, its deployed ELF
-  and everything derived from them (the generated ports/Gen/TruthNet, the agents' handlers) are
-  fetched or regenerated locally, never versioned.
 - protected-reserve (heatwave-dev/heatwave-protected-reserve @9d13377), the program the replay's
   token rules were validated on, fetched only on demand (scripts/blind.sh setup; the command is in
   docs/phase1/REPORT.md, "Token state"). It has no license: its source, its deployed ELF, its
@@ -48,8 +44,16 @@ Programs fetched, not redistributed
   the generated ports/Gen/LendingProtocol, blind/lending-protocol.json and the snapshots stay
   local.
 
-Programs of the second blind trial (docs/blind/REPORT-2.md): permissive licenses, so what derives
-from them is versioned; their sources are fetched, not versioned (scripts/blind.sh fetch <name>)
+Programs of the blind trials under a license (docs/blind/): what derives from them is versioned;
+their sources are fetched, not versioned (scripts/blind.sh fetch <name>)
+- truth-net: Vermont-Secure-Computing/truth-net @29a0b1c, Apache-2.0 (the license text is this
+  repository's LICENSE). Its authors added the license on 2026-12-02 (commit 34b83d9) and stated
+  that it covers 29a0b1c, the deployed version:
+  https://github.com/Vermont-Secure-Computing/truth-net/issues/73#issuecomment-7361895742
+  Its deployed ELF, read from mainnet: programs/elf/v0/truth-net.so. Derived from its source
+  (translations, not copies): its model (gen/models/truth-net.json), the generated
+  ports/Gen/TruthNet (its Handlers.lean: round 2's run 1), the agents' handlers
+  (docs/blind/truth-net/Handlers-run1.lean, docs/blind/truth-net/round1/Handlers-run<i>.lean).
 - orrery: orrery-node/orrery @6c04e0f, MIT, Copyright (c) 2026 Orrery contributors
   (licenses/orrery-MIT.txt). Its deployed ELF, read from mainnet: programs/elf/v0/orrery.so.
   Derived from its source (translations, not copies): its model (gen/models/orrery.json), the

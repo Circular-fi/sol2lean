@@ -17,9 +17,8 @@ programs/elf/gen/
 programs/elf/probe/
 programs/elf/v0/*-keypair.json
 programs/build-*.log
-# deployed ELFs fetched from the chain by the captures (truth-net and protected-reserve have no
-# license: never redistributed)
-programs/elf/v0/truth-net.so
+# deployed ELFs fetched from the chain by the captures (protected-reserve, aquadoge and the lending
+# protocol have no license: never redistributed)
 programs/elf/v0/protected-reserve.so
 programs/elf/v0/aquadoge.so
 # third-party prebuilt ELFs that nothing uses any more
@@ -48,10 +47,6 @@ docs/**/*.owned.txt
 docs/phase0/lean-svm-build.log
 ports/Ports/Mutant.lean
 
-# Derived from truth-net, which has no license: regenerated locally by scripts/blind.sh
-ports/Gen/TruthNet/
-gen/models/truth-net.json
-docs/blind/truth-net/round1/Handlers-*.lean
 .work/
 
 # Derived from protected-reserve (heatwave-dev/heatwave-protected-reserve), which has no license:

@@ -124,7 +124,7 @@ Supported programs, today:
 Reproduce the reports:
 
 ```sh
-scripts/blind.sh fetch truth-net   # the blind trial's target (no license: fetched, never versioned);
+scripts/blind.sh fetch truth-net   # the first blind trial's target (Apache-2.0; its source is fetched);
                                    # then `blind.sh replay|skeleton|prepare|evaluate truth-net`
 # protected-reserve (token state; no license, so no versioned config): `blind.sh setup` with the
 # command in docs/phase1/REPORT.md ("Token state"), then `blind.sh replay|skeleton protected-reserve`

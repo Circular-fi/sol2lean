@@ -246,3 +246,11 @@ scripts/blind.sh evaluate truth-net 3  # integrity, fresh re-check, final state
 Results: `docs/blind/truth-net/results.json` (round 2); each run's final-state replay:
 `truth-net-run<i>.final.json`. Round 1's handlers, attempts and results are in
 `docs/blind/truth-net/round1/`.
+
+truth-net had no license during the trial, so nothing derived from it was published. Its authors
+have since licensed it under Apache-2.0, including the deployed commit `29a0b1c`
+([issue #73](https://github.com/Vermont-Secure-Computing/truth-net/issues/73#issuecomment-7361895742)).
+The port is now versioned: the generated layer and round 2's run 1 in `ports/Gen/TruthNet/`
+(also `docs/blind/truth-net/Handlers-run1.lean`), round 1's three runs in
+`docs/blind/truth-net/round1/`, the model and the deployed ELF. Round 2's runs 2 and 3 were not
+kept.

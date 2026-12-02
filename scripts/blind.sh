@@ -41,8 +41,8 @@ cfg() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.a
 
 if [ "$cmd" = fetch ]; then
   # the source at the commit recorded by `setup` (blind/<name>.json), without its history, and
-  # the deployed ELF read from the chain (one RPC call). Neither is versioned: a target may have
-  # no license (truth-net has none).
+  # the deployed ELF read from the chain (one RPC call). The source is never versioned; the ELF only
+  # for a target with a license (NOTICE), the others have none.
   fetch_at "$(cfg repo)" "programs/blind/$name" "$(cfg commit)"
   [ -f "programs/elf/v0/$name.so" ] || python3 -I tools/capture.py elf "$(cfg program_id)" "programs/elf/v0/$name.so" \
     --expect "$(cfg elf_sha256)"
