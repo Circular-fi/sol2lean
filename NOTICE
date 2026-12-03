@@ -43,6 +43,13 @@ Programs fetched, not redistributed
   program (docs/circular/REPORT.md). It has no license: its source, its deployed ELF, its model,
   the generated ports/Gen/LendingProtocol, blind/lending-protocol.json and the snapshots stay
   local.
+- The WALIEN pool (alien-id/market-sol-contract @3c453b4, programs/walien-pool), blind trial 3
+  (docs/blind/REPORT-3.md). Its repository is MIT, but its `orca_math` module is taken from Orca
+  Whirlpools @8efab65 (2025-12-04), and the Orca License covers that code from 2025-02-27:
+  non-commercial use only, written consent otherwise. Until that is settled it is treated like the
+  programs above: its source, its deployed ELF, its model, the generated ports/Gen/WalienPool, the
+  agents' handlers, blind/walien-pool.json and docs/blind/walien-pool/ stay local. Its mainnet
+  capture (phase1/corpus/walien-pool-*) is public chain data.
 
 Programs of the blind trials under a license (docs/blind/): what derives from them is versioned;
 their sources are fetched, not versioned (scripts/blind.sh fetch <name>)

@@ -74,3 +74,12 @@ ports/Gen/LendingProtocol/
 gen/models/lending-protocol.json
 docs/blind/lending-protocol/
 programs/elf/v0/lending-protocol.so
+
+# Derived from the WALIEN pool (alien-id/market-sol-contract, MIT), whose `orca_math` module comes
+# from Orca Whirlpools under the Orca License (NOTICE): its config, model, generated port, the
+# agents' handlers, the trial's reports and its deployed ELF stay local
+blind/walien-pool.json
+ports/Gen/WalienPool/
+gen/models/walien-pool.json
+docs/blind/walien-pool/
+programs/elf/v0/walien-pool.so

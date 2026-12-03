@@ -40,5 +40,11 @@
   "file": "programs/elf/v0/ncn-snapshot.so",
   "elf_sha256": "04683d84eff32bac97fe6919d4d9dd08379d7f80de6ff29740d271b8f4424545",
   "source": "solana-foundation/solana-governance @2cc40ba (Apache-2.0), ncn/programs/ncn-snapshot: OtterSec verified build (same hash)"
+ },
+ "walien-pool": {
+  "program_id": "HEBAUSMDyqBGbEr74ywsctAJJYiJpWarNWgRCyGgkffN",
+  "file": "programs/elf/v0/walien-pool.so",
+  "elf_sha256": "a24be30255ac541af46d9346f508eeddd94d655b50aa25a7548986cd58358992",
+  "source": "alien-id/market-sol-contract @3c453b4 (MIT; orca_math from Orca Whirlpools, Orca License: kept local): OtterSec verified build (same hash)"
  }
 }
