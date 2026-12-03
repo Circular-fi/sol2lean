@@ -763,6 +763,9 @@ pub struct ExploreReport {
     /// accounts made for a `zero` account (Anchor 0.14's `init`): owned by the program, all
     /// zeroes, as large as the largest of its type in the state
     pub zeroed_accounts_made: usize,
+    /// Token-2022 mints made (decimals 0 to 9, the explorer's key as authority): a call wants a
+    /// Token-2022 mint and the state has none
+    pub mints_made: usize,
 }
 
 impl ExploreReport {
@@ -802,6 +805,10 @@ pub struct Explorer<'a> {
     zeroed: BTreeMap<Address, usize>,
     /// the largest account of each type the state has held
     type_len: BTreeMap<String, usize>,
+    /// this round: the keys and integers each program account holds
+    own: BTreeMap<Address, (Vec<Address>, Vec<u128>)>,
+    /// Token-2022 mints to make before a call that names them: address → decimals
+    mint_make: BTreeMap<Address, u8>,
     pub report: ExploreReport,
 }
 
@@ -838,6 +845,8 @@ impl<'a> Explorer<'a> {
             token_accounts_owner: BTreeMap::new(),
             zeroed: BTreeMap::new(),
             type_len: BTreeMap::new(),
+            own: BTreeMap::new(),
+            mint_make: BTreeMap::new(),
             report,
         }
     }
@@ -883,6 +892,7 @@ impl<'a> Explorer<'a> {
     /// The program's accounts now: their values by field name, and their keys by type.
     fn harvest_state(&mut self, a: &LiteSVM, owned: &BTreeSet<Address>) {
         self.by_disc.clear();
+        self.own.clear();
         self.spool = Pool::default();
         for k in owned {
             let Some(acc) = a.get_account(k) else { continue };
@@ -895,6 +905,9 @@ impl<'a> Explorer<'a> {
             if let Some((name, v, _)) = self.model.decode_account(&acc.data) {
                 let n = self.type_len.entry(name.clone()).or_default();
                 *n = (*n).max(acc.data.len());
+                let (mut keys, mut nums) = (vec![], vec![]);
+                own_values(&v, &mut keys, &mut nums);
+                self.own.insert(*k, (keys, nums));
                 bump(self.spool.keys.entry(snake(&name)).or_default(), *k);
                 let ty = Ty::Def(name.clone());
                 self.spool.walk(&self.model, &snake(&name), &ty, &v);
@@ -1042,6 +1055,18 @@ impl<'a> Explorer<'a> {
                         for k in named.iter().filter(|k| pool.contains(k)).chain(pool.iter()) {
                             add(&mut c, *k)
                         }
+                        // the call passes Token-2022 and the state has no Token-2022 mint: mints
+                        // the explorer makes, one per decimals (a handler may require one)
+                        let wants_2022 = def.fields.iter().any(|g| g.kind == "Program" && g.inner.as_deref() == Some("Token2022"));
+                        let has_2022 = self.mints.iter().any(|m| self.token_accounts_owner.get(m) == Some(&crate::spl::TOKEN_2022_ID) && !self.mint_make.contains_key(m));
+                        if inner == "Mint" && wants_2022 && !has_2022 {
+                            for d in 0..=9u8 {
+                                let h = Sha256::digest([b"s2l-explore-mint".as_slice(), self.program.as_ref(), &[d]].concat());
+                                let k = Address::from(<[u8; 32]>::try_from(&h[..]).unwrap());
+                                self.mint_make.insert(k, d);
+                                c.push(k);
+                            }
+                        }
                     } else if inner == "ProgramData" {
                         add(&mut c, self.programdata());
                     } else {
@@ -1099,6 +1124,19 @@ impl<'a> Explorer<'a> {
     /// Lamports for the wallets that pay for an `init`, and the token accounts and `zero`
     /// accounts the call needs made (both sides alike).
     fn fund(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, s: &Assign) {
+        for k in &s.acc {
+            let Some(&d) = self.mint_make.get(k) else { continue };
+            if a.get_account(k).is_some() || b.get_account(k).is_some() {
+                continue;
+            }
+            let acc = crate::spl::account(a, crate::spl::TOKEN_2022_ID, crate::spl::mint_data(&self.payer, 1_000_000_000_000_000_000, d));
+            a.set_account(*k, acc.clone()).unwrap();
+            b.set_account(*k, acc).unwrap();
+            self.known.insert(*k);
+            self.mints.push(*k);
+            self.token_accounts_owner.insert(*k, crate::spl::TOKEN_2022_ID);
+            self.report.mints_made += 1;
+        }
         for k in &s.acc {
             let Some(&n) = self.zeroed.get(k) else { continue };
             if a.get_account(k).is_some() || b.get_account(k).is_some() {
@@ -1247,7 +1285,12 @@ impl<'a> Explorer<'a> {
         let depth = |o: &Out, logs: &[String]| match o {
             Out::Ok => 1000,
             Out::Body { code } => 500 + code.rsplit(':').next().and_then(|l| l.parse::<i32>().ok()).unwrap_or(0).min(400),
-            Out::Acct { name, .. } => 100 + field_index(name).unwrap_or(0) as i32,
+            // Anchor deserializes every account first (`Account…`, `InvalidProgram…` errors),
+            // then checks the constraints: a constraint error is deeper than any of the first pass
+            Out::Acct { name, code } => {
+                let pass = if code.starts_with("Account") || code.starts_with("InvalidProgram") { 0 } else { def.fields.len() as i32 };
+                100 + pass + field_index(name).unwrap_or(0) as i32
+            }
             Out::Other(_) if logs.iter().any(|l| l.ends_with(" invoke [2]")) => 450,
             Out::Other(_) => 60,
             Out::Decode => 10,
@@ -1321,7 +1364,10 @@ impl<'a> Explorer<'a> {
             if let Some(k) = unknown {
                 let n = pending.len();
                 for j in (0..def.fields.len()).rev() {
-                    if def.fields[j].init().is_some() || a.get_account(&s.acc[j]).is_none() {
+                    // an account to create, one that does not exist, or an unchecked one (the
+                    // accounts a program passes on to its CPIs: an ATA it creates in its handler)
+                    let unchecked = matches!(def.fields[j].kind.as_str(), "UncheckedAccount" | "AccountInfo");
+                    if def.fields[j].init().is_some() || a.get_account(&s.acc[j]).is_none() || (unchecked && s.acc[j] != k) {
                         let mut t = s.clone();
                         t.acc[j] = k;
                         pending.push(t);
@@ -1439,6 +1485,31 @@ impl<'a> Explorer<'a> {
                 }
             }
         };
+        // the keys and integers the call's own program accounts hold (an authority, a position's
+        // index): for the plain accounts and signers, and the integer arguments
+        let own = |v: &mut Vec<Assign>| {
+            for k in s.acc.iter().take(def.fields.len()) {
+                let Some((keys, nums)) = self.own.get(k) else { continue };
+                for (i, f) in def.fields.iter().enumerate() {
+                    if matches!(f.kind.as_str(), "Signer" | "AccountInfo" | "UncheckedAccount" | "SystemAccount") {
+                        for x in keys.iter().rev().filter(|x| **x != s.acc[i]) {
+                            let mut t = s.clone();
+                            t.acc[i] = *x;
+                            v.push(t);
+                        }
+                    }
+                }
+                for (j, (_, ty)) in def.args.iter().enumerate() {
+                    if matches!(ty, Some(Ty::U(_)) | Some(Ty::I(_))) {
+                        for n in nums.iter().rev().filter(|n| Val::N(**n) != s.args[j]) {
+                            let mut t = s.clone();
+                            t.args[j] = Val::N(*n);
+                            v.push(t);
+                        }
+                    }
+                }
+            }
+        };
         // pushed least promising first
         match out {
             Out::Acct { name, .. } => {
@@ -1469,6 +1540,7 @@ impl<'a> Explorer<'a> {
                 }
             }
         }
+        own(&mut v);
         tokens(&mut v);
         created(&mut v);
         v
@@ -1645,14 +1717,15 @@ impl<'a> Explorer<'a> {
         let never_ok = r.instructions.iter().filter(|x| x.history == 0 && !x.ok_rounds.is_empty()).count();
         let ok = r.instructions.iter().filter(|x| !x.ok_rounds.is_empty()).count();
         println!(
-            "explore: {probes} calls compared, {} divergence(s); {ok}/{} instructions succeeded at least once, {never_ok}/{} of those the history never runs ({}); wallets funded for an init: {}; token accounts made: {}; zero accounts made: {}",
+            "explore: {probes} calls compared, {} divergence(s); {ok}/{} instructions succeeded at least once, {never_ok}/{} of those the history never runs ({}); wallets funded for an init: {}; token accounts made: {}; zero accounts made: {}; Token-2022 mints made: {}",
             r.divergences.len(),
             r.instructions.len(),
             never.len(),
             never.join(", "),
             r.funded,
             r.token_accounts_made,
-            r.zeroed_accounts_made
+            r.zeroed_accounts_made,
+            r.mints_made
         );
         if !r.known_gaps.is_empty() {
             println!("explore: explained by a known gap: {:?}", r.known_gaps);
@@ -1668,6 +1741,26 @@ impl<'a> Explorer<'a> {
 
 /// The address of a token account the explorer makes for (mint, owner), outside any constraint
 /// on the address itself.
+/// The keys and integers a decoded value holds, each once.
+fn own_values(v: &Val, keys: &mut Vec<Address>, nums: &mut Vec<u128>) {
+    match v {
+        Val::K(k) => {
+            let k = Address::from(*k);
+            if !keys.contains(&k) && k != Address::default() {
+                keys.push(k)
+            }
+        }
+        Val::N(n) => {
+            if !nums.contains(n) {
+                nums.push(*n)
+            }
+        }
+        Val::L(xs) => xs.iter().for_each(|x| own_values(x, keys, nums)),
+        Val::O(Some(x)) => own_values(x, keys, nums),
+        _ => {}
+    }
+}
+
 fn synth_address(mint: &Address, owner: &Address) -> Address {
     let h = Sha256::digest([b"s2l-explore-token".as_slice(), mint.as_ref(), owner.as_ref()].concat());
     Address::from(<[u8; 32]>::try_from(&h[..]).unwrap())
