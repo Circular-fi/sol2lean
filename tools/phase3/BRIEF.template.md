@@ -69,6 +69,9 @@ data are compared exactly.
 **Writing an account of this program: write its record cells, not the account's bytes.**
 
 - `exit` serializes every `mut` / `init` record after your handler, as Anchor's `exit` does.
+  From Anchor 0.27 it skips an account the handler closed, as Anchor does: one owned by the System
+  program with no data (`anchorIsClosed`). A Rust `account.close(dest)?` in the handler body is
+  `anchorClosePanic acc dest` (0.27–0.32) or `anchorClose acc dest` (1.x); nothing else is needed.
 - To set a `Pubkey` or `Vec` field, point its cell(s) at the new bytes (an argument's cells, a key
   pointer, a buffer you filled).
   - The bytes must still exist when `exit` runs, after your handler returns. A `stackAlloc`
@@ -95,6 +98,14 @@ Errors and panics:
   e.g. `SolanaM.require ok Err.invalidAccountData`.
 - A Rust panic (index out of bounds, `unwrap` on `None`, arithmetic overflow when the build checks
   it, see `rust/Cargo.toml` and `rust/workspace-Cargo.toml` `overflow-checks`) is `rustPanic`.
+- **Error code 0 is success once compiled.** lean-svm returns an error's code as the program's
+  result, so `SolanaM.fail 0` (or a computed code that can be 0) fails in Lean but is `pure ()` in
+  the compiled program: the caller goes on, and so does `exit`. Never fail with 0. To end early,
+  return a flag from the helper and branch on it.
+
+Return values: a handler whose Rust returns `Result<T>` with `T` other than `()` sets the return
+data to `T`'s Borsh bytes (Anchor does it after the handler, before `exit`). The generated code
+does not: call `setReturnData ptr len` at the end of the handler.
 
 Arithmetic and time (`Sol2Lean.Num`):
 
@@ -174,7 +185,9 @@ Other building blocks:
 
 ## Lean pitfalls
 
-- `rec` is a keyword (`let rec`): do not name a variable `rec`.
+- `rec` (`let rec`) and `calc` are keywords: do not name a variable `rec` or `calc`.
+- Arithmetic that mixes a `Ptr`, numerals and `UInt64` values (`t + 32 - 8 * (s >>> 6)`) may not
+  elaborate: annotate it (`(t + 32 - 8 * (s >>> 6) : UInt64)`).
 - A nested `(← e)` runs **before the whole `do` statement** that contains it:
   - in a term-level `if`: `let x ← if p == 0 then pure 0 else pure (← loadU64 p 0)` loads from
     `p` when `p == 0` too;
@@ -191,7 +204,8 @@ It accepts first-order code over `UInt64` / `UInt8` / `Ptr` in the `SolanaM` mon
 
 - `let`, `←`, `if`, `match` on scalars, calls;
 - **no closures, no lambdas, no heap allocation, no `String` / `List` / arrays at runtime**;
-- `UInt8.shiftRight` is refused (compute in `UInt64`);
+- `UInt8.shiftRight` is refused (compute in `UInt64`), and so is `~~~` (`complement`): write
+  `x ^^^ 0xFFFFFFFFFFFFFFFF`;
 - recursion only in the fuel style of the library:
   ```lean
   def loop (p : Ptr) (n : UInt64) : SolanaM Unit := do
@@ -204,7 +218,9 @@ It accepts first-order code over `UInt64` / `UInt8` / `Ptr` in the `SolanaM` mon
   ```
   `fuel_dec` is in `Sol2Lean.Borsh`.
 - `UInt64` arithmetic wraps: check overflows yourself where Rust does;
-- 128-bit helpers are in `Sol2Lean.U128`;
+- 128-bit helpers are in `Sol2Lean.U128`. There is no 256-bit type: a 128 × 128-bit product or a
+  256-bit division (a `U256` `mul_div`) is yours to write. `F64.mulHi` gives the high 64 bits of a
+  64 × 64-bit product;
 - **no `Float`**: Rust's `f64` runs as soft-float in sBPF (IEEE 754, round to nearest, ties to
   even), and a float stored in an account must be reproduced bit for bit. `Sol2Lean.Float` does it
   on `f64` bit patterns held in `UInt64`: `f64OfU64` / `f64OfI64` (`as f64`), `f64Add`, `f64Sub`,

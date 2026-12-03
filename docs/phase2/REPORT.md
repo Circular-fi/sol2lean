@@ -133,7 +133,8 @@ these seven programs.
   `execute_transaction` calls it before its CPI, so that `exit` writes back the pre-CPI state,
   as Rust does. Gate 0c's snapshot is now one generated call.
 - **`exit`.** Every `mut` / `init` record is re-serialized in field order; a `close` field is
-  closed instead. Serialization is **in place** when every borrowed field is already at its final
+  closed instead. From Anchor 0.27, an account the handler closed (System-owned, no data) is
+  skipped, as `Account::exit` does; this came after blind trial 3 (docs/blind/REPORT-3.md). Serialization is **in place** when every borrowed field is already at its final
   offset, which is the common case (unchanged fields are not copied at all). It goes through a
   scratch buffer only when fields move. An earlier version always used the scratch buffer and
   failed on 16–32 KB accounts that Rust serializes fine. The multisig's large-account probes

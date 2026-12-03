@@ -143,7 +143,31 @@ fn constraints(c: &a::ConstraintGroup) -> Vec<Constraint> {
     out
 }
 
-fn field(af: &a::AccountField) -> Field {
+/// `use … as Alias` renames in the crate: alias → the name it renames. An alias given two
+/// different names in different files is left out (ambiguous).
+fn use_renames(tree: &syn::UseTree, out: &mut std::collections::BTreeMap<String, Option<String>>) {
+    match tree {
+        syn::UseTree::Path(p) => use_renames(&p.tree, out),
+        syn::UseTree::Group(g) => g.items.iter().for_each(|t| use_renames(t, out)),
+        syn::UseTree::Rename(r) => {
+            let (alias, name) = (r.rename.to_string(), r.ident.to_string());
+            let e = out.entry(alias).or_insert_with(|| Some(name.clone()));
+            if e.as_deref() != Some(name.as_str()) {
+                *e = None;
+            }
+        }
+        _ => {}
+    }
+}
+
+fn field(af: &a::AccountField, aliases: &std::collections::BTreeMap<String, Option<String>>) -> Field {
+    let field = field_raw(af);
+    // `InterfaceAccount<'info, Token2022Mint>` with `use token_interface::Mint as Token2022Mint`
+    let inner = field.inner.map(|i| aliases.get(&i).cloned().flatten().unwrap_or(i));
+    Field { inner, ..field }
+}
+
+fn field_raw(af: &a::AccountField) -> Field {
     match af {
         a::AccountField::CompositeField(c) => Field {
             name: c.ident.to_string(),
@@ -234,6 +258,14 @@ fn single_expr_fn(sig: &syn::Signature, block: &syn::Block) -> Option<Fn> {
 pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
     let ctx = a::parser::context::CrateContext::parse(lib_rs)?;
     let mut m = Model { anchor: anchor.into(), parser: "anchor-syn 1.2.2".into(), ..Default::default() };
+    let mut aliases = std::collections::BTreeMap::new();
+    for module in ctx.modules() {
+        for item in module.items() {
+            if let syn::Item::Use(u) = item {
+                use_renames(&u.tree, &mut aliases);
+            }
+        }
+    }
     for module in ctx.modules() {
         for item in module.items() {
             match item {
@@ -283,7 +315,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 .map(|x| x.parse_args_with(syn::punctuated::Punctuated::<syn::FnArg, syn::Token![,]>::parse_terminated))
                 .transpose()?
                 .map(|p| args_of(p.into_iter()));
-            m.accounts.insert(st.ident.to_string(), AccountsStruct { ix_args, fields: acc.fields.iter().map(field).collect() });
+            m.accounts.insert(st.ident.to_string(), AccountsStruct { ix_args, fields: acc.fields.iter().map(|f| field(f, &aliases)).collect() });
         } else {
             let attr = ["account", "event", "zero_copy"].iter().find(|n| has_attr(&st.attrs, n)).map(|x| x.to_string());
             if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {

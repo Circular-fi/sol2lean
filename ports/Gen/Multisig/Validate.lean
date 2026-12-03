@@ -41,7 +41,8 @@ namespace Gen.Multisig
 
 /-- `CreateMultisig::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateMultisig (ctx : Ptr) : SolanaM Unit := do
-  Multisig.exit (← loadU64 ctx 0) (ctx + 8)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then Multisig.exit a0 (ctx + 8)
 
 /-- `transaction`: its constraints, in codegen order. -/
 @[noinline] def conCreateTransaction_transaction (ctx progId : Ptr) : SolanaM Unit := do
@@ -92,7 +93,8 @@ namespace Gen.Multisig
 
 /-- `CreateTransaction::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateTransaction (ctx : Ptr) : SolanaM Unit := do
-  Transaction.exit (← loadU64 ctx 8) (ctx + 64)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Transaction.exit a0 (ctx + 64)
 
 /-- `transaction`: its constraints, in codegen order. -/
 @[noinline] def conApprove_transaction (ctx progId : Ptr) : SolanaM Unit := do
@@ -128,7 +130,8 @@ namespace Gen.Multisig
 
 /-- `Approve::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitApprove (ctx : Ptr) : SolanaM Unit := do
-  Transaction.exit (← loadU64 ctx 8) (ctx + 64)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Transaction.exit a0 (ctx + 64)
 
 /-- `multisig`: its constraints, in codegen order. -/
 @[noinline] def conSetOwners_multisig (ctx progId : Ptr) : SolanaM Unit := do
@@ -176,7 +179,8 @@ namespace Gen.Multisig
 
 /-- `Auth::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSetOwners (ctx : Ptr) : SolanaM Unit := do
-  Multisig.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then Multisig.exit a0 (ctx + 16)
 
 /-- `multisig`: its constraints, in codegen order. -/
 @[noinline] def conChangeThreshold_multisig (ctx progId : Ptr) : SolanaM Unit := do
@@ -220,7 +224,8 @@ namespace Gen.Multisig
 
 /-- `Auth::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitChangeThreshold (ctx : Ptr) : SolanaM Unit := do
-  Multisig.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then Multisig.exit a0 (ctx + 16)
 
 /-- `multisig_signer`: its constraints, in codegen order. -/
 @[noinline] def conExecuteTransaction_multisig_signer (ctx progId : Ptr) : SolanaM Unit := do
@@ -267,6 +272,7 @@ namespace Gen.Multisig
 
 /-- `ExecuteTransaction::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitExecuteTransaction (ctx : Ptr) : SolanaM Unit := do
-  Transaction.exit (← loadU64 ctx 16) (ctx + 64)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then Transaction.exit a0 (ctx + 64)
 
 end Gen.Multisig

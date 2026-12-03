@@ -106,8 +106,10 @@ namespace Gen.TruthNet
 
 /-- `JoinNetwork::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitJoinNetwork (ctx : Ptr) : SolanaM Unit := do
-  UserRecord.exit (← loadU64 ctx 0) (ctx + 32)
-  Vault.exit (← loadU64 ctx 8) (ctx + 80)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then UserRecord.exit a0 (ctx + 32)
+  let a2 ← loadU64 ctx 8
+  if !(← anchorIsClosed a2) then Vault.exit a2 (ctx + 80)
 
 /-- `vault`: its constraints, in codegen order. -/
 @[noinline] def conLeaveNetwork_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -316,9 +318,12 @@ namespace Gen.TruthNet
 
 /-- `CreateQuestion::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateQuestion (ctx : Ptr) : SolanaM Unit := do
-  QuestionCounter.exit (← loadU64 ctx 0) (ctx + 40)
-  Question.exit (← loadU64 ctx 8) (ctx + 56)
-  Vault.exit (← loadU64 ctx 16) (ctx + 336)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then QuestionCounter.exit a0 (ctx + 40)
+  let a2 ← loadU64 ctx 8
+  if !(← anchorIsClosed a2) then Question.exit a2 (ctx + 56)
+  let a4 ← loadU64 ctx 16
+  if !(← anchorIsClosed a4) then Vault.exit a4 (ctx + 336)
 
 /-- `question`: its constraints, in codegen order. -/
 @[noinline] def conDeleteExpiredQuestion_question (ctx progId : Ptr) : SolanaM Unit := do
@@ -425,7 +430,8 @@ namespace Gen.TruthNet
 
 /-- `FinalizeVoting::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitFinalizeVoting (ctx : Ptr) : SolanaM Unit := do
-  Question.exit (← loadU64 ctx 0) (ctx + 8)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 8)
 
 /-- `question_counter`: its constraints, in codegen order. -/
 @[noinline] def conInitializeCounter_question_counter (ctx progId : Ptr) : SolanaM Unit := do
@@ -484,7 +490,8 @@ namespace Gen.TruthNet
 
 /-- `InitializeCounter::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitializeCounter (ctx : Ptr) : SolanaM Unit := do
-  QuestionCounter.exit (← loadU64 ctx 0) (ctx + 24)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then QuestionCounter.exit a0 (ctx + 24)
 
 /-- `voter_record`: its constraints, in codegen order. -/
 @[noinline] def conCreateVoterRecord_voter_record (ctx progId : Ptr) : SolanaM Unit := do
@@ -566,8 +573,10 @@ namespace Gen.TruthNet
 
 /-- `CreateVoterRecord::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateVoterRecord (ctx : Ptr) : SolanaM Unit := do
-  Question.exit (← loadU64 ctx 0) (ctx + 32)
-  VoterRecord.exit (← loadU64 ctx 8) (ctx + 312)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 32)
+  let a2 ← loadU64 ctx 8
+  if !(← anchorIsClosed a2) then VoterRecord.exit a2 (ctx + 312)
 
 /-- `voter_record`: its constraints, in codegen order. -/
 @[noinline] def conCommitVote_voter_record (ctx progId : Ptr) : SolanaM Unit := do
@@ -675,8 +684,10 @@ namespace Gen.TruthNet
 
 /-- `CommitVote::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCommitVote (ctx : Ptr) : SolanaM Unit := do
-  Question.exit (← loadU64 ctx 0) (ctx + 40)
-  VoterRecord.exit (← loadU64 ctx 8) (ctx + 320)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 40)
+  let a2 ← loadU64 ctx 8
+  if !(← anchorIsClosed a2) then VoterRecord.exit a2 (ctx + 320)
 
 /-- `question`: its constraints, in codegen order. -/
 @[noinline] def conRevealVote_question (ctx progId : Ptr) : SolanaM Unit := do
@@ -765,9 +776,12 @@ namespace Gen.TruthNet
 
 /-- `RevealVote::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitRevealVote (ctx : Ptr) : SolanaM Unit := do
-  Question.exit (← loadU64 ctx 0) (ctx + 32)
-  VoterRecord.exit (← loadU64 ctx 8) (ctx + 312)
-  UserRecord.exit (← loadU64 ctx 16) (ctx + 384)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 32)
+  let a2 ← loadU64 ctx 8
+  if !(← anchorIsClosed a2) then VoterRecord.exit a2 (ctx + 312)
+  let a4 ← loadU64 ctx 16
+  if !(← anchorIsClosed a4) then UserRecord.exit a4 (ctx + 384)
 
 /-- `voter`: its constraints, in codegen order. -/
 @[noinline] def conClaimReward_voter (ctx progId : Ptr) : SolanaM Unit := do
@@ -892,9 +906,12 @@ namespace Gen.TruthNet
 /-- `ClaimReward::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitClaimReward (ctx : Ptr) : SolanaM Unit := do
   anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 0)
-  Question.exit (← loadU64 ctx 16) (ctx + 128)
-  UserRecord.exit (← loadU64 ctx 24) (ctx + 408)
-  Vault.exit (← loadU64 ctx 32) (ctx + 456)
+  let a1 ← loadU64 ctx 16
+  if !(← anchorIsClosed a1) then Question.exit a1 (ctx + 128)
+  let a3 ← loadU64 ctx 24
+  if !(← anchorIsClosed a3) then UserRecord.exit a3 (ctx + 408)
+  let a5 ← loadU64 ctx 32
+  if !(← anchorIsClosed a5) then Vault.exit a5 (ctx + 456)
 
 /-- `question`: its constraints, in codegen order. -/
 @[noinline] def conDrainUnclaimedReward_question (ctx progId : Ptr) : SolanaM Unit := do
@@ -969,8 +986,10 @@ namespace Gen.TruthNet
 
 /-- `DrainUnclaimedReward::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitDrainUnclaimedReward (ctx : Ptr) : SolanaM Unit := do
-  Question.exit (← loadU64 ctx 0) (ctx + 32)
-  Vault.exit (← loadU64 ctx 8) (ctx + 312)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 32)
+  let a2 ← loadU64 ctx 8
+  if !(← anchorIsClosed a2) then Vault.exit a2 (ctx + 312)
 
 /-- `voter_record`: its constraints, in codegen order. -/
 @[noinline] def conReclaimCommitOrLoserRent_voter_record (ctx progId : Ptr) : SolanaM Unit := do
@@ -1045,7 +1064,8 @@ namespace Gen.TruthNet
 /-- `ReclaimCommitOrLoserRent::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitReclaimCommitOrLoserRent (ctx : Ptr) : SolanaM Unit := do
   anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 8)
-  Question.exit (← loadU64 ctx 16) (ctx + 96)
+  let a1 ← loadU64 ctx 16
+  if !(← anchorIsClosed a1) then Question.exit a1 (ctx + 96)
 
 /-- `from`: its constraints, in codegen order. -/
 @[noinline] def conIdlCreateAccount_from (ctx progId : Ptr) : SolanaM Unit := do
@@ -1148,7 +1168,8 @@ namespace Gen.TruthNet
 
 /-- `IdlCreateBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateBuffer (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlWrite_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -1198,7 +1219,8 @@ namespace Gen.TruthNet
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlWrite (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
 
 /-- `buffer`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetBuffer_buffer (ctx progId : Ptr) : SolanaM Unit := do
@@ -1255,8 +1277,10 @@ namespace Gen.TruthNet
 
 /-- `IdlSetBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetBuffer (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 24)
-  IdlAccount.exit (← loadU64 ctx 8) (ctx + 40)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  let a2 ← loadU64 ctx 8
+  if !(← anchorIsClosed a2) then IdlAccount.exit a2 (ctx + 40)
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetAuthority_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -1302,7 +1326,8 @@ namespace Gen.TruthNet
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetAuthority (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
 
 /-- `account`: its constraints, in codegen order. -/
 @[noinline] def conIdlCloseAccount_account (ctx progId : Ptr) : SolanaM Unit := do
@@ -1410,6 +1435,7 @@ namespace Gen.TruthNet
 
 /-- `IdlResizeAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlResizeAccount (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 24)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
 
 end Gen.TruthNet

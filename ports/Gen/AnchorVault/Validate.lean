@@ -102,7 +102,8 @@ namespace Gen.AnchorVault
 
 /-- `Initialize::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitialize (ctx : Ptr) : SolanaM Unit := do
-  Vault.exit (← loadU64 ctx 16) (ctx + 56)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then Vault.exit a0 (ctx + 56)
 
 /-- `vault`: its constraints, in codegen order. -/
 @[noinline] def conDeposit_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -192,7 +193,8 @@ namespace Gen.AnchorVault
 
 /-- `Move::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitDeposit (ctx : Ptr) : SolanaM Unit := do
-  Vault.exit (← loadU64 ctx 16) (ctx + 48)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then Vault.exit a0 (ctx + 48)
 
 /-- `vault`: its constraints, in codegen order. -/
 @[noinline] def conWithdraw_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -282,7 +284,8 @@ namespace Gen.AnchorVault
 
 /-- `Move::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitWithdraw (ctx : Ptr) : SolanaM Unit := do
-  Vault.exit (← loadU64 ctx 16) (ctx + 48)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then Vault.exit a0 (ctx + 48)
 
 /-- `from`: its constraints, in codegen order. -/
 @[noinline] def conIdlCreateAccount_from (ctx progId : Ptr) : SolanaM Unit := do
@@ -385,7 +388,8 @@ namespace Gen.AnchorVault
 
 /-- `IdlCreateBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateBuffer (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlWrite_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -435,7 +439,8 @@ namespace Gen.AnchorVault
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlWrite (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
 
 /-- `buffer`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetBuffer_buffer (ctx progId : Ptr) : SolanaM Unit := do
@@ -492,8 +497,10 @@ namespace Gen.AnchorVault
 
 /-- `IdlSetBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetBuffer (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 24)
-  IdlAccount.exit (← loadU64 ctx 8) (ctx + 40)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  let a2 ← loadU64 ctx 8
+  if !(← anchorIsClosed a2) then IdlAccount.exit a2 (ctx + 40)
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetAuthority_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -539,7 +546,8 @@ namespace Gen.AnchorVault
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetAuthority (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
 
 /-- `account`: its constraints, in codegen order. -/
 @[noinline] def conIdlCloseAccount_account (ctx progId : Ptr) : SolanaM Unit := do
@@ -647,6 +655,7 @@ namespace Gen.AnchorVault
 
 /-- `IdlResizeAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlResizeAccount (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 24)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
 
 end Gen.AnchorVault

@@ -53,11 +53,30 @@ def api_reference():
             continue
         src = open(os.path.join(ROOT, "ports", "Sol2Lean", f + ".lean")).read()
         out.append(f"\n### Sol2Lean.{f}\n")
+        # the namespace each definition sits in, relative to `Sol2Lean` (handlers `open Sol2Lean`):
+        # `F64.mulHi`, `A014.chkMut`
+        scopes = [(m.start(), m.group(1), m.group(2))
+                  for m in re.finditer(r"^(namespace|end) (\S+)[ \t]*$", src, re.M)]
+
+        def qualifier(pos):
+            st = []
+            for p, kind, name in scopes:
+                if p >= pos:
+                    break
+                if kind == "namespace":
+                    st.append(name)
+                elif st and st[-1] == name:
+                    st.pop()
+            parts = ".".join(st).split(".") if st else []
+            if parts[:1] == ["Sol2Lean"]:
+                parts = parts[1:]
+            return "".join(p + "." for p in parts)
+
         for m in re.finditer(r"(/--(?:(?!-/).)*-/\s*)?(@\[[a-z]+\]\s*)?(def|abbrev) ([^\n]*(?:\n    [^\n]*)*)", src, re.S):
             doc = (m.group(1) or "").strip()
-            sig = m.group(4).split(":=")[0].strip()
+            sig = qualifier(m.start()) + m.group(4).split(":=")[0].strip()
             sig = re.sub(r"\s+", " ", sig)
-            if sig.startswith("dupLoop") or sig.startswith("div58") or sig.startswith("b58") or sig.startswith("utf8Loop"):
+            if m.group(4).startswith(("dupLoop", "div58", "b58", "utf8Loop")):
                 continue
             doc = re.sub(r"\s+", " ", doc.removeprefix("/--").removesuffix("-/")).strip()
             out.append(f"- `{sig}`" + (f" — {doc}" if doc else ""))

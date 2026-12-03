@@ -40,6 +40,21 @@ namespace Sol2Lean
 @[noinline] def chkSystemAccount (acc : AccountView) : SolanaM Unit := do
   requireA (← isSystemKey (AccountView.ownerPtr acc)) AErr.accountNotSystemOwned
 
+/-- `anchor_lang::common::is_closed` (Anchor 0.27+): owned by the System program, no data.
+    `Account::exit` and `AccountLoader::exit` skip such an account: the handler closed it. -/
+@[noinline] def anchorIsClosed (acc : AccountView) : SolanaM Bool := do
+  let sys ← isSystemKey (AccountView.ownerPtr acc)
+  let n ← AccountView.dataLen acc
+  return sys && n == 0
+
+/-- `Sysvar<'info, Rent>`: key `SysvarRent111111111111111111111111111111111` and a
+    bincode-decodable `Rent` (17 bytes), else `AccountSysvarMismatch` (`Sysvar::from_account_info`
+    maps the sysvar's `InvalidArgument`). -/
+@[noinline] def chkSysvarRent (acc : AccountView) : SolanaM Unit := do
+  let ok ← keyIs (AccountView.keyPtr acc) 0x515c2c1917d5a706 0x7ff14a3d4cc98c21 0x44fda19b08eeda58 0x000000008ad9dbe3
+  requireA ok AErr.accountSysvarMismatch
+  requireA ((← AccountView.dataLen acc) >= 17) AErr.accountSysvarMismatch
+
 /-- Shared prefix of `Account::try_from` / `InterfaceAccount::try_from`:
     a System-owned account with 0 lamports is `AccountNotInitialized`. -/
 @[inline] def chkInitialized (acc : AccountView) : SolanaM Unit := do
@@ -114,13 +129,21 @@ namespace Sol2Lean
   let ok ← unpackTokenAccountBase (AccountView.dataPtr acc)
   SolanaM.require ok Err.uninitializedAccount
 
-/-- Token-2022 `StateWithExtensions::unpack` length rules for a base of `baseLen` bytes and
-    account type `acctType` (1 = Mint, 2 = Account): `len < baseLen` or `len == 355` (multisig)
-    is `InvalidAccountData`; a longer account needs its type byte at offset 165.
-    APPROXIMATION: TLV entries are not walked (see docs/phase0/CATALOG.md). -/
-@[inline] def chkExtLen (acc : AccountView) (baseLen acctType : UInt64) : SolanaM Unit := do
+/-- Token-2022 `StateWithExtensions::unpack`, before the base (`check_min_len_and_not_multisig`):
+    `len < baseLen` or `len == 355` (multisig) is `InvalidAccountData`. -/
+@[inline] def chkExtLen (acc : AccountView) (baseLen : UInt64) : SolanaM Unit := do
   let dlen ← AccountView.dataLen acc
   SolanaM.require (dlen >= baseLen && dlen != 355) Err.invalidAccountData
+
+/-- `StateWithExtensions::unpack`, after the base (`unpack_tlv_data`): an account longer than its
+    base of `baseLen` bytes needs the account type `acctType` (1 = Mint, 2 = Account) at offset
+    165, else `InvalidAccountData`. The base comes first: a zeroed account is
+    `UninitializedAccount`, whatever its length.
+    APPROXIMATION: the mint's zero padding (bytes 82..165), the TLV area's minimum length (1 or 2
+    bytes, by spl-token-2022 version) and the TLV entries are not checked. Only Token-2022 writes
+    these bytes, after it has initialized the base (see docs/phase0/CATALOG.md). -/
+@[inline] def chkExtType (acc : AccountView) (baseLen acctType : UInt64) : SolanaM Unit := do
+  let dlen ← AccountView.dataLen acc
   if dlen > baseLen then
     SolanaM.require (dlen > 165) Err.invalidAccountData
     let t ← AccountView.readDataU8 acc 165
@@ -131,18 +154,20 @@ namespace Sol2Lean
   chkInitialized acc
   let o := AccountView.ownerPtr acc
   requireA ((← isTokenKey o) || (← isToken2022Key o)) AErr.accountOwnedByWrongProgram
-  chkExtLen acc 82 1
+  chkExtLen acc 82
   let ok ← unpackMintBase (AccountView.dataPtr acc)
   SolanaM.require ok Err.uninitializedAccount
+  chkExtType acc 82 1
 
 /-- `InterfaceAccount<'info, token_interface::TokenAccount>`. -/
 @[noinline] def chkIfaceTokenAccount (acc : AccountView) : SolanaM Unit := do
   chkInitialized acc
   let o := AccountView.ownerPtr acc
   requireA ((← isTokenKey o) || (← isToken2022Key o)) AErr.accountOwnedByWrongProgram
-  chkExtLen acc 165 2
+  chkExtLen acc 165
   let ok ← unpackTokenAccountBase (AccountView.dataPtr acc)
   SolanaM.require ok Err.uninitializedAccount
+  chkExtType acc 165 2
 
 /-! ### Field accessors of SPL state -/
 

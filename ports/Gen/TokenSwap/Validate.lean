@@ -71,7 +71,8 @@ namespace Gen.TokenSwap
 
 /-- `CreateAmm::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateAmm (ctx : Ptr) : SolanaM Unit := do
-  Amm.exit (← loadU64 ctx 0) (ctx + 32)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then Amm.exit a0 (ctx + 32)
 
 /-- `pool`: its constraints, in codegen order. -/
 @[noinline] def conCreatePool_pool (ctx progId : Ptr) : SolanaM Unit := do
@@ -272,7 +273,8 @@ namespace Gen.TokenSwap
 
 /-- `CreatePool::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreatePool (ctx : Ptr) : SolanaM Unit := do
-  Pool.exit (← loadU64 ctx 8) (ctx + 120)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Pool.exit a0 (ctx + 120)
 
 /-- `depositor_account_liquidity`: its constraints, in codegen order. -/
 @[noinline] def conDepositLiquidity_depositor_account_liquidity (ctx progId : Ptr) : SolanaM Unit := do

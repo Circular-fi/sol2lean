@@ -147,7 +147,8 @@ namespace Gen.Escrow
 
 /-- `MakeOffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitMakeOffer (ctx : Ptr) : SolanaM Unit := do
-  Offer.exit (← loadU64 ctx 32) (ctx + 72)
+  let a0 ← loadU64 ctx 32
+  if !(← anchorIsClosed a0) then Offer.exit a0 (ctx + 72)
 
 /-- `taker_token_account_a`: its constraints, in codegen order. -/
 @[noinline] def conTakeOffer_taker_token_account_a (ctx progId : Ptr) : SolanaM Unit := do

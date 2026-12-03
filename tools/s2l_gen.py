@@ -1040,7 +1040,11 @@ class Gen:
                 pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(w)]
                 return v, "key"
             if c:
-                return self.lower(Parser(c["expr"]).parse(), env, pre, want)
+                expr = c["expr"]
+                if len(p) >= 2 and self.m["consts"].get(name) is c:
+                    # an associated constant (`GlobalConfig::SIZE`): `Self` is its type
+                    expr = re.sub(r"\bSelf\b", p[-2], expr)
+                return self.lower(Parser(self.rust_sizes(expr)).parse(), env, pre, want)
             raise Unsupported(f"name {name}")
         if k == "field":
             base, f = e[1], e[2]
@@ -1396,6 +1400,8 @@ class Gen:
         elif k == "Sysvar":
             if inner == "Rent" and P == "0.14":
                 out += self.check(ixn, name, "sysvar-rent", "InvalidArgument", f"  A014.chkRentSysvar {a}")
+            elif inner == "Rent":
+                out += self.check(ixn, name, "sysvar-rent", "AccountSysvarMismatch", f"  chkSysvarRent {a}")
             else:
                 raise Unsupported(f"Sysvar<{inner}>")
         elif k in ("UncheckedAccount", "AccountInfo"):
@@ -1584,6 +1590,8 @@ class Gen:
             return self.init_ata(ixn, f, c, a, env)
         if c["init_kind"] == "mint":
             return self.init_mint(ixn, f, c, a, env)
+        if c["init_kind"] == "token":
+            return self.init_token(ixn, f, c, a, env)
         if c["init_kind"] != "program":
             raise Unsupported(f"init of kind {c['init_kind']}")
         rt = self.record_type(f)
@@ -1672,6 +1680,38 @@ class Gen:
                               f"  chkAssociatedInit {a} {wallet} {mint} {tok}")
             return out
         return self.check(ixn, name, "init", "ATA Create / token account deserialization", [f"  {create}", f"  {self.token_deser(f, a)}"])
+
+    def init_token(self, ixn, f, c, a, env):
+        """`init` + `token::mint`, `token::authority` (0.29–0.32 codegen): the account created owned
+        by the token program (PDA-signed when `seeds`) with the space the mint asks for
+        (`anchorInitTokenAccount`), `InitializeAccount3`, then `try_from_unchecked`."""
+        name = f["name"]
+        if self.prof_name != "0.32" or c["if_needed"] or set(c["args"]) - {"authority", "mint", "token_program"}:
+            raise Unsupported("token init other than 0.29–0.32 init + mint + authority")
+        payer = env["accounts"][c["payer"]]
+        tok = self.tok_program(c, env)
+        auth, mint = self.acct_ref(c["args"]["authority"], env), self.acct_ref(c["args"]["mint"], env)
+        out, signer = [], "0"
+        sd = c.get("seeds")
+        if sd and (sd.get("program") or sd["list"] is None):
+            raise Unsupported("token init with seeds::program or a seeds expression")
+        if sd:
+            lines = []
+            n = self.seeds_buffer(sd["list"], env, lines)
+            pda = f"(sd + {16 * (n + 1)})"
+            out += lines + [f"  let bump ← findPda sd {n} progId {pda}", f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
+            cmp = [f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}"]
+            if sd.get("bump"):
+                bx, _ = self.lower(Parser(sd["bump"]).parse(), env, cmp)
+                cmp.append(f"  requireA (bump.toUInt64 == ({bx})) {self.err('constraintSeeds')}")
+            out += self.check(ixn, name, "init-seeds", "constraintSeeds", cmp)
+            out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
+                    "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
+            signer = "signer"
+        out += self.check(ixn, name, "init", "system CreateAccount / InitializeAccount3 / token account deserialization", [
+            f"  anchorInitTokenAccount {env['system']} {payer} {a} {mint} {tok} (AccountView.keyPtr {auth}) {signer}",
+            f"  {self.token_deser(f, a)}"])
+        return out
 
     def init_mint(self, ixn, f, c, a, env):
         """`init` + `mint::decimals`, `mint::authority` (1.x): the account is created owned by the
@@ -1896,7 +1936,9 @@ class Gen:
                 L += field_constraints(f)
         L.append("")
         L = pre_defs + L
-        # exit: re-serialize every `mut` / `init` record, in field order
+        # exit: re-serialize every `mut` / `init` record, in field order. From Anchor 0.27,
+        # `Account::exit` / `AccountLoader::exit` skip an account the handler closed (`is_closed`:
+        # System-owned, no data); 0.14's `ProgramAccount::exit` always serializes.
         L.append(f"/-- `{ix['accounts']}::exit`: serialize every mutable account record, in field order. -/")
         L.append(f"@[noinline] def exit{n} (ctx : Ptr) : SolanaM Unit := do")
         ex = []
@@ -1906,7 +1948,12 @@ class Gen:
             if close:
                 ex.append(f"  {self.p['close_fn']} (← loadU64 ctx {lay[f['name']]}) (← loadU64 ctx {lay[close['sol_dest']]})")
             elif rt and self.T.defs[rt].get("attr") != "builtin" and any(c["kind"] in ("mut", "init", "zeroed") for c in f["constraints"]):
-                ex.append(f"  {rt}.exit (← loadU64 ctx {lay[f['name']]}) (ctx + {lay[f['name'] + 'Rec']})")
+                if self.prof_name == "0.14":
+                    ex.append(f"  {rt}.exit (← loadU64 ctx {lay[f['name']]}) (ctx + {lay[f['name'] + 'Rec']})")
+                else:
+                    v = f"a{len(ex)}"
+                    ex += [f"  let {v} ← loadU64 ctx {lay[f['name']]}",
+                           f"  if !(← anchorIsClosed {v}) then {rt}.exit {v} (ctx + {lay[f['name'] + 'Rec']})"]
         L += ex or ["  pure ()"]
         L.append("")
         return L

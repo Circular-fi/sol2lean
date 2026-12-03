@@ -86,6 +86,7 @@ namespace Gen.Favorites
 
 /-- `SetFavorites::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSetFavorites (ctx : Ptr) : SolanaM Unit := do
-  Favorites.exit (← loadU64 ctx 8) (ctx + 24)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Favorites.exit a0 (ctx + 24)
 
 end Gen.Favorites

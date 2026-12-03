@@ -6,6 +6,7 @@
 -/
 import Sol2Lean.Accounts
 import Sol2Lean.Svm
+import Sol2Lean.Borsh
 
 open LeanSVM
 
@@ -107,6 +108,88 @@ namespace Sol2Lean
     let want := if minBal == 0 then 1 else minBal
     let req := if want > cur then want - cur else 0
     sysCreateAccountAllowPrefund sys payer acc req space progId signers nSig
+
+/-- `d[i..165]` all zeroes: the padding before a Token-2022 account type
+    (`type_and_tlv_indices`). -/
+def tok22PadZero (d i : UInt64) (fuel : UInt64) : SolanaM Bool := do
+  if h : fuel = 0 then return true
+  else if i >= 165 then return true
+  else if (← loadU8 d i) != 0 then return false
+  else tok22PadZero d (i + 1) (fuel - 1)
+termination_by fuel.toNat
+decreasing_by all_goals exact fuel_dec h
+
+/-- A Token-2022 mint's TLV entries from offset `i` of its `n` bytes at `d` (spl-token-2022 8.0.1
+    `get_tlv_data_info`: stop at fewer than 2 bytes or at type 0; an unknown type, a cut length or
+    a value past the end is `InvalidAccountData`). Returns the account extensions they require
+    (`get_required_init_account_extensions`) as bits: 1 TransferFeeAmount, 2 NonTransferableAccount,
+    4 ImmutableOwner, 8 TransferHookAccount, 16 PausableAccount. -/
+def tok22MintRequired (d n i acc : UInt64) (fuel : UInt64) : SolanaM UInt64 := do
+  if h : fuel = 0 then return acc
+  else if n < i + 2 then return acc
+  else
+    let t := (← loadU16 d i).toUInt64
+    SolanaM.require (t <= 27) Err.invalidAccountData
+    if t == 0 then return acc
+    else
+      SolanaM.require (n >= i + 4) Err.invalidAccountData
+      let l := (← loadU16 d (i + 2)).toUInt64
+      SolanaM.require (i + 4 + l <= n) Err.invalidAccountData
+      let r : UInt64 :=
+        if t == 1 then 1 else if t == 9 then 6 else if t == 14 then 8 else if t == 26 then 16 else 0
+      tok22MintRequired d n (i + 4 + l) (acc ||| r) (fuel - 1)
+termination_by fuel.toNat
+decreasing_by all_goals exact fuel_dec h
+
+/-- The space Anchor 0.29–0.32 gives a token account it creates for `mint`
+    (`generate_get_token_account_space`): `TokenAccount::LEN` (165) unless the mint is owned by
+    Token-2022; then `StateWithExtensions::<Mint>::unpack` (length, base state, padding, account
+    type), the TLV entries, the account extensions they require, and
+    `try_calculate_account_len::<Account>`: 165 with none, else 166 + 4 per extension + their
+    values (TransferFeeAmount 8, TransferHookAccount 1), 357 in place of a multisig's 355.
+    Follows spl-token-2022 8.0.1. -/
+@[noinline] def tokAccountSpace (mint : AccountView) : SolanaM UInt64 := do
+  if !(← isToken2022Key (AccountView.ownerPtr mint)) then return 165
+  let n ← AccountView.dataLen mint
+  SolanaM.require (n >= 82 && n != 355) Err.invalidAccountData
+  let d := AccountView.dataPtr mint
+  let ok ← unpackMintBase d
+  SolanaM.require ok Err.uninitializedAccount
+  if n == 82 then return 165
+  SolanaM.require (n > 166) Err.invalidAccountData
+  SolanaM.require (← tok22PadZero d 82 83) Err.invalidAccountData
+  SolanaM.require ((← loadU8 d 165) == 1) Err.invalidAccountData
+  let req ← tok22MintRequired d n 166 0 n
+  if req == 0 then return 165
+  let bit (k : UInt64) : UInt64 := (req >>> k) &&& (1 : UInt64)
+  let cnt : UInt64 := bit 0 + bit 1 + bit 2 + bit 3 + bit 4
+  let vals : UInt64 := 8 * bit 0 + bit 3
+  let total : UInt64 := 166 + 4 * cnt + vals
+  return (if total == 355 then 357 else total)
+
+/-- `#[account(init, token::mint, token::authority)]` (Anchor 0.29–0.32): the account is created
+    owned by the token program `tok` (`CreateAccount` at 0 lamports; else
+    `TryingToInitPayerAsProgramAccount` if `payer == acc`, top-up, `Allocate`, `Assign`), with
+    `tokAccountSpace mint` evaluated where the codegen evaluates it, then `InitializeAccount3`. -/
+@[noinline] def anchorInitTokenAccount (sys payer acc mint tok : AccountView) (ownerPtr : UInt64)
+    (signers : UInt64) : SolanaM Unit := do
+  let nSig : UInt64 := if signers == 0 then 0 else 1
+  let tokId := AccountView.keyPtr tok
+  let cur ← AccountView.lamports acc
+  if cur == 0 then
+    let space ← tokAccountSpace mint
+    let minBal ← rentMinBalance space
+    sysCreateAccount sys payer acc minBal space tokId signers nSig
+  else
+    let same ← pubkeyEq (AccountView.keyPtr payer) (AccountView.keyPtr acc)
+    requireA (!same) AErr.tryingToInitPayerAsProgramAccount
+    let minBal ← rentMinBalance (← tokAccountSpace mint)
+    let want := if minBal == 0 then 1 else minBal
+    if want > cur then
+      sysTransfer sys payer acc (want - cur) 0 0
+    sysAllocate sys acc (← tokAccountSpace mint) signers nSig
+    sysAssign sys acc tokId signers nSig
+  tokInitializeAccount3 tok acc mint ownerPtr
 
 /-- `#[account(close = dest)]` at exit (anchor-lang `common::close`): move all lamports to `dest`
     (`ArithmeticOverflow` on overflow), then assign to the System program and resize to 0. -/

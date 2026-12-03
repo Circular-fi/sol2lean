@@ -59,7 +59,8 @@ namespace Gen.Realloc
 
 /-- `Initialize::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitialize (ctx : Ptr) : SolanaM Unit := do
-  Message.exit (← loadU64 ctx 8) (ctx + 24)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Message.exit a0 (ctx + 24)
 
 /-- `payer`: its constraints, in codegen order. -/
 @[noinline] def conUpdate_payer (ctx progId : Ptr) : SolanaM Unit := do
@@ -108,6 +109,7 @@ namespace Gen.Realloc
 
 /-- `Update::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitUpdate (ctx : Ptr) : SolanaM Unit := do
-  Message.exit (← loadU64 ctx 8) (ctx + 24)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Message.exit a0 (ctx + 24)
 
 end Gen.Realloc

@@ -73,7 +73,8 @@ namespace Gen.NcnSnapshot
 
 /-- `InitProgramConfig::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitProgramConfig (ctx : Ptr) : SolanaM Unit := do
-  ProgramConfig.exit (← loadU64 ctx 16) (ctx + 32)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then ProgramConfig.exit a0 (ctx + 32)
 
 /-- `program_config`: its constraints, in codegen order. -/
 @[noinline] def conUpdateOperatorWhitelist_program_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -124,7 +125,8 @@ namespace Gen.NcnSnapshot
 
 /-- `UpdateOperatorWhitelist::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitUpdateOperatorWhitelist (ctx : Ptr) : SolanaM Unit := do
-  ProgramConfig.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then ProgramConfig.exit a0 (ctx + 16)
 
 /-- `program_config`: its constraints, in codegen order. -/
 @[noinline] def conUpdateProgramConfig_program_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -182,7 +184,8 @@ namespace Gen.NcnSnapshot
 
 /-- `UpdateProgramConfig::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitUpdateProgramConfig (ctx : Ptr) : SolanaM Unit := do
-  ProgramConfig.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then ProgramConfig.exit a0 (ctx + 16)
 
 /-- `program_config`: its constraints, in codegen order. -/
 @[noinline] def conFinalizeProposedAuthority_program_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -216,7 +219,8 @@ namespace Gen.NcnSnapshot
 
 /-- `FinalizeProposedAuthority::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitFinalizeProposedAuthority (ctx : Ptr) : SolanaM Unit := do
-  ProgramConfig.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then ProgramConfig.exit a0 (ctx + 16)
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conInitBallotBox_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -311,7 +315,8 @@ namespace Gen.NcnSnapshot
 
 /-- `InitBallotBox::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitBallotBox (ctx : Ptr) : SolanaM Unit := do
-  BallotBox.exit (← loadU64 ctx 16) (ctx + 40)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 40)
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conCastVote_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -343,7 +348,8 @@ namespace Gen.NcnSnapshot
 
 /-- `CastVote::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCastVote (ctx : Ptr) : SolanaM Unit := do
-  BallotBox.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 16)
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conRemoveVote_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -370,7 +376,8 @@ namespace Gen.NcnSnapshot
 
 /-- `RemoveVote::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitRemoveVote (ctx : Ptr) : SolanaM Unit := do
-  BallotBox.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 16)
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conSetTieBreaker_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -415,7 +422,8 @@ namespace Gen.NcnSnapshot
 
 /-- `SetTieBreaker::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSetTieBreaker (ctx : Ptr) : SolanaM Unit := do
-  BallotBox.exit (← loadU64 ctx 8) (ctx + 24)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 24)
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conResetBallotBox_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -455,7 +463,8 @@ namespace Gen.NcnSnapshot
 
 /-- `ResetBallotBox::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitResetBallotBox (ctx : Ptr) : SolanaM Unit := do
-  BallotBox.exit (← loadU64 ctx 8) (ctx + 24)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 24)
 
 /-- `consensus_result`: its constraints, in codegen order. -/
 @[noinline] def conFinalizeBallot_consensus_result (ctx progId : Ptr) : SolanaM Unit := do
@@ -522,7 +531,8 @@ namespace Gen.NcnSnapshot
 
 /-- `FinalizeBallot::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitFinalizeBallot (ctx : Ptr) : SolanaM Unit := do
-  ConsensusResult.exit (← loadU64 ctx 16) (ctx + 184)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then ConsensusResult.exit a0 (ctx + 184)
 
 /-- `merkle_proof`: its constraints, in codegen order. -/
 @[noinline] def conInitMetaMerkleProof_merkle_proof (ctx progId : Ptr) : SolanaM Unit := do
@@ -602,7 +612,8 @@ namespace Gen.NcnSnapshot
 
 /-- `InitMetaMerkleProof::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitMetaMerkleProof (ctx : Ptr) : SolanaM Unit := do
-  MetaMerkleProof.exit (← loadU64 ctx 8) (ctx + 32)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then MetaMerkleProof.exit a0 (ctx + 32)
 
 /-- `payer`: its constraints, in codegen order. -/
 @[noinline] def conCloseMetaMerkleProof_payer (ctx progId : Ptr) : SolanaM Unit := do
@@ -794,7 +805,8 @@ namespace Gen.NcnSnapshot
 
 /-- `IdlCreateBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateBuffer (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlWrite_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -844,7 +856,8 @@ namespace Gen.NcnSnapshot
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlWrite (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
 
 /-- `buffer`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetBuffer_buffer (ctx progId : Ptr) : SolanaM Unit := do
@@ -901,8 +914,10 @@ namespace Gen.NcnSnapshot
 
 /-- `IdlSetBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetBuffer (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 24)
-  IdlAccount.exit (← loadU64 ctx 8) (ctx + 40)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  let a2 ← loadU64 ctx 8
+  if !(← anchorIsClosed a2) then IdlAccount.exit a2 (ctx + 40)
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetAuthority_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -948,7 +963,8 @@ namespace Gen.NcnSnapshot
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetAuthority (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 16)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
 
 /-- `account`: its constraints, in codegen order. -/
 @[noinline] def conIdlCloseAccount_account (ctx progId : Ptr) : SolanaM Unit := do
@@ -1056,6 +1072,7 @@ namespace Gen.NcnSnapshot
 
 /-- `IdlResizeAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlResizeAccount (ctx : Ptr) : SolanaM Unit := do
-  IdlAccount.exit (← loadU64 ctx 0) (ctx + 24)
+  let a0 ← loadU64 ctx 0
+  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
 
 end Gen.NcnSnapshot

@@ -107,7 +107,8 @@ namespace Gen.Orrery
 
 /-- `Initialize::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitialize (ctx : Ptr) : SolanaM Unit := do
-  Config.exit (← loadU64 ctx 24) (ctx + 72)
+  let a0 ← loadU64 ctx 24
+  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 72)
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conSetParams_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -152,7 +153,8 @@ namespace Gen.Orrery
 
 /-- `AdminOnly::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSetParams (ctx : Ptr) : SolanaM Unit := do
-  Config.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 16)
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conSetBondMint_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -196,7 +198,8 @@ namespace Gen.Orrery
 
 /-- `SetBondMint::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSetBondMint (ctx : Ptr) : SolanaM Unit := do
-  Config.exit (← loadU64 ctx 8) (ctx + 24)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 24)
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conProposeAdmin_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -239,7 +242,8 @@ namespace Gen.Orrery
 
 /-- `AdminOnly::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitProposeAdmin (ctx : Ptr) : SolanaM Unit := do
-  Config.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 16)
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conAcceptAdmin_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -278,7 +282,8 @@ namespace Gen.Orrery
 
 /-- `AcceptAdmin::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitAcceptAdmin (ctx : Ptr) : SolanaM Unit := do
-  Config.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 16)
 
 /-- `provider`: its constraints, in codegen order. -/
 @[noinline] def conRegisterProvider_provider (ctx progId : Ptr) : SolanaM Unit := do
@@ -366,8 +371,10 @@ namespace Gen.Orrery
 
 /-- `RegisterProvider::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitRegisterProvider (ctx : Ptr) : SolanaM Unit := do
-  Config.exit (← loadU64 ctx 8) (ctx + 32)
-  Provider.exit (← loadU64 ctx 16) (ctx + 120)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 32)
+  let a2 ← loadU64 ctx 16
+  if !(← anchorIsClosed a2) then Provider.exit a2 (ctx + 120)
 
 /-- `provider`: its constraints, in codegen order. -/
 @[noinline] def conUpdateProvider_provider (ctx progId : Ptr) : SolanaM Unit := do
@@ -432,7 +439,8 @@ namespace Gen.Orrery
 
 /-- `UpdateProvider::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitUpdateProvider (ctx : Ptr) : SolanaM Unit := do
-  Provider.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Provider.exit a0 (ctx + 16)
 
 /-- `provider`: its constraints, in codegen order. -/
 @[noinline] def conAttest_provider (ctx progId : Ptr) : SolanaM Unit := do
@@ -477,7 +485,8 @@ namespace Gen.Orrery
 
 /-- `Attest::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitAttest (ctx : Ptr) : SolanaM Unit := do
-  Provider.exit (← loadU64 ctx 8) (ctx + 16)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Provider.exit a0 (ctx + 16)
 
 /-- `bond_vault`: its constraints, in codegen order. -/
 @[noinline] def conBond_bond_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -627,7 +636,8 @@ namespace Gen.Orrery
 
 /-- `Bond::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitBond (ctx : Ptr) : SolanaM Unit := do
-  Provider.exit (← loadU64 ctx 16) (ctx + 160)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then Provider.exit a0 (ctx + 160)
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conUnbond_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -691,7 +701,8 @@ namespace Gen.Orrery
 
 /-- `UnbondCtx::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitUnbond (ctx : Ptr) : SolanaM Unit := do
-  Provider.exit (← loadU64 ctx 16) (ctx + 112)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then Provider.exit a0 (ctx + 112)
 
 /-- `authority_tokens`: its constraints, in codegen order. -/
 @[noinline] def conWithdrawBond_authority_tokens (ctx progId : Ptr) : SolanaM Unit := do
@@ -835,7 +846,8 @@ namespace Gen.Orrery
 
 /-- `WithdrawBond::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitWithdrawBond (ctx : Ptr) : SolanaM Unit := do
-  Provider.exit (← loadU64 ctx 16) (ctx + 160)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then Provider.exit a0 (ctx + 160)
 
 /-- `channel`: its constraints, in codegen order. -/
 @[noinline] def conOpenChannel_channel (ctx progId : Ptr) : SolanaM Unit := do
@@ -1020,9 +1032,12 @@ namespace Gen.Orrery
 
 /-- `OpenChannel::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitOpenChannel (ctx : Ptr) : SolanaM Unit := do
-  Config.exit (← loadU64 ctx 8) (ctx + 80)
-  Provider.exit (← loadU64 ctx 16) (ctx + 168)
-  Channel.exit (← loadU64 ctx 24) (ctx + 344)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 80)
+  let a2 ← loadU64 ctx 16
+  if !(← anchorIsClosed a2) then Provider.exit a2 (ctx + 168)
+  let a4 ← loadU64 ctx 24
+  if !(← anchorIsClosed a4) then Channel.exit a4 (ctx + 344)
 
 /-- `channel`: its constraints, in codegen order. -/
 @[noinline] def conTopUp_channel (ctx progId : Ptr) : SolanaM Unit := do
@@ -1132,7 +1147,8 @@ namespace Gen.Orrery
 
 /-- `TopUp::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitTopUp (ctx : Ptr) : SolanaM Unit := do
-  Channel.exit (← loadU64 ctx 8) (ctx + 48)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Channel.exit a0 (ctx + 48)
 
 /-- `payout`: its constraints, in codegen order. -/
 @[noinline] def conRedeem_payout (ctx progId : Ptr) : SolanaM Unit := do
@@ -1333,9 +1349,12 @@ namespace Gen.Orrery
 
 /-- `Redeem::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitRedeem (ctx : Ptr) : SolanaM Unit := do
-  Config.exit (← loadU64 ctx 8) (ctx + 96)
-  Provider.exit (← loadU64 ctx 16) (ctx + 184)
-  Channel.exit (← loadU64 ctx 24) (ctx + 360)
+  let a0 ← loadU64 ctx 8
+  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 96)
+  let a2 ← loadU64 ctx 16
+  if !(← anchorIsClosed a2) then Provider.exit a2 (ctx + 184)
+  let a4 ← loadU64 ctx 24
+  if !(← anchorIsClosed a4) then Channel.exit a4 (ctx + 360)
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conRequestClose_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -1399,7 +1418,8 @@ namespace Gen.Orrery
 
 /-- `PayerChannel::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitRequestClose (ctx : Ptr) : SolanaM Unit := do
-  Channel.exit (← loadU64 ctx 16) (ctx + 112)
+  let a0 ← loadU64 ctx 16
+  if !(← anchorIsClosed a0) then Channel.exit a0 (ctx + 112)
 
 /-- `payer_tokens`: its constraints, in codegen order. -/
 @[noinline] def conCloseChannel_payer_tokens (ctx progId : Ptr) : SolanaM Unit := do

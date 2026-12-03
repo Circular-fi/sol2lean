@@ -251,6 +251,20 @@ namespace Sol2Lean
   cpiAcc metas infos 0 mint 1 0
   invoke tok b metas 1 d 35 infos 0 0
 
+/-- `InitializeAccount3 { owner }` (18): `account (w)`, `mint`, data `[18, owner(32)]`, as
+    anchor-spl's `token_interface::initialize_account3` invokes it (infos: account, mint). -/
+@[noinline] def tokInitializeAccount3 (tok acc mint : AccountView) (ownerPtr : UInt64) :
+    SolanaM Unit := do
+  let b ← stackAlloc 224   -- ix 40 · metas 32 · infos 112 · data 33 (+7)
+  let metas := b + 40
+  let infos := b + 72
+  let d := b + 184
+  storeU8 d 0 18
+  memcpy (d + 1) ownerPtr 32
+  cpiAcc metas infos 0 acc 1 0
+  cpiAcc metas infos 1 mint 0 0
+  invoke tok b metas 2 d 33 infos 0 0
+
 /-! ### Associated Token Account program -/
 
 /-- `get_associated_token_address_with_program_id(wallet, mint, token_program)` written at `out`:
