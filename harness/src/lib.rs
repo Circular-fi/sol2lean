@@ -9,6 +9,7 @@
 //! * soft (reported, not failing): program logs (compute-unit numbers normalised away) and CUs.
 
 pub mod anchor;
+pub mod explore;
 pub mod replay;
 pub mod scenarios;
 pub mod spl;

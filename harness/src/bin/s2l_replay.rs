@@ -4,6 +4,7 @@
 //!            --stub <noop.so> [--names ix1,ix2,…] [--limit N] [--json out.json] [--final <current.json>] [--dump-final <out.json>]
 //!            [--variants | --variants-all] [--skeleton 0.14|0.29|0.32|1.2] [--external <external.json>]
 //!            [--token-programs auto|real|stub] [--token-elf[-b] <program id>=<elf> …] [--clock <clock.json>]
+//!            [--explore <model.json> [--explore-budget N] [--explore-rounds N] [--explore-json <out.json>]]
 //!
 //! `--clock`: each slot's parent block time (`capture.py clock`). From Alpenglow's activation, a
 //! block runs with its parent's time as `Clock::unix_timestamp`; without the file the replay uses
@@ -24,13 +25,23 @@
 //! sides (e.g. the one deployed on mainnet); `--token-elf-b` on side B only, so that A = B
 //! compares it with LiteSVM's on every transaction.
 //!
+//! `--explore <model.json>` (`gen/models/<name>.json`), after everything else: calls to every
+//! instruction of the program built from its model, the history's values and the state the
+//! replay left, steered by the original's errors, compared A vs B (`explore.rs`).
+//! `--explore-budget N` (probes per instruction and round, 150), `--explore-rounds N` (2),
+//! `--explore-json <out.json>`.
+//!
 //! `--names` maps Anchor instruction discriminators back to names for the report.
 //! `--final` compares, at the end, the replayed state (side A) of every account owned by the
 //! program with its current on-chain state (capture.py accounts …): the replay's fidelity proof.
 
 use {
     base64::Engine,
-    sol2lean_harness::{anchor::disc, replay::*},
+    sol2lean_harness::{
+        anchor::disc,
+        explore::{Explorer, Model},
+        replay::*,
+    },
     solana_address::Address,
     std::{collections::BTreeMap, process::ExitCode, str::FromStr},
 };
@@ -277,12 +288,34 @@ fn main() -> ExitCode {
         }
         final_ok = differ == 0;
     }
+    // calls the history never made (explore.rs): last, as they change the state
+    let mut explore_ok = true;
+    if let Some(m) = arg(&args, "--explore") {
+        if r.skeleton.is_some() {
+            eprintln!("--explore compares whole programs: not with --skeleton");
+            return ExitCode::from(2);
+        }
+        let budget = arg(&args, "--explore-budget").map(|x| x.parse().unwrap()).unwrap_or(150);
+        let rounds = arg(&args, "--explore-rounds").map(|x| x.parse().unwrap()).unwrap_or(2);
+        let mut owned = r.owned.clone();
+        let mut x = Explorer::new(Model::load(&m), program, &recs, budget, rounds, &m);
+        x.run(&mut r.a, &mut r.b, &mut owned, &r.registry);
+        x.print();
+        explore_ok = x.report.hard_divergences() == 0;
+        if let Some(out) = arg(&args, "--explore-json") {
+            std::fs::write(&out, serde_json::to_string_pretty(&x.report).unwrap()).unwrap();
+        }
+    }
     if let Some(out) = arg(&args, "--json") {
         std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).unwrap();
         let keys: Vec<String> = r.owned.iter().map(|k| k.to_string()).collect();
         std::fs::write(format!("{out}.owned.txt"), keys.join("\n")).unwrap();
     }
-    if rep.ab_match + rep.ab_known_gap == rep.transactions && rep.variant_divergences.is_empty() && final_ok { ExitCode::SUCCESS } else { ExitCode::from(1) }
+    if rep.ab_match + rep.ab_known_gap == rep.transactions && rep.variant_divergences.is_empty() && final_ok && explore_ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
 }
 
 /// `--validation-codes 6000,6003`: program error codes raised by constraints (`@ MyError`), which

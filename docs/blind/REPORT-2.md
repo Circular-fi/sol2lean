@@ -28,7 +28,9 @@ first gate run.** Each run:
 
 The histories run only part of each program: 8 of orrery's 16 instructions, 9 of ncn-snapshot's 13.
 A scenario per program runs all of them, and every port passes it (98 / 98 and 152 / 152 steps).
-The same model wrote both scenarios, so they are not blind.
+The same model wrote both scenarios, so they are not blind. Calls built with no code specific to a
+program later reached 11 of the 12 instructions that neither history runs. Every port matched the
+original on all of them ([explorer](../explore/REPORT.md)).
 
 Most of the work was in the toolchain:
 

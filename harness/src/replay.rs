@@ -260,7 +260,7 @@ pub struct Replay {
     /// Skeleton mode (phase 2): B is a generated skeleton whose handlers fail with a sentinel code.
     pub skeleton: Option<Skeleton>,
     /// program-owned accounts seen, by discriminator: swap candidates
-    registry: crate::variants::Registry,
+    pub registry: crate::variants::Registry,
     /// accounts created outside the history, not yet seen: key → (owner, size)
     /// owner, size, and the data when the capture recorded it (rule 25: today's mint, for a mint no
     /// token balance of the history shows)

@@ -20,6 +20,9 @@
 #   scripts/blind.sh check <name>       compile ports/Gen/<Module>/Handlers.lean and compare the program
 #                                       with the deployed ELF on the whole history, every variant
 #                                       family, and the final state
+#   scripts/blind.sh explore <name>     after the whole history, calls to every instruction built from
+#                                       the model and steered by the original's errors, compared with
+#                                       the port (EXPLORE_SELF=1: the original on both sides)
 #   scripts/blind.sh circular <name> [replay|skeleton|check] [N]
 #                                       the N most recent transactions (default 20), each on the exact
 #                                       state it ran against, from Circular Replay (CIRCULAR_API_KEY;
@@ -210,6 +213,15 @@ case "$cmd" in
     if [ "$N" = "$TOTAL" ] && [ -f "$C-accounts-now.json" ]; then FINAL=(--final "$C-accounts-now.json"); fi
     "$REPLAY" "${ARGS[@]}" --b "programs/elf/gen/$name.so" --variants-all "${FINAL[@]}" --json "$RUNS/check.json" \
       | grep -E "^A = B|^final|DIVERGE|known gap|differs" ;;
+  explore)
+    # calls the history never made (harness/src/explore.rs), from the state the whole history
+    # leaves, compared with the port (ports/Gen/<Module>/Handlers.lean); EXPLORE_SELF=1: the
+    # original on both sides (the explorer's own determinism); EXPLORE_BUDGET, EXPLORE_ROUNDS
+    if [ "${EXPLORE_SELF:-}" = 1 ]; then B="$ORIG"; OUT="$RUNS/explore-self.json"; else build_program; B="programs/elf/gen/$name.so"; OUT="$RUNS/explore.json"; fi
+    "$REPLAY" "${ARGS[@]}" --b "$B" --explore "gen/models/$name.json" --explore-json "$OUT" \
+      ${EXPLORE_BUDGET:+--explore-budget "$EXPLORE_BUDGET"} ${EXPLORE_ROUNDS:+--explore-rounds "$EXPLORE_ROUNDS"} \
+      | sed -n -e '/^A = B/p' -e '/^explore: calls/,$p'
+    exit "${PIPESTATUS[0]}" ;;
   prepare)
     for i in $(seq 1 "${3:-3}"); do python3 -I tools/phase3/prepare.py "$name" --label "$name-run$i"; done ;;
   evaluate)

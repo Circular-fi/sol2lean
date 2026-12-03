@@ -50,6 +50,9 @@ pub struct VariantRun {
     /// a documented gap explains the difference (`rust-heap`: see `known_gap`)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub known_gap: Option<String>,
+    /// side A's logs (the explorer reads the original's errors in them)
+    #[serde(skip)]
+    pub logs_a: Vec<String>,
 }
 
 /// The Rust heap gap (gate 0c), reached through arguments: Borsh allocates a decoded `String` /
@@ -366,6 +369,14 @@ pub fn decompile(keys: &[Address], is_signer: &dyn Fn(usize) -> bool, is_writabl
 #[allow(clippy::too_many_arguments)]
 pub fn run(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address, seed_sig: [u8; 64],
            skip: &dyn Fn(&Address) -> bool, skeleton: Option<&Skeleton>) -> Option<VariantRun> {
+    run_with(a, b, var, payer, seed_sig, skip, skeleton, &|_| false)
+}
+
+/// `run`, where the accounts `may_differ` names may already differ between the sides (the
+/// explorer: the program's ProgramData, whose bytes are each side's ELF).
+#[allow(clippy::too_many_arguments)]
+pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address, seed_sig: [u8; 64],
+                skip: &dyn Fn(&Address) -> bool, skeleton: Option<&Skeleton>, may_differ: &dyn Fn(&Address) -> bool) -> Option<VariantRun> {
     let label = var.label.clone();
     let payer = var.payer.unwrap_or(payer);
     let msg = Message::new_with_blockhash(&var.ixs, Some(&payer), &a.latest_blockhash());
@@ -375,7 +386,7 @@ pub fn run(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address, seed
         keys.extend(m.account_keys.iter().filter(|k| !keys.contains(k)).copied().collect::<Vec<_>>());
     }
     let snap: Vec<(Address, Option<Account>, Option<Account>)> = keys.iter().map(|k| (*k, a.get_account(k), b.get_account(k))).collect();
-    if let Some((k, x, y)) = snap.iter().find(|(_, x, y)| x != y) {
+    if let Some((k, x, y)) = snap.iter().find(|(k, x, y)| !may_differ(k) && x != y) {
         if std::env::var("S2L_DEBUG_SKIP").is_ok() {
             let f = |o: &Option<Account>| o.as_ref().map(|a| format!("lam={} len={} owner={} re={}", a.lamports, a.data.len(), a.owner, a.rent_epoch));
             eprintln!("variant {label} skipped: {k} A {:?} B {:?} same-data={}", f(x), f(y), x.as_ref().map(|a| &a.data) == y.as_ref().map(|a| &a.data));
@@ -458,7 +469,7 @@ pub fn run(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address, seed
     } else {
         known_gap(&ra, &rb).or_else(|| if diffs.is_empty() { cu_gap(&ra, &rb, &la) } else { None })
     };
-    Some(VariantRun { label, ab_match, a: ra, b: rb, account_diffs: diffs, known_gap })
+    Some(VariantRun { label, ab_match, a: ra, b: rb, account_diffs: diffs, known_gap, logs_a: la })
 }
 
 fn exec(svm: &mut LiteSVM, tx: Transaction) -> (String, Vec<String>) {

@@ -39,6 +39,7 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
 | 2b | A codegen profile for Anchor 0.27–0.29, from anchor-syn 0.29's sources | Aquadoge presale (deployed, Anchor 0.29.0): the generated skeleton matches the deployed ELF on all 1 206 mainnet transactions and 31 873 variants, no divergence (3 774 known `rust-heap` gaps); anchor-vault built with 0.29: 40/40 steps, 694 variants, skeleton and whole program. Also fixes 0.30's short-instruction error ([report](docs/phase2/REPORT.md#anchor-029-and-02x-profiles)) |
 | 3 | Agents write the handlers, gated by lean-svm and the differential | 5/5 programs accepted with no human edit ([report](docs/phase3/REPORT.md)) |
 | 3b | Blind trial: a deployed program nobody had ported, its history as the only oracle | truth-net (Anchor 0.30.1): 6/6 agent runs equal to the deployed ELF, each leaving the program's 152 accounts identical to mainnet; the 3 isolated runs passed on their first gate run, ~7 min each ([report](docs/blind/REPORT.md)). Trial 2, orrery (Anchor 1.2.0) and ncn-snapshot (0.31.1): 6/6 runs equal on 214/214 and 4 462/4 473 transactions (11 `cu-budget` spam), every owned account identical to mainnet ([report](docs/blind/REPORT-2.md)) |
+| 3c | Calls the history never made: built from the model and the replayed state, steered by the original's own errors, no code per program | the 7 blind-trial ports equal to the deployed ELF on every call (2 317 to 2 998 per port); 12 of the 13 instructions their histories never run succeed; 4/4 bugs put in those instructions are found, though each passes the whole history ([report](docs/explore/REPORT.md)) |
 | 4 | Proofs: handler properties, and equivalence with the original through a formal runtime model (see Related work) | research |
 
 ## Requirements
@@ -93,7 +94,7 @@ Port a deployed Anchor program (the blind-trial workflow, `docs/blind/REPORT.md`
 
 With `--agents K` it also prepares K isolated workspaces for agents:
 `./sol2lean evaluate <name> K` then checks their handlers. The steps are also available one by
-one: `scripts/blind.sh setup|capture|replay|skeleton|check|prepare|evaluate`.
+one: `scripts/blind.sh setup|capture|replay|skeleton|check|explore|prepare|evaluate`.
 
 Two replay backends:
 

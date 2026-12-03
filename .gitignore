@@ -42,6 +42,7 @@ docs/blind/*/replay-a*.json
 docs/blind/*/skeleton.json
 docs/blind/*/check.json
 docs/blind/*/scenario-*.json
+docs/blind/*/explore*.json
 docs/blind/*/post-run*.json
 docs/**/*.owned.txt
 docs/phase0/lean-svm-build.log
