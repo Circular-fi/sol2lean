@@ -294,6 +294,8 @@ pub struct Model {
     pub consts: BTreeMap<String, u64>,
     /// `pubkey!("…")` constants
     pub key_consts: BTreeMap<String, Address>,
+    /// the program's first error code (Anchor 0.14: 300; later: 6000)
+    pub user_errors: u32,
 }
 
 impl Model {
@@ -369,7 +371,8 @@ impl Model {
                 }
             })
             .collect();
-        Model { name: m["name"].as_str().unwrap_or("").to_string(), ixs, structs, account_types, consts, key_consts }
+        let user_errors = m["errors"]["offset"].as_u64().unwrap_or(6000) as u32;
+        Model { name: m["name"].as_str().unwrap_or("").to_string(), ixs, structs, account_types, consts, key_consts, user_errors }
     }
 
     pub fn enc(&self, ty: &Ty, v: &Val, out: &mut Vec<u8>) -> Option<()> {
@@ -660,8 +663,9 @@ impl Out {
 }
 
 /// What the original's result and logs say: the outcome, and the two values a failed equality
-/// check logged (`Left:` / `Right:`).
-fn classify(result: &str, logs: &[String]) -> (Out, Option<(String, String)>) {
+/// check logged (`Left:` / `Right:`). Without Anchor's log (Anchor 0.14 writes none), a code from
+/// `user_errors` on is the program's own: its handler's.
+fn classify(result: &str, logs: &[String], user_errors: u32) -> (Out, Option<(String, String)>) {
     if result == "ok" {
         return (Out::Ok, None);
     }
@@ -673,7 +677,7 @@ fn classify(result: &str, logs: &[String]) -> (Out, Option<(String, String)>) {
     });
     let Some(i) = i else {
         return match result.split_once(", Custom(").and_then(|(_, c)| c.trim_end_matches("))").parse::<u32>().ok()) {
-            Some(c) if c >= 6000 => (Out::Body { code: format!("Custom({c})") }, None),
+            Some(c) if c >= user_errors => (Out::Body { code: format!("Custom({c})") }, None),
             _ => (Out::Other(result.to_string()), None),
         };
     };
@@ -756,6 +760,9 @@ pub struct ExploreReport {
     /// token accounts made for a `token::` / `associated_token::` account (mint and owner as the
     /// constraint asks, a large balance): no account of the state fits it
     pub token_accounts_made: usize,
+    /// accounts made for a `zero` account (Anchor 0.14's `init`): owned by the program, all
+    /// zeroes, as large as the largest of its type in the state
+    pub zeroed_accounts_made: usize,
 }
 
 impl ExploreReport {
@@ -791,6 +798,10 @@ pub struct Explorer<'a> {
     synth: BTreeMap<Address, (Address, Address)>,
     /// mint → its token program
     token_accounts_owner: BTreeMap<Address, Address>,
+    /// `zero` accounts to make before a call that names them: address → size
+    zeroed: BTreeMap<Address, usize>,
+    /// the largest account of each type the state has held
+    type_len: BTreeMap<String, usize>,
     pub report: ExploreReport,
 }
 
@@ -825,6 +836,8 @@ impl<'a> Explorer<'a> {
             mints: vec![],
             synth: BTreeMap::new(),
             token_accounts_owner: BTreeMap::new(),
+            zeroed: BTreeMap::new(),
+            type_len: BTreeMap::new(),
             report,
         }
     }
@@ -857,7 +870,7 @@ impl<'a> Explorer<'a> {
                 }
                 if args.len() == def.args.len() && accs.len() >= def.fields.len() {
                     let v = self.hist_calls.entry(def.name.clone()).or_default();
-                    let call = (accs[..def.fields.len()].to_vec(), args);
+                    let call = (accs, args);
                     v.retain(|c| *c != call);
                     v.insert(0, call);
                     v.truncate(16);
@@ -880,6 +893,8 @@ impl<'a> Explorer<'a> {
                 self.by_disc.entry(acc.data[..8].try_into().unwrap()).or_default().push(*k);
             }
             if let Some((name, v, _)) = self.model.decode_account(&acc.data) {
+                let n = self.type_len.entry(name.clone()).or_default();
+                *n = (*n).max(acc.data.len());
                 bump(self.spool.keys.entry(snake(&name)).or_default(), *k);
                 let ty = Ty::Def(name.clone());
                 self.spool.walk(&self.model, &snake(&name), &ty, &v);
@@ -983,6 +998,15 @@ impl<'a> Explorer<'a> {
                     continue;
                 }
             }
+            // `zero` (Anchor 0.14's `init`): an account of zeroes the program owns, which the call
+            // initializes; made at the probe
+            if f.has("zeroed") {
+                if let Some(&n) = self.type_len.get(&inner) {
+                    let k = self.fresh(&f.name);
+                    self.zeroed.insert(k, n);
+                    c.push(k);
+                }
+            }
             if let Some(init) = f.init() {
                 // a new account: a PDA (the original names it if this one is wrong), or a key
                 let k = self.fresh(&f.name);
@@ -1065,13 +1089,26 @@ impl<'a> Explorer<'a> {
             .iter()
             .zip(&s.acc)
             .map(|(f, k)| AccountMeta { pubkey: *k, is_signer: f.signer(), is_writable: f.writable() })
+            // past the struct's (`remaining_accounts`, which a CPI uses): writable, the most a
+            // CPI may need
+            .chain(s.acc.iter().skip(def.fields.len()).map(|k| AccountMeta { pubkey: *k, is_signer: false, is_writable: true }))
             .collect();
         Some(Instruction { program_id: self.program, accounts, data })
     }
 
-    /// Lamports for the wallets that pay for an `init`, and the token accounts the call needs
-    /// made (both sides alike).
+    /// Lamports for the wallets that pay for an `init`, and the token accounts and `zero`
+    /// accounts the call needs made (both sides alike).
     fn fund(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, s: &Assign) {
+        for k in &s.acc {
+            let Some(&n) = self.zeroed.get(k) else { continue };
+            if a.get_account(k).is_some() || b.get_account(k).is_some() {
+                continue;
+            }
+            let acc = Account { lamports: a.minimum_balance_for_rent_exemption(n), data: vec![0; n], owner: self.program, executable: false, rent_epoch: 0 };
+            a.set_account(*k, acc.clone()).unwrap();
+            b.set_account(*k, acc).unwrap();
+            self.report.zeroed_accounts_made += 1;
+        }
         for k in &s.acc {
             let Some(&(mint, owner)) = self.synth.get(k) else { continue };
             if a.get_account(k).is_some() || b.get_account(k).is_some() {
@@ -1235,7 +1272,7 @@ impl<'a> Explorer<'a> {
             probes += 1;
             let label = format!("explore:{}", def.name);
             let Some(r) = self.probe(a, b, ix.clone(), label, (tso[s.ts], slo[s.slot])) else { continue };
-            let (out, lr) = classify(&r.a, &r.logs_a);
+            let (out, lr) = classify(&r.a, &r.logs_a, self.model.user_errors);
             let rep = &mut self.report.instructions[i];
             rep.probes += 1;
             bump(&mut rep.outcomes, out.key());
@@ -1282,12 +1319,19 @@ impl<'a> Explorer<'a> {
             pending.extend(lr.as_ref().and_then(|lr| Self::repair(def, &s, &out, lr)));
             let unknown = r.logs_a.iter().find_map(|l| l.strip_prefix("Instruction references an unknown account ")).and_then(|k| Address::from_str(k.trim()).ok());
             if let Some(k) = unknown {
+                let n = pending.len();
                 for j in (0..def.fields.len()).rev() {
                     if def.fields[j].init().is_some() || a.get_account(&s.acc[j]).is_none() {
                         let mut t = s.clone();
                         t.acc[j] = k;
                         pending.push(t);
                     }
+                }
+                // no field fits: passed after the struct's accounts (`remaining_accounts`)
+                if pending.len() == n && !s.acc.contains(&k) {
+                    let mut t = s.clone();
+                    t.acc.push(k);
+                    pending.push(t);
                 }
             }
             // a token constraint failed on a token account: the account the model says it must be
@@ -1454,6 +1498,34 @@ impl<'a> Explorer<'a> {
                 e.2 += 1;
             }
         }
+        // an account a constraint wants rent-exempt (`zero`, `rent_exempt = enforce`): one
+        // lamport short
+        for (f, m) in def.fields.iter().zip(ix.accounts.iter().map(|m| m.pubkey)) {
+            if !(f.has("zeroed") || f.cons.iter().any(|c| c["kind"] == "rent_exempt" && c["enforce"] == true)) {
+                continue;
+            }
+            let Some(acc) = a.get_account(&m) else { continue };
+            let min = rent.minimum_balance(acc.data.len());
+            if acc.lamports < min || b.get_account(&m).as_ref() != Some(&acc) {
+                continue;
+            }
+            let mut short = acc.clone();
+            short.lamports = min - 1;
+            a.set_account(m, short.clone()).unwrap();
+            b.set_account(m, short).unwrap();
+            let r = self.probe(a, b, ix.clone(), format!("rent:{}", f.name), clock);
+            a.set_account(m, acc.clone()).unwrap();
+            b.set_account(m, acc).unwrap();
+            let Some(r) = r else { continue };
+            let ok = self.note(round, &def.name, &r);
+            let e = &mut self.report.instructions[i].state;
+            e.0 += 1;
+            if ok {
+                e.1 += 1;
+            } else if r.known_gap.is_some() {
+                e.2 += 1;
+            }
+        }
         for m in ix.accounts.iter().map(|m| m.pubkey).collect::<BTreeSet<_>>() {
             let Some(acc) = a.get_account(&m) else { continue };
             if acc.owner != self.program || b.get_account(&m).as_ref() != Some(&acc) {
@@ -1573,13 +1645,14 @@ impl<'a> Explorer<'a> {
         let never_ok = r.instructions.iter().filter(|x| x.history == 0 && !x.ok_rounds.is_empty()).count();
         let ok = r.instructions.iter().filter(|x| !x.ok_rounds.is_empty()).count();
         println!(
-            "explore: {probes} calls compared, {} divergence(s); {ok}/{} instructions succeeded at least once, {never_ok}/{} of those the history never runs ({}); wallets funded for an init: {}; token accounts made: {}",
+            "explore: {probes} calls compared, {} divergence(s); {ok}/{} instructions succeeded at least once, {never_ok}/{} of those the history never runs ({}); wallets funded for an init: {}; token accounts made: {}; zero accounts made: {}",
             r.divergences.len(),
             r.instructions.len(),
             never.len(),
             never.join(", "),
             r.funded,
-            r.token_accounts_made
+            r.token_accounts_made,
+            r.zeroed_accounts_made
         );
         if !r.known_gaps.is_empty() {
             println!("explore: explained by a known gap: {:?}", r.known_gaps);
@@ -1706,6 +1779,7 @@ mod tests {
             account_types: BTreeMap::new(),
             consts: BTreeMap::from([("N".to_string(), 4)]),
             key_consts: BTreeMap::new(),
+            user_errors: 6000,
         }
     }
 
@@ -1743,12 +1817,15 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        let (o, lr) = classify("InstructionError(0, Custom(2006))", &logs);
+        let (o, lr) = classify("InstructionError(0, Custom(2006))", &logs, 6000);
         assert_eq!(o, Out::Acct { name: "ballot_box".into(), code: "ConstraintSeeds".into() });
         assert_eq!(lr.unwrap().1, "6cpytAFLNHDcYEFkxHFQTqXJjdGCs7qMLvX6C6T6kwoR");
         let body = ["Program log: AnchorError thrown in programs/x/src/lib.rs:84. Error Code: VotingNotExpired. Error Number: 6004. Error Message: Voting not expired.".to_string()];
-        assert_eq!(classify("InstructionError(0, Custom(6004))", &body).0, Out::Body { code: "VotingNotExpired at programs/x/src/lib.rs:84".into() });
-        assert_eq!(classify("InstructionError(0, Custom(6001))", &[]).0, Out::Body { code: "Custom(6001)".into() });
+        assert_eq!(classify("InstructionError(0, Custom(6004))", &body, 6000).0, Out::Body { code: "VotingNotExpired at programs/x/src/lib.rs:84".into() });
+        assert_eq!(classify("InstructionError(0, Custom(6001))", &[], 6000).0, Out::Body { code: "Custom(6001)".into() });
+        // Anchor 0.14: no log; its constraint codes are below the program's
+        assert_eq!(classify("InstructionError(0, Custom(305))", &[], 300).0, Out::Body { code: "Custom(305)".into() });
+        assert_eq!(classify("InstructionError(0, Custom(141))", &[], 300).0, Out::Other("InstructionError(0, Custom(141))".into()));
     }
 
     #[test]

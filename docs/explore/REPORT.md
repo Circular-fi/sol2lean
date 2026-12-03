@@ -27,17 +27,18 @@ the result, every account and the events, then the call is undone.
 
 ## Verdict
 
-**The 7 agent ports of the blind trials match the original on every call the explorer made:
-0 divergences.**
+**The 7 agent ports of the blind trials, and the hand port of phase 1, match the original on every
+call the explorer made: 0 divergences.**
 
 | Program | Succeeded | Never-run instructions that succeeded | Calls compared, per port | Divergences |
 |---|---|---|---|---|
-| truth-net (round 2, run 1) | 8 / 12 | 1 / 1 | 2 691 | 0 |
-| orrery (runs 1, 2, 3) | 13 / 16 | 8 / 8 | 2 998 | 0 |
+| truth-net (round 2, run 1) | 8 / 12 | 1 / 1 | 2 693 | 0 |
+| orrery (runs 1, 2, 3) | 13 / 16 | 8 / 8 | 3 001 | 0 |
 | ncn-snapshot (runs 1, 2, 3) | 11 / 13 | 3 / 4 | 2 317 | 0 |
+| Serum multisig (phase 1, Anchor 0.14) | 7 / 7 | none: its history runs all 7 | 1 243 | 0 |
 
 - Every run also matches the whole history first, as in the trials (254 / 254, 214 / 214,
-  4 462 / 4 473 + 11 `cu-budget`).
+  4 462 / 4 473 + 11 `cu-budget`, 7 838 / 7 838).
 - The original against itself (`EXPLORE_SELF=1`) makes the same calls, in the same numbers. The
   explorer is deterministic.
 - "Calls compared" counts:
@@ -59,6 +60,23 @@ Each is in an instruction the history never runs:
 
 `scripts/explore-mutants.sh` reruns it.
 
+The Serum multisig's history runs every instruction, but 7 of the 16 phase-1 mutants of its port
+still match all of it. The explorer finds 5 of the 7:
+
+| Mutant | Explorer |
+|---|---|
+| SM2: `approve` does not check `owner_set_seqno` | 19 divergences |
+| SM8: `create_multisig` does not check rent exemption | 2 divergences: the new account one lamport short |
+| SM11: `change_threshold` has no upper bound | 8 divergences |
+| SM13: `approve` does not check `has_one = multisig` | 2 divergences |
+| SM16: `set_owners_and_change_threshold` does not check the threshold | 8 divergences |
+| SM3: `execute_transaction` drops Anchor's write-back of its cached copy | none |
+| SM9: `approve` has no bound check on the owner index | none |
+
+The phase-1 variant families also leave SM3 and SM9. SM9 cannot be reached: the seqno check rules
+out approving a transaction older than an owner change. SM3 needs a self-approval through CPI: a
+transaction that approves itself when it is executed. `scripts/phase1.sh explore` reruns it.
+
 ## How a call gets through
 
 The original program steers the search. It says why each call failed.
@@ -74,12 +92,16 @@ The original program steers the search. It says why each call failed.
     associated token account an `init_if_needed` creates (orrery's `close_channel`).
 - **A CPI needed an account the call did not pass** (`Instruction references an unknown account
   <key>`), such as the associated token account that an `init_if_needed` creates. The explorer
-  passes that key in place of the account to create.
+  passes that key in place of the account to create. If no account of the call is to be created,
+  it passes the key after the struct's accounts, as a remaining account (the accounts the
+  multisig's `execute_transaction` passes on).
 - **The handler failed** (`AnchorError thrown in <file>:<line>`, or a program error code). This
   means validation passed.
   - The search then changes one thing at a time: an account, a signer, an argument or the clock.
   - It keeps a change when the call gets deeper: a later account in validation, a later line in
     the handler, success. Otherwise it keeps it when the call ends somewhere new.
+- **Anchor 0.14 logs no error.** The result's code is all there is. A code from the program's own
+  range (300 on 0.14, 6000 later, from the model) comes from the handler, so validation passed.
 
 What it tries, in order:
 
@@ -92,13 +114,17 @@ What it tries, in order:
 - **A token account it makes**, when a `token::` or `associated_token::` constraint asks for a mint
   and owner that no account of the state has. It gets a large balance and is made on both sides
   alike. Orrery's bonds need it: nobody ever held the bond mint on mainnet.
+- **An account of zeroes it makes**, for a `zero` account (Anchor 0.14's `init`). The program owns
+  it, and it is as large as the largest account of its type in the state and rent-exempt.
+  The multisig's `create_multisig` and `create_transaction` need it.
 - **Lamports** for the wallets that pay for an `init`.
 
 Each successful call then runs:
 
 - with every variant family (`variants.rs`);
 - with the program's accounts perturbed, one integer or bool field at a time (0, 1, the maximum,
-  ±1).
+  ±1);
+- with an account that must be rent-exempt (`zero`, `rent_exempt = enforce`) one lamport short.
 
 It is then committed on both sides. Each instruction commits up to three successful calls per
 round. The next instruction and the next round start from the state those calls made. For
@@ -139,10 +165,12 @@ The hand-written scenarios still reach `redeem` (orrery, 98 steps) and `reset_ba
   - the calls made;
   - the rounds in which one succeeded;
   - how far the deepest call got.
-- **Some state is the explorer's own.** Wallet lamports and token accounts are its perturbations,
-  made on both sides alike, and reported (`wallets funded`, `token accounts made`).
-- **The account names and `Left:` / `Right:` lines need Anchor 0.2x or later.** On Anchor 0.14
-  (the Serum multisig of phase 1), the search would only try candidates. It has not been run there.
+- **Some state is the explorer's own.** Wallet lamports, token accounts and accounts of zeroes are
+  its perturbations, made on both sides alike, and reported (`wallets funded`, `token accounts
+  made`, `zero accounts made`).
+- **Anchor 0.14 gives fewer hints.** It logs no account name and no `Left:` / `Right:` keys, so a
+  failed constraint only tells the search to try other candidates. On the Serum multisig, that was
+  enough: its history's calls are many.
 - **The explorer is not part of the agents' gate (`check.sh`) or of CI.** The blind trials'
   protocol stays as published.
 
@@ -154,6 +182,7 @@ EXPLORE_SELF=1 scripts/blind.sh explore <name>    # the original on both sides
 EXPLORE_ROUNDS=3 EXPLORE_BUDGET=300 scripts/blind.sh explore <name>
 S2L_EXPLORE_DEBUG=<instruction>|'*' S2L_EXPLORE_DEBUG_LOGS=1 …     # every call, with the original's logs
 scripts/explore-mutants.sh               # the four mutants of orrery run 1
+scripts/phase1.sh explore                # the Serum multisig's port, then the phase-1 mutants it kept
 ```
 
 For orrery and ncn-snapshot, the versioned `Handlers.lean` is the generator's template, and the

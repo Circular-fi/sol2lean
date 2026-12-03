@@ -8,6 +8,8 @@
 #                               # (meaningful only once the whole history is captured)
 #   scripts/phase1.sh mutants   # mutants of the port against the replay: traffic alone, then the
 #                               # survivors with the variants
+#   scripts/phase1.sh explore   # the explorer (docs/explore/REPORT.md) after the history: the port,
+#                               # then each mutant `mutants` kept (phase1/mutants/<id>.so)
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 PROGRAM=msigmtwzgXJHj2ext4XJjCDmpbcMuufFb5cHuwg6Xdt
@@ -53,6 +55,18 @@ if [ "${1:-}" = mutants ]; then
   python3 -I tools/phase1_mutants.py phase1/replay-args.json docs/phase1/mutants-serum-multisig.result.json \
     phase1/mutants docs/phase1/mutants-serum-multisig.variants.result.json
   exit 0
+fi
+
+if [ "${1:-}" = explore ]; then
+  MODEL=gen/models/serum-multisig.json
+  status=0
+  "$REPLAY" "${ARGS[@]}" --b "$LEAN" --explore "$MODEL" | sed -n -e '/^A = B/p' -e '/^explore: calls/,$p' || status=1
+  for so in $(ls phase1/mutants/SM*.so 2>/dev/null | sort -V); do
+    out=$("$REPLAY" "${ARGS[@]}" --b "$so" --explore "$MODEL" || true)
+    echo "$(basename "$so" .so): history $(grep -m1 '^A = B' <<<"$out" | cut -d' ' -f4)," \
+      "explorer $(grep -m1 '^explore: [0-9]' <<<"$out" | sed -E 's/.* compared, ([0-9]+) divergence.*/\1/') divergence(s)"
+  done
+  exit $status
 fi
 
 FINAL=()
