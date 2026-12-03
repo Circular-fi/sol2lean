@@ -253,4 +253,4 @@ have since licensed it under Apache-2.0, including the deployed commit `29a0b1c`
 The port is now versioned: the generated layer and round 2's run 1 in `ports/Gen/TruthNet/`
 (also `docs/blind/truth-net/Handlers-run1.lean`), round 1's three runs in
 `docs/blind/truth-net/round1/`, the model and the deployed ELF. Round 2's runs 2 and 3 were not
-kept.
+kept. The re-run on lean-svm `a49cc65` is in [REPORT-2.md](REPORT-2.md#re-run-on-lean-svm-a49cc65).

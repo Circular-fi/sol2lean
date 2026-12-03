@@ -10,9 +10,9 @@ if [ "${1:-}" = originals ]; then
     "$ROOT/programs/build-originals.sh" v0
 fi
 
-# lean-svm pinned at 67fed83 (143c1ad until phase 3, then 1f8b057) + local patches
+# lean-svm pinned at a49cc65 (143c1ad until phase 3, then 1f8b057, then 67fed83) + local patches
 cd "$ROOT/vendor/lean-svm"
-if [ "$(git rev-parse HEAD)" != 67fed83ed052bcea235845b06740ad1e05bfec23 ]; then
+if [ "$(git rev-parse HEAD)" != a49cc65f84682eca6c5ddaefc5c22a5a19a55b48 ]; then
   echo "vendor/lean-svm is not at the pinned commit" >&2; exit 1
 fi
 if git diff --quiet; then git apply "$ROOT/vendor/patches/0001-sol2lean-extra-syscalls.patch"; fi

@@ -13,7 +13,7 @@ The port, `ports/Ports/SerumMultisig.lean`, targets the deployed ELF's behaviour
 codegen (`Sol2Lean.Anchor014`); it is not the Anchor-1.2 multisig of gate 0c.
 
 > **Corpus.** The numbers below cover the **whole history**, 7 841 transactions (2021-09-11 →
-> 2026-11-26), replayed on lean-svm `1f8b057`, and again on `67fed83` with identical results. The first edition of this report covered the first
+> 2026-11-26), replayed on lean-svm `1f8b057`, and again on `67fed83` and `a49cc65` with identical results. The first edition of this report covered the first
 > 1 084 transactions; the longer history added rules 12 to 15 below.
 
 ## Verdict

@@ -44,11 +44,12 @@ What the hardest handlers needed, and the agents got without a failing run:
   - the index panic of `approve`.
 
 **Re-run on lean-svm `1f8b057`, then `67fed83`.** The pin moved after this round. Every agent solution was
-re-checked with the new compiler and still passes. The multisig's oracle grew meanwhile, with
-the capture and the phase-1 replay rules 12 to 14: 6 482 mainnet transactions and 184 366
-variants, all agreeing. On the whole history, with the `cpi-*` variants fixed so that they reach
-the handlers of `change_threshold` and `set_owners*` (phase-2 report): 7 838 transactions and
-230 434 variants, all agreeing.
+re-checked with the new compiler and still passes. The agents' handlers were not kept, so they
+were not re-run on `a49cc65`; phase 2's handlers for the same programs were, with the same
+results. The multisig's oracle grew meanwhile, with the capture and the phase-1 replay rules 12
+to 14: 6 482 mainnet transactions and 184 366 variants, all agreeing. On the whole history, with
+the `cpi-*` variants fixed so that they reach the handlers of `change_threshold` and
+`set_owners*` (phase-2 report): 7 838 transactions and 230 434 variants, all agreeing.
 
 ## The pipeline (`tools/phase3/`, `scripts/phase3.sh`)
 

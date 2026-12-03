@@ -38,7 +38,7 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
 | 2 | Generate the Anchor layer from the source, with proofs | 7 programs, 3 Anchor versions, no hand-written constraint; 271 of 325 check removals are caught by the differential, the other 54 checks cannot fail; theorems for 34 of 94 field-constraint functions ([report](docs/phase2/REPORT.md)) |
 | 2b | A codegen profile for Anchor 0.27–0.29, from anchor-syn 0.29's sources | Aquadoge presale (deployed, Anchor 0.29.0): the generated skeleton matches the deployed ELF on all 1 206 mainnet transactions and 31 873 variants, no divergence (3 774 known `rust-heap` gaps); anchor-vault built with 0.29: 40/40 steps, 694 variants, skeleton and whole program. Also fixes 0.30's short-instruction error ([report](docs/phase2/REPORT.md#anchor-029-and-02x-profiles)) |
 | 3 | Agents write the handlers, gated by lean-svm and the differential | 5/5 programs accepted with no human edit ([report](docs/phase3/REPORT.md)) |
-| 3b | Blind trial: a deployed program nobody had ported, its history as the only oracle | truth-net (Anchor 0.30.1): 6/6 agent runs equal to the deployed ELF, each leaving the program's 152 accounts identical to mainnet; the 3 isolated runs passed on their first gate run, ~7 min each ([report](docs/blind/REPORT.md)) |
+| 3b | Blind trial: a deployed program nobody had ported, its history as the only oracle | truth-net (Anchor 0.30.1): 6/6 agent runs equal to the deployed ELF, each leaving the program's 152 accounts identical to mainnet; the 3 isolated runs passed on their first gate run, ~7 min each ([report](docs/blind/REPORT.md)). Trial 2, orrery (Anchor 1.2.0) and ncn-snapshot (0.31.1): 6/6 runs equal on 214/214 and 4 462/4 473 transactions (11 `cu-budget` spam), every owned account identical to mainnet ([report](docs/blind/REPORT-2.md)) |
 | 4 | Proofs: handler properties, and equivalence with the original through a formal runtime model (see Related work) | research |
 
 ## Requirements
@@ -224,9 +224,9 @@ Research code; nothing produced here is audited.
 ## Related work
 
 - **[lean-svm](https://github.com/aeyakovenko/lean-svm)** (Anatoly Yakovenko): the Lean 4 → sBPF
-  compiler sol2lean targets, pinned as a submodule. sol2lean carries a patch adding seven syscalls
-  (Keccak, PDAs, rent, `sol_log_data`, logs over buffers, `abort`), proposed upstream in
-  `vendor/upstream-pr/`.
+  compiler sol2lean targets, pinned as a submodule (`a49cc65`). sol2lean carries a patch adding six
+  syscalls (Keccak, PDAs, `sol_log_data`, logs over buffers, `abort`), ready to propose upstream
+  (`vendor/upstream-pr/`); the Rent sysvar is upstream's.
 - **[percolator-lean](https://github.com/aeyakovenko/percolator-lean)**: a perpetuals DEX written
   directly in Lean on lean-svm, with machine-checked invariants. It writes *new* programs in Lean;
   sol2lean moves programs *already deployed* in Rust/Anchor, and checks them against the

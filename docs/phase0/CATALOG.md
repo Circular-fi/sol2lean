@@ -54,7 +54,7 @@ which a generator can emit from the expansion (phase 2). Handlers are short.
 | `init` of a mint (`mint::decimals`, `mint::authority`) | `initMintPda` | | create owned by the token program, then `InitializeMint2` (35 bytes: no freeze authority) |
 | `init` associated token account | `ataCreate … 0` | | `Create` (`[0]`); **metas carry the address the builder derives**, not the account given |
 | `init_if_needed` associated token account | `initIfNeededAta` / `…Spl` | see above | create only if System-owned; then the live checks |
-| rent exemption after `init` | `chkRentExempt` | `ConstraintRentExempt` 2005 | `Rent` from `sol_get_rent_sysvar` (patched), exact integer formula for thresholds 1.0 and 2.0 |
+| rent exemption after `init` | `chkRentExempt` | `ConstraintRentExempt` 2005 | `Rent` from `sol_get_rent_sysvar` (patched at first; lean-svm's own `getRent` since `a49cc65`), exact integer formula for thresholds 1.0 and 2.0 |
 | `Account<T>` exit | in-place writes of discriminator + fields | | equivalent while nothing else rewrote the account (see trap 3) |
 | `emit!(E { … })` | `emitEvent` | | `sol_log_data([disc("event:E") ++ borsh])` — byte-identical `Program data:` lines |
 | `msg!("… {} …", x)` | `fmtU64` + `logBuf` (patched `sol_log_` over a buffer) | | byte-identical log lines |
@@ -109,8 +109,9 @@ which a generator can emit from the expansion (phase 2). Handlers are short.
 
 `vendor/patches/0001-sol2lean-extra-syscalls.patch` (every lean-svm proof still builds):
 `sol_log_data`, `sol_log_` over a runtime buffer, `sol_create_program_address`,
-`sol_try_find_program_address`, `sol_get_rent_sysvar`, `abort`, and `sol_keccak256` (added for
-the blind trial; `Sol2Lean.keccakHash`, checked against Rust by `harness/tests/keccak_probe.rs`).
+`sol_try_find_program_address`, `abort`, and `sol_keccak256` (added for the blind trial;
+`Sol2Lean.keccakHash`, checked against Rust by `harness/tests/keccak_probe.rs`). It had
+`sol_get_rent_sysvar` too, until lean-svm added it upstream (`a49cc65`).
 lean-svm has no `Float`. Rust's `f64` (soft-float in sBPF, IEEE 754 round-to-nearest-even) is
 `Sol2Lean.Float` on bit patterns: casts, `+ - * /`, comparisons and `{:.prec$}`. It is checked
 against compiler-builtins (platform-tools v1.54/1.57) on more than 900 000 cases, in Lean's

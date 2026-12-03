@@ -352,6 +352,35 @@ They reported:
   rule 24 were merged into one, and the extra capture process was stopped (records are
   deduplicated on read).
 
+## Re-run on lean-svm `a49cc65`
+
+The lean-svm pin moved from `67fed83` to `a49cc65` after this trial.
+
+- lean-svm now has `sol_get_rent_sysvar` upstream, so `vendor/patches/0001` no longer carries it.
+- The other six syscalls are unchanged. They are ready to propose upstream, in `vendor/upstream-pr/`.
+
+Every check above was re-run with the new compiler, with the same results:
+
+| | orrery | ncn-snapshot |
+|---|---|---|
+| Skeleton: history, variants | 214 / 214, 12 961 / 12 963 | 4 462 / 4 473 (+ 11 `cu-budget`), 167 527 / 167 527 |
+| Each run: history, variants, final state | 214 / 214, 12 960 / 12 962, 30 / 30 | 4 462 / 4 473 (+ 11 `cu-budget`), 167 527 / 167 527, 540 / 540 |
+| Each run's scenario: steps, variants | 98 / 98, 2 345 / 2 354 (9 `rust-heap`) | 152 / 152, 1 179 / 1 179 |
+| The skeleton's scenario | 98 / 98 | 152 / 152 |
+| ELFs | byte-identical to those built on `67fed83` | 112 B smaller each; CU medians 0.73 / 0.78 / 0.75 |
+
+For truth-net (first trial), only round 2's run 1 can be re-run: it is the versioned port.
+
+- It gives the same results: 254 / 254 transactions, 10 189 variants, 152 / 152 accounts, 82 752 B.
+- Round 1's three runs no longer compile against today's generated layer: they define the `lit…`
+  writers that the generator added after round 1.
+- Round 2's runs 2 and 3 were not kept.
+
+Phases 0 to 2, the Anchor 0.29 profile and the probes give the same results too. The
+skeletons of protected-reserve and aquadoge do as well. The hand ports and every skeleton compile
+to byte-identical ELFs. That includes the lending protocol's skeleton, so its Circular result
+holds without a re-run.
+
 ## Reproduce
 
 ```sh
