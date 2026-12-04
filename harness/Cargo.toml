@@ -46,6 +46,7 @@ solana-signer = "3"
 solana-transaction = "4"
 
 [dev-dependencies]
+num-bigint = "0.4"
 sha3 = "0.10"
 
 [profile.dev]

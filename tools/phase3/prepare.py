@@ -42,7 +42,7 @@ if os.path.isdir(_blind):
             _c = json.load(open(os.path.join(_blind, _f)))
             PROGRAMS[_c["name"]] = (_c["crate"], _c["workspace"], _c["module"], _c["elf"], _c["oracle"], _c.get("gen_args", []))
 
-LIB_FILES = ["Core", "Num", "Float", "Accounts", "Svm", "Constraints", "U128", "Borsh", "Anchor014"]
+LIB_FILES = ["Core", "Num", "Float", "Accounts", "Svm", "Constraints", "U128", "U256", "Borsh", "Anchor014"]
 
 
 def api_reference():

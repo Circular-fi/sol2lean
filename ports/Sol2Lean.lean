@@ -8,4 +8,5 @@ import Sol2Lean.Anchor014
 import Sol2Lean.AnchorIdl
 import Sol2Lean.Num
 import Sol2Lean.Float
+import Sol2Lean.U256
 import Sol2Lean.Spec

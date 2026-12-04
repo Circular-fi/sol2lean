@@ -218,9 +218,13 @@ It accepts first-order code over `UInt64` / `UInt8` / `Ptr` in the `SolanaM` mon
   ```
   `fuel_dec` is in `Sol2Lean.Borsh`.
 - `UInt64` arithmetic wraps: check overflows yourself where Rust does;
-- 128-bit helpers are in `Sol2Lean.U128`. There is no 256-bit type: a 128 × 128-bit product or a
-  256-bit division (a `U256` `mul_div`) is yours to write. `F64.mulHi` gives the high 64 bits of a
-  64 × 64-bit product;
+- 128-bit helpers are in `Sol2Lean.U128`, 256-bit ones in `Sol2Lean.U256`. A `u256` is 32 bytes,
+  four 64-bit words, lowest first. `mul128x128` gives the 256-bit product of two `u128`, `div256`
+  the quotient and remainder (a zero divisor panics, as in Rust); also `u256Add` / `u256Sub` (they
+  return the carry / borrow), `u256Shl` / `u256Shr`, `u256Lt`, `u256Words`, and the 128-bit
+  `divRem128`, `div128`, `mulDiv128`. These are exact. When the Rust has its own 256-bit algorithm,
+  check whether it can panic or round where exact arithmetic does not. `F64.mulHi` gives the high
+  64 bits of a 64 × 64-bit product;
 - **no `Float`**: Rust's `f64` runs as soft-float in sBPF (IEEE 754, round to nearest, ties to
   even), and a float stored in an account must be reproduced bit for bit. `Sol2Lean.Float` does it
   on `f64` bit patterns held in `UInt64`: `f64OfU64` / `f64OfI64` (`as f64`), `f64Add`, `f64Sub`,

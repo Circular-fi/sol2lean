@@ -4313,6 +4313,7 @@ dependencies = [
  "circular-replay-api-usage",
  "flate2",
  "litesvm",
+ "num-bigint",
  "serde",
  "serde_json",
  "sha2 0.10.9",

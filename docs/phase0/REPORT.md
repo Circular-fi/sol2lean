@@ -52,6 +52,10 @@ CPI, which dominate successful steps. Lean is more expensive than Anchor (up to 
 into an existing pool. The cause is `Sol2Lean.div128`, a 128-step bitwise division; a faster
 division is an easy win.
 
+Update (2026-12-04): `div128` is now Knuth's division on 64-bit words (`Sol2Lean.U256`). On the
+same scenarios, token-swap's successful steps cost a median of 0.75 [0.55..1.00] of the
+original's CUs, and the deposits 0.80 to 0.86.
+
 Logs compare as follows:
 
 - On successful paths they are identical, including `Instruction: …`, `Program data:` events and
@@ -145,7 +149,7 @@ program. See [GATE-MUTATION.md](GATE-MUTATION.md).
    with the Sol2Lean layer as target. Measure it against the three hand ports: the generated code
    must pass the same scenarios and mutants.
 4. **Upstream-independent hygiene:**
-   - faster `div128`;
+   - faster `div128` (done: `Sol2Lean.U256`);
    - `AnchorError` log lines (base58 encoder);
    - mutants over the shared layer;
    - a second executor (Lean Client `leansol run` or qedsvm) in the differential.

@@ -5,6 +5,7 @@
   quotient leaves 64 bits; Rust code often compares or truncates such quotients instead.
 
   A `u128` lives in memory as 16 bytes: `[p] = low 64 bits`, `[p + 8] = high 64 bits`.
+  The 128-bit divisions (`div128`, `divRem128`, `mulDiv128`) are in `Sol2Lean.U256`.
 -/
 import Sol2Lean.Core
 
@@ -31,49 +32,6 @@ abbrev m32 : UInt64 := 0xFFFFFFFF
 /-- `a < b` on 128-bit values given as (hi, lo). -/
 @[inline] def lt128 (aHi aLo bHi bLo : UInt64) : Bool :=
   aHi < bHi || (aHi == bHi && aLo < bLo)
-
-/-- Restoring division step loop: shifts the 256-bit `(r : n)` left one bit per step; a quotient
-    bit enters `n`'s low end. After 128 steps `n` holds the quotient and `r` the remainder. -/
-def div128Steps (rHi rLo nHi nLo dHi dLo out : UInt64) (steps : UInt64) : SolanaM Unit := do
-  if h : steps = 0 then
-    storeU64 out 0 nLo
-    storeU64 out 8 nHi
-  else
-    let top := rHi >>> 63
-    let rHi1 := (rHi <<< 1) ||| (rLo >>> 63)
-    let rLo1 := (rLo <<< 1) ||| (nHi >>> 63)
-    let nHi1 := (nHi <<< 1) ||| (nLo >>> 63)
-    let nLo1 := nLo <<< 1
-    -- r ≥ d (with the 129th bit `top`) ⇒ subtract, set quotient bit
-    if top != 0 || !(lt128 rHi1 rLo1 dHi dLo) then
-      let lo := rLo1 - dLo
-      let borrow : UInt64 := if rLo1 < dLo then 1 else 0
-      div128Steps (rHi1 - dHi - borrow) lo nHi1 (nLo1 ||| 1) dHi dLo out (steps - 1)
-    else
-      div128Steps rHi1 rLo1 nHi1 nLo1 dHi dLo out (steps - 1)
-termination_by steps.toNat
-decreasing_by
-  all_goals
-    have h1 : (1 : UInt64).toNat = 1 := rfl
-    have hpos : 0 < steps.toNat := by
-      have hne : steps.toNat ≠ 0 := fun hz => h (UInt64.toNat_inj.mp (by rw [hz]; rfl))
-      omega
-    change (steps - 1).toNat < steps.toNat
-    rw [UInt64.toNat_sub_of_le, h1]
-    · omega
-    · exact UInt64.le_iff_toNat_le.mpr (by rw [h1]; omega)
-
-/-- `n / d` (128-bit, `d ≠ 0`, caller checks) at `out`. -/
-@[noinline] def div128 (nHi nLo dHi dLo out : UInt64) : SolanaM Unit :=
-  div128Steps 0 0 nHi nLo dHi dLo out 128
-
-/-- `((a as u128) * (b as u128)) / d` with a 128-bit divisor `(dHi, dLo)`, `d ≠ 0`, at `out`. -/
-@[noinline] def mulDiv128 (a b dHi dLo out : UInt64) : SolanaM Unit := do
-  let p ← stackAlloc 16
-  mul64x64 a b p
-  let pLo ← loadU64 p 0
-  let pHi ← loadU64 p 8
-  div128 pHi pLo dHi dLo out
 
 /-- `(a as u128) * (sHi:sLo)` checked: `true` and the product at `out`, or `false` on overflow. -/
 @[noinline] def mul64x128Checked (a sHi sLo out : UInt64) : SolanaM Bool := do

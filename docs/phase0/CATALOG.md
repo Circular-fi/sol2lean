@@ -58,7 +58,7 @@ which a generator can emit from the expansion (phase 2). Handlers are short.
 | `Account<T>` exit | in-place writes of discriminator + fields | | equivalent while nothing else rewrote the account (see trap 3) |
 | `emit!(E { … })` | `emitEvent` | | `sol_log_data([disc("event:E") ++ borsh])` — byte-identical `Program data:` lines |
 | `msg!("… {} …", x)` | `fmtU64` + `logBuf` (patched `sol_log_` over a buffer) | | byte-identical log lines |
-| `u128` arithmetic | `Sol2Lean.U128` (`mul64x64`, `div128`, `mulDiv128`, `mul64x128Checked`, `isqrt128`) | custom codes as in Rust | lean-svm's `mulDiv64` is **not** equivalent: it fails when Rust compares or truncates (`as u64`) a wide quotient |
+| `u128` arithmetic | `Sol2Lean.U128` (`mul64x64`, `mul64x128Checked`, `isqrt128`), `Sol2Lean.U256` (`div128`, `divRem128`, `mulDiv128`; 256-bit `mul128x128`, `div256`) | custom codes as in Rust | lean-svm's `mulDiv64` is **not** equivalent: it fails when Rust compares or truncates (`as u64`) a wide quotient |
 | Borsh `String` / `Vec<String>` arguments | `rdInit`, `rdU64`, `rdString`, `rdVecString` (zero-copy slices) | `InstructionDidNotDeserialize` 102 | `String` = `u32` length + bytes + `core::str::from_utf8` (`utf8Valid`, 8-byte ASCII fast path) |
 | `Account<T>` with dynamic fields | `chkProgramAccount … 0`, then a Borsh validation of the stored data | 3012, 3007, 3001/3002, `AccountDidNotDeserialize` 3003 | the stored data is fully validated (UTF-8 included) on every load |
 | exit of a dynamic `Account<T>` | `wrU64`, `wrU32`, `wrBytes` over `[data, data + len)` | `AccountDidNotSerialize` 3004 | Anchor's `BpfWriter`: fails past the end; bytes after the new encoding are **kept**; `#[max_len]` is never enforced |
