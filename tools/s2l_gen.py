@@ -149,6 +149,14 @@ def quirks_of(anchor):
     return q
 
 
+# The fields of spl-token's `Account` and `Mint` a constraint may read (`COption` fields are not
+# translated): byte offset in the account's data and kind
+SPL_FIELDS = {
+    "TokenAccount": {"mint": (0, "key"), "owner": (32, "key"), "amount": (64, "u64"), "delegated_amount": (121, "u64")},
+    "Mint": {"supply": (36, "u64"), "decimals": (44, "u8")},
+}
+
+
 class Unsupported(Exception):
     pass
 
@@ -1050,6 +1058,22 @@ class Gen:
             base, f = e[1], e[2]
             if base[0] == "call" and base[2] == "to_account_info":
                 base = base[1]
+                if f == "owner":  # `AccountInfo.owner`: the program that owns the account
+                    x, kd = self.lower(base, env, pre)
+                    if kd == "acct":
+                        return f"(AccountView.ownerPtr {x})", "key"
+            # a field of an SPL token account or mint (`Account` / `InterfaceAccount` of
+            # `TokenAccount` / `Mint`): its bytes in the account's data, spl's layout
+            if base[0] == "path" and len(base[1]) == 1 and base[1][0] in env["accounts"]:
+                spl = self.spl_kind(env, base[1][0])
+                if spl and f in SPL_FIELDS[spl]:
+                    off, ty = SPL_FIELDS[spl][f]
+                    a = env["accounts"][base[1][0]]
+                    if ty == "key":
+                        return f"(AccountView.dataPtr {a} + {off})", "key"
+                    if ty == "u8":
+                        return f"(← loadU8 (AccountView.dataPtr {a}) {off}).toUInt64", "u64"
+                    return f"(← loadU64 (AccountView.dataPtr {a}) {off})", "u64"
             if f == "key":  # 0.14 `AccountInfo.key`
                 x, kd = self.lower(base, env, pre)
                 if kd == "acct":
@@ -1857,6 +1881,14 @@ class Gen:
         self.proof_stats = {"fields_with_theorem": covered, "fields": len(self.field_fns),
                             "not_covered": [{"function": a, "first_statement": b} for a, b in skipped]}
         return "\n".join(L)
+
+    def spl_kind(self, env, name):
+        """`TokenAccount` or `Mint` when the context field `name` is one (`Account` /
+        `InterfaceAccount`, boxed or not), else None."""
+        f = next((x for x in env.get("fields", []) if x["name"] == name), None)
+        if f and f["kind"] in ("Account", "InterfaceAccount") and f["inner"] in SPL_FIELDS:
+            return f["inner"]
+        return None
 
     def validate_ix(self, ix):
         n = camel(ix["name"])
