@@ -1,0 +1,2544 @@
+{
+  "anchor": "0.31.1",
+  "parser": "anchor-syn 1.2.2",
+  "name": "bootstrap_bond_program",
+  "program_id": "4dgQ3H3XPWFh56h1AdZCzYt1WNfnD5R94d2pgTFx1jA6",
+  "instructions": [
+    {
+      "name": "initialize_config",
+      "args": [],
+      "accounts": "InitializeConfig"
+    },
+    {
+      "name": "set_pause",
+      "args": [
+        {
+          "name": "paused",
+          "ty": "bool"
+        }
+      ],
+      "accounts": "SetPause"
+    },
+    {
+      "name": "migrate_treasury_drip_rate",
+      "args": [],
+      "accounts": "MigrateTreasuryDripRate"
+    },
+    {
+      "name": "create_bond",
+      "args": [
+        {
+          "name": "amount_base_units",
+          "ty": "u64"
+        },
+        {
+          "name": "duration_days",
+          "ty": "u16"
+        }
+      ],
+      "accounts": "CreateBond"
+    },
+    {
+      "name": "activate_bond",
+      "args": [
+        {
+          "name": "bond_id",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "ActivateBond"
+    },
+    {
+      "name": "bootstrap_treasury",
+      "args": [
+        {
+          "name": "amount_base_units",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "BootstrapTreasury"
+    },
+    {
+      "name": "flush_epoch",
+      "args": [],
+      "accounts": "FlushEpoch"
+    },
+    {
+      "name": "claim_rewards",
+      "args": [
+        {
+          "name": "bond_id",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "ClaimRewards"
+    },
+    {
+      "name": "settle_mature_bond",
+      "args": [
+        {
+          "name": "bond_id",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "SettleMatureBond"
+    },
+    {
+      "name": "withdraw_bond",
+      "args": [
+        {
+          "name": "bond_id",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "WithdrawBond"
+    }
+  ],
+  "accounts": {
+    "ActivateBond": {
+      "ix_args": [
+        {
+          "name": "bond_id",
+          "ty": "u64"
+        }
+      ],
+      "fields": [
+        {
+          "name": "owner",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . config_bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "bond",
+          "kind": "Account",
+          "inner": "Bond",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "BOND_SEED",
+                "owner . key () . as_ref ()",
+                "& bond_id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "bond . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "bond . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidTokenOwner"
+            }
+          ]
+        },
+        {
+          "name": "activation_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "BootstrapTreasury": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "contributor",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . config_bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "bootstrap_token_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "token_program . key () == config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "address",
+              "address": "config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "contributor_token_account",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "contributor_token_account . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "contributor_token_account . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "contributor_token_account . owner == contributor . key ()",
+              "error": "BootstrapBondError :: InvalidTokenOwner"
+            }
+          ]
+        },
+        {
+          "name": "treasury_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "treasury_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "treasury_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "treasury_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . treasury_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "vault_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "VAULT_AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": "config . vault_authority_bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "ClaimRewards": {
+      "ix_args": [
+        {
+          "name": "bond_id",
+          "ty": "u64"
+        }
+      ],
+      "fields": [
+        {
+          "name": "owner",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . config_bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "bootstrap_token_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "token_program . key () == config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "address",
+              "address": "config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "bond",
+          "kind": "Account",
+          "inner": "Bond",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "BOND_SEED",
+                "owner . key () . as_ref ()",
+                "& bond_id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "bond . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "bond . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidTokenOwner"
+            }
+          ]
+        },
+        {
+          "name": "destination",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "destination . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "destination . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "destination . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidTokenOwner"
+            }
+          ]
+        },
+        {
+          "name": "reward_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . reward_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "vault_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "VAULT_AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": "config . vault_authority_bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "activation_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "maturity_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "CreateBond": {
+      "ix_args": [
+        {
+          "name": "amount_base_units",
+          "ty": "u64"
+        },
+        {
+          "name": "duration_days",
+          "ty": "u16"
+        }
+      ],
+      "fields": [
+        {
+          "name": "owner",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . config_bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "bootstrap_token_mint",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "principal_vault",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "bootstrap_token_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "token_program . key () == config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "vault_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "VAULT_AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": "config . vault_authority_bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "user_state",
+          "kind": "Account",
+          "inner": "UserState",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": true,
+              "payer": "owner",
+              "space": "8 + UserState :: LEN",
+              "seeds": {
+                "list": [
+                  "USER_STATE_SEED",
+                  "owner . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "USER_STATE_SEED",
+                "owner . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "bond",
+          "kind": "Account",
+          "inner": "Bond",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "owner",
+              "space": "8 + Bond :: LEN",
+              "seeds": {
+                "list": [
+                  "BOND_SEED",
+                  "owner . key () . as_ref ()",
+                  "& user_state . next_bond_id . to_le_bytes ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "BOND_SEED",
+                "owner . key () . as_ref ()",
+                "& user_state . next_bond_id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "user_token_account",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "user_token_account . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "user_token_account . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "user_token_account . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidTokenOwner"
+            }
+          ]
+        },
+        {
+          "name": "principal_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "principal_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "principal_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "principal_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . principal_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "activation_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "maturity_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "rent",
+          "kind": "Sysvar",
+          "inner": "Rent",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "FlushEpoch": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "payer",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . config_bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "bootstrap_token_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "token_program . key () == config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "address",
+              "address": "config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "epoch_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "treasury_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "treasury_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "treasury_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "treasury_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . treasury_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "reward_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . reward_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "vault_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "VAULT_AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": "config . vault_authority_bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "InitializeConfig": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "bootstrap_token_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "authority",
+              "space": "8 + Config :: LEN",
+              "seeds": {
+                "list": [
+                  "CONFIG_SEED"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "vault_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "VAULT_AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "principal_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "authority",
+              "space": null,
+              "seeds": {
+                "list": [
+                  "PRINCIPAL_VAULT_SEED"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "token",
+              "args": {
+                "authority": "vault_authority",
+                "mint": "bootstrap_token_mint",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "PRINCIPAL_VAULT_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "reward_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "authority",
+              "space": null,
+              "seeds": {
+                "list": [
+                  "REWARD_VAULT_SEED"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "token",
+              "args": {
+                "authority": "vault_authority",
+                "mint": "bootstrap_token_mint",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "REWARD_VAULT_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "treasury_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "authority",
+              "space": null,
+              "seeds": {
+                "list": [
+                  "TREASURY_VAULT_SEED"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "token",
+              "args": {
+                "authority": "vault_authority",
+                "mint": "bootstrap_token_mint",
+                "token_program": "token_program"
+              }
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "TREASURY_VAULT_SEED"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "rent",
+          "kind": "Sysvar",
+          "inner": "Rent",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "MigrateTreasuryDripRate": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . config_bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "config . authority == authority . key ()",
+              "error": "BootstrapBondError :: Unauthorized"
+            }
+          ]
+        }
+      ]
+    },
+    "SetPause": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "authority",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . config_bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "authority",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "SettleMatureBond": {
+      "ix_args": [
+        {
+          "name": "bond_id",
+          "ty": "u64"
+        }
+      ],
+      "fields": [
+        {
+          "name": "caller",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "owner",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . config_bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "bootstrap_token_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "token_program . key () == config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "address",
+              "address": "config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "user_state",
+          "kind": "Account",
+          "inner": "UserState",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "USER_STATE_SEED",
+                "owner . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "user_state . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "user_state . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidUserStateOwner"
+            }
+          ]
+        },
+        {
+          "name": "bond",
+          "kind": "Account",
+          "inner": "Bond",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "BOND_SEED",
+                "owner . key () . as_ref ()",
+                "& bond_id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "bond . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "bond . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidTokenOwner"
+            }
+          ]
+        },
+        {
+          "name": "destination",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "destination . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "destination . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "destination . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidTokenOwner"
+            }
+          ]
+        },
+        {
+          "name": "principal_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "principal_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "principal_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "principal_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . principal_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "reward_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . reward_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "vault_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "VAULT_AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": "config . vault_authority_bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "activation_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "maturity_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "WithdrawBond": {
+      "ix_args": [
+        {
+          "name": "bond_id",
+          "ty": "u64"
+        }
+      ],
+      "fields": [
+        {
+          "name": "owner",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "Config",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "CONFIG_SEED"
+              ],
+              "expr": null,
+              "bump": "config . config_bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "bootstrap_token_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "token_program . key () == config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "address",
+              "address": "config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "mint",
+              "args": {
+                "token_program": "token_program"
+              }
+            }
+          ]
+        },
+        {
+          "name": "user_state",
+          "kind": "Account",
+          "inner": "UserState",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "USER_STATE_SEED",
+                "owner . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "user_state . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "user_state . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidUserStateOwner"
+            }
+          ]
+        },
+        {
+          "name": "bond",
+          "kind": "Account",
+          "inner": "Bond",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "BOND_SEED",
+                "owner . key () . as_ref ()",
+                "& bond_id . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": "bond . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "bond . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidTokenOwner"
+            }
+          ]
+        },
+        {
+          "name": "destination",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "destination . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "destination . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "destination . owner == owner . key ()",
+              "error": "BootstrapBondError :: InvalidTokenOwner"
+            }
+          ]
+        },
+        {
+          "name": "principal_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "principal_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "principal_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "principal_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . principal_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "reward_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "reward_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . reward_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "treasury_vault",
+          "kind": "InterfaceAccount",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "treasury_vault . mint == config . bootstrap_token_mint",
+              "error": "BootstrapBondError :: InvalidMint"
+            },
+            {
+              "kind": "raw",
+              "expr": "treasury_vault . to_account_info () . owner == & config . bootstrap_token_program",
+              "error": "BootstrapBondError :: InvalidTokenProgram"
+            },
+            {
+              "kind": "raw",
+              "expr": "treasury_vault . owner == vault_authority . key ()",
+              "error": "BootstrapBondError :: InvalidPda"
+            },
+            {
+              "kind": "address",
+              "address": "config . treasury_vault",
+              "error": "BootstrapBondError :: InvalidPda"
+            }
+          ]
+        },
+        {
+          "name": "vault_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "VAULT_AUTHORITY_SEED"
+              ],
+              "expr": null,
+              "bump": "config . vault_authority_bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "activation_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "maturity_bucket",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Interface",
+          "inner": "TokenInterface",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "Config",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "authority",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "bootstrap_token_mint",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "bootstrap_token_program",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "vault_authority_bump",
+          "ty": "u8"
+        },
+        {
+          "name": "config_bump",
+          "ty": "u8"
+        },
+        {
+          "name": "principal_vault",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "reward_vault",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "treasury_vault",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "min_bond_amount_base_units",
+          "ty": "u64"
+        },
+        {
+          "name": "min_duration_days",
+          "ty": "u16"
+        },
+        {
+          "name": "max_duration_days",
+          "ty": "u16"
+        },
+        {
+          "name": "max_active_bonds_per_wallet",
+          "ty": "u16"
+        },
+        {
+          "name": "max_early_exit_penalty_bps",
+          "ty": "u16"
+        },
+        {
+          "name": "min_early_exit_penalty_bps",
+          "ty": "u16"
+        },
+        {
+          "name": "treasury_daily_reward_bps",
+          "ty": "u16"
+        },
+        {
+          "name": "reward_activation_delay_epochs",
+          "ty": "i64"
+        },
+        {
+          "name": "reward_precision",
+          "ty": "u128"
+        },
+        {
+          "name": "current_accounting_epoch",
+          "ty": "i64"
+        },
+        {
+          "name": "total_reward_weight",
+          "ty": "u128"
+        },
+        {
+          "name": "total_principal_bonded",
+          "ty": "u64"
+        },
+        {
+          "name": "total_active_bonds",
+          "ty": "u64"
+        },
+        {
+          "name": "undistributed_rewards",
+          "ty": "u64"
+        },
+        {
+          "name": "reward_per_weight_accumulator",
+          "ty": "u128"
+        },
+        {
+          "name": "paused",
+          "ty": "bool"
+        },
+        {
+          "name": "version",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "UserState",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "owner",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "active_bond_count",
+          "ty": "u16"
+        },
+        {
+          "name": "next_bond_id",
+          "ty": "u64"
+        },
+        {
+          "name": "created_at_epoch",
+          "ty": "i64"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "Bond",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "owner",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "bond_id",
+          "ty": "u64"
+        },
+        {
+          "name": "amount_base_units",
+          "ty": "u64"
+        },
+        {
+          "name": "start_epoch",
+          "ty": "i64"
+        },
+        {
+          "name": "activation_epoch",
+          "ty": "i64"
+        },
+        {
+          "name": "maturity_epoch",
+          "ty": "i64"
+        },
+        {
+          "name": "duration_days",
+          "ty": "u16"
+        },
+        {
+          "name": "max_early_exit_penalty_bps",
+          "ty": "u16"
+        },
+        {
+          "name": "min_early_exit_penalty_bps",
+          "ty": "u16"
+        },
+        {
+          "name": "formula_version",
+          "ty": "u8"
+        },
+        {
+          "name": "initial_weight",
+          "ty": "u128"
+        },
+        {
+          "name": "reward_debt",
+          "ty": "u128"
+        },
+        {
+          "name": "claimed_rewards",
+          "ty": "u64"
+        },
+        {
+          "name": "reward_eligible",
+          "ty": "bool"
+        },
+        {
+          "name": "status",
+          "ty": "BondStatus"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "EpochBucket",
+      "init_space": false,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "epoch",
+          "ty": "i64"
+        },
+        {
+          "name": "weight_to_activate",
+          "ty": "u128"
+        },
+        {
+          "name": "weight_to_expire",
+          "ty": "u128"
+        },
+        {
+          "name": "reward_per_weight_at_epoch",
+          "ty": "u128"
+        },
+        {
+          "name": "processed",
+          "ty": "bool"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "BondStatus",
+      "init_space": false,
+      "attr": null,
+      "fields": [],
+      "variants": [
+        [
+          "Active",
+          []
+        ],
+        [
+          "SettledMature",
+          []
+        ],
+        [
+          "WithdrawnMature",
+          []
+        ],
+        [
+          "WithdrawnEarly",
+          []
+        ]
+      ]
+    }
+  ],
+  "errors": {
+    "name": "BootstrapBondError",
+    "offset": 6000,
+    "codes": [
+      {
+        "name": "ProgramPaused",
+        "code": 6000,
+        "msg": "New bond creation is paused"
+      },
+      {
+        "name": "Unauthorized",
+        "code": 6001,
+        "msg": "Only the configured authority may perform this action"
+      },
+      {
+        "name": "InvalidMint",
+        "code": 6002,
+        "msg": "Token account mint does not match the configured Bootstrap mint"
+      },
+      {
+        "name": "InvalidTokenProgram",
+        "code": 6003,
+        "msg": "Token account program does not match the configured Bootstrap token program"
+      },
+      {
+        "name": "InvalidTokenOwner",
+        "code": 6004,
+        "msg": "Token account owner does not match the expected owner"
+      },
+      {
+        "name": "BondAmountTooSmall",
+        "code": 6005,
+        "msg": "Bond amount is below the configured minimum"
+      },
+      {
+        "name": "DurationTooShort",
+        "code": 6006,
+        "msg": "Bond duration is below the configured minimum"
+      },
+      {
+        "name": "DurationTooLong",
+        "code": 6007,
+        "msg": "Bond duration is above the configured maximum"
+      },
+      {
+        "name": "TooManyActiveBonds",
+        "code": 6008,
+        "msg": "Wallet has reached the maximum active bond count"
+      },
+      {
+        "name": "MathOverflow",
+        "code": 6009,
+        "msg": "Checked arithmetic failed"
+      },
+      {
+        "name": "InvalidBondStatus",
+        "code": 6010,
+        "msg": "Bond is not in the required status"
+      },
+      {
+        "name": "BondNotMature",
+        "code": 6011,
+        "msg": "Bond has not reached maturity"
+      },
+      {
+        "name": "BondAlreadyRewardEligible",
+        "code": 6012,
+        "msg": "Bond has already been marked reward-eligible"
+      },
+      {
+        "name": "BondNotRewardEligible",
+        "code": 6013,
+        "msg": "Bond is not reward-eligible yet"
+      },
+      {
+        "name": "AccountingNotCurrent",
+        "code": 6014,
+        "msg": "Epoch accounting must be flushed before this action"
+      },
+      {
+        "name": "AccountingAlreadyCurrent",
+        "code": 6015,
+        "msg": "Epoch accounting is already current"
+      },
+      {
+        "name": "EpochBucketMismatch",
+        "code": 6016,
+        "msg": "Epoch bucket PDA does not match the expected epoch"
+      },
+      {
+        "name": "EpochBucketAlreadyProcessed",
+        "code": 6017,
+        "msg": "Epoch bucket has already been processed"
+      },
+      {
+        "name": "EpochBucketNotProcessed",
+        "code": 6018,
+        "msg": "Epoch bucket has not been processed yet"
+      },
+      {
+        "name": "InvalidPda",
+        "code": 6019,
+        "msg": "PDA or bump does not match expected seeds"
+      },
+      {
+        "name": "InvalidConfig",
+        "code": 6020,
+        "msg": "Config account is inconsistent"
+      },
+      {
+        "name": "InsufficientTokenBalance",
+        "code": 6021,
+        "msg": "Source token account does not have enough tokens"
+      },
+      {
+        "name": "InvalidAmount",
+        "code": 6022,
+        "msg": "Amount must be greater than zero"
+      },
+      {
+        "name": "InvalidBasisPoints",
+        "code": 6023,
+        "msg": "Basis points value is invalid"
+      },
+      {
+        "name": "InvalidPenaltyBps",
+        "code": 6024,
+        "msg": "Early-exit penalty basis points are invalid"
+      },
+      {
+        "name": "InvalidWeightState",
+        "code": 6025,
+        "msg": "Aggregate reward weight is inconsistent"
+      },
+      {
+        "name": "PendingRewardsOverflow",
+        "code": 6026,
+        "msg": "Pending reward amount exceeds supported token amount"
+      },
+      {
+        "name": "RewardVaultInsufficient",
+        "code": 6027,
+        "msg": "Reward vault does not have enough tokens for the claim"
+      },
+      {
+        "name": "InvalidUserStateOwner",
+        "code": 6028,
+        "msg": "User state owner does not match the signer"
+      },
+      {
+        "name": "InvalidDestination",
+        "code": 6029,
+        "msg": "Destination token account is invalid"
+      },
+      {
+        "name": "TreasuryDripRateMigrationNotNeeded",
+        "code": 6030,
+        "msg": "Treasury drip rate migration is not needed"
+      }
+    ]
+  },
+  "consts": {
+    "BOND_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"bond\""
+    },
+    "BPS_DENOMINATOR": {
+      "ty": "u16",
+      "expr": "10_000"
+    },
+    "Bond::LEN": {
+      "ty": "usize",
+      "expr": "32 + 8 + 8 + 8 + 8 + 8 + 2 + 2 + 2 + 1 + 16 + 16 + 8 + 1 + 1 + 1"
+    },
+    "CONFIG_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"config\""
+    },
+    "CONFIG_VERSION": {
+      "ty": "u8",
+      "expr": "1"
+    },
+    "Config::LEN": {
+      "ty": "usize",
+      "expr": "32 + 32 + 32 + 1 + 1 + 32 + 32 + 32 + 8 + 2 + 2 + 2 + 2 + 2 + 2 + 8 + 16 + 8 + 16 + 8 + 8 + 8 + 16 + 1 + 1"
+    },
+    "EPOCH_BUCKET_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"epoch-bucket\""
+    },
+    "EpochBucket::LEN": {
+      "ty": "usize",
+      "expr": "8 + 16 + 16 + 16 + 1 + 1"
+    },
+    "FORMULA_VERSION": {
+      "ty": "u8",
+      "expr": "1"
+    },
+    "MAX_ACTIVE_BONDS_PER_WALLET": {
+      "ty": "u16",
+      "expr": "64"
+    },
+    "MAX_DURATION_DAYS": {
+      "ty": "u16",
+      "expr": "365"
+    },
+    "MAX_EARLY_EXIT_PENALTY_BPS": {
+      "ty": "u16",
+      "expr": "4_000"
+    },
+    "MIN_BOND_TOKENS": {
+      "ty": "u64",
+      "expr": "1_000"
+    },
+    "MIN_DURATION_DAYS": {
+      "ty": "u16",
+      "expr": "1"
+    },
+    "MIN_EARLY_EXIT_PENALTY_BPS": {
+      "ty": "u16",
+      "expr": "1_000"
+    },
+    "PREVIOUS_TREASURY_DAILY_REWARD_BPS": {
+      "ty": "u16",
+      "expr": "5"
+    },
+    "PRINCIPAL_VAULT_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"principal-vault\""
+    },
+    "REWARD_ACTIVATION_DELAY_EPOCHS": {
+      "ty": "i64",
+      "expr": "1"
+    },
+    "REWARD_PRECISION": {
+      "ty": "u128",
+      "expr": "1_000_000_000_000"
+    },
+    "REWARD_VAULT_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"reward-vault\""
+    },
+    "SECONDS_PER_DAY": {
+      "ty": "i64",
+      "expr": "86_400"
+    },
+    "TREASURY_DAILY_REWARD_BPS": {
+      "ty": "u16",
+      "expr": "19"
+    },
+    "TREASURY_VAULT_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"treasury-vault\""
+    },
+    "USER_STATE_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"user-state\""
+    },
+    "UserState::LEN": {
+      "ty": "usize",
+      "expr": "32 + 2 + 8 + 8 + 1"
+    },
+    "VAULT_AUTHORITY_SEED": {
+      "ty": "& [u8]",
+      "expr": "b\"vault-authority\""
+    }
+  },
+  "fns": {
+    "accrued_rewards": {
+      "params": [
+        "weight",
+        "accumulator",
+        "reward_precision"
+      ],
+      "body": "weight . checked_mul (accumulator) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? . checked_div (reward_precision) . ok_or (error ! (BootstrapBondError :: MathOverflow))"
+    },
+    "activate_bond": {
+      "params": [
+        "ctx",
+        "bond_id"
+      ],
+      "body": "activate_bond :: handler (ctx , bond_id)"
+    },
+    "bootstrap_treasury": {
+      "params": [
+        "ctx",
+        "amount_base_units"
+      ],
+      "body": "bootstrap_treasury :: handler (ctx , amount_base_units)"
+    },
+    "claim_rewards": {
+      "params": [
+        "ctx",
+        "bond_id"
+      ],
+      "body": "claim_rewards :: handler (ctx , bond_id)"
+    },
+    "create_bond": {
+      "params": [
+        "ctx",
+        "amount_base_units",
+        "duration_days"
+      ],
+      "body": "create_bond :: handler (ctx , amount_base_units , duration_days)"
+    },
+    "current_epoch_from_timestamp": {
+      "params": [
+        "timestamp"
+      ],
+      "body": "if timestamp >= 0 { timestamp / SECONDS_PER_DAY } else { (timestamp - (SECONDS_PER_DAY - 1)) / SECONDS_PER_DAY }"
+    },
+    "flush_epoch": {
+      "params": [
+        "ctx"
+      ],
+      "body": "flush_epoch :: handler (ctx)"
+    },
+    "initialize_config": {
+      "params": [
+        "ctx"
+      ],
+      "body": "initialize_config :: handler (ctx)"
+    },
+    "migrate_treasury_drip_rate": {
+      "params": [
+        "ctx"
+      ],
+      "body": "migrate_treasury_drip_rate :: handler (ctx)"
+    },
+    "min_bond_amount_from_decimals": {
+      "params": [
+        "decimals"
+      ],
+      "body": "checked_pow10 (decimals) ? . checked_mul (MIN_BOND_TOKENS) . ok_or (error ! (BootstrapBondError :: MathOverflow))"
+    },
+    "set_pause": {
+      "params": [
+        "ctx",
+        "paused"
+      ],
+      "body": "set_pause :: handler (ctx , paused)"
+    },
+    "settle_mature_bond": {
+      "params": [
+        "ctx",
+        "bond_id"
+      ],
+      "body": "settle_mature_bond :: handler (ctx , bond_id)"
+    },
+    "withdraw_bond": {
+      "params": [
+        "ctx",
+        "bond_id"
+      ],
+      "body": "withdraw_bond :: handler (ctx , bond_id)"
+    }
+  },
+  "logs": []
+}

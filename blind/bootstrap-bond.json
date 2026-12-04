@@ -1,0 +1,16 @@
+{
+ "name": "bootstrap-bond",
+ "program_id": "4dgQ3H3XPWFh56h1AdZCzYt1WNfnD5R94d2pgTFx1jA6",
+ "repo": "https://github.com/BootstrapToken/bootstrap-bond-program",
+ "commit": "2a52dc5f42c42db809fe0df6e539303df7b133f1",
+ "crate": "programs/blind/bootstrap-bond/programs/bootstrap_bond_program",
+ "workspace": "programs/blind/bootstrap-bond",
+ "module": "BootstrapBond",
+ "elf": "bootstrap-bond",
+ "oracle": "replay:bootstrap-bond:4dgQ3H3XPWFh56h1AdZCzYt1WNfnD5R94d2pgTFx1jA6",
+ "gen_args": [
+  "--program-id",
+  "4dgQ3H3XPWFh56h1AdZCzYt1WNfnD5R94d2pgTFx1jA6"
+ ],
+ "elf_sha256": "a8c078857d1ff4618d326d27bf6829d200c19f26fdb5fdf9353d8ec9feaf0ea0"
+}

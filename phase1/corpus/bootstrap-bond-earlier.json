@@ -1,0 +1,12 @@
+[
+ {
+  "deployed_slot": 420180449,
+  "until_slot": 420471288,
+  "deployment": "4n2KhZSdPfMKgcNmrtfGd7vZw4bq2e6eLfbxMqDoo2dKGV3d498bezXRwaRgct6hJER2TJhSd2w9Ebo1pRZTi7fL",
+  "buffer": "Ftch3x2vZp3CStFfqK29HFRVDTwAZ5rwDDdvfJTvojiH",
+  "writes": 602,
+  "bytes": 550848,
+  "sha256": "8eb733025c2f97812bcd06e1ff46e27dfb83f444c3e50271d3e8ff6b6cc415a4",
+  "file": "programs/elf/v0/bootstrap-bond.earlier-420180449.so"
+ }
+]

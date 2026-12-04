@@ -71,6 +71,14 @@ their sources are fetched, not versioned (scripts/blind.sh fetch <name>)
   (programs/elf/v0/ncn-snapshot.so), and derived from its source gen/models/ncn-snapshot.json,
   ports/Gen/NcnSnapshot, docs/blind/ncn-snapshot/Handlers-run<i>.lean and
   harness/src/scenarios/ncn_snapshot.rs.
+- bootstrap-bond: BootstrapToken/bootstrap-bond-program @2a52dc5,
+  programs/bootstrap_bond_program, MIT, Copyright (c) 2026 Bootstrap Revival contributors
+  (licenses/bootstrap-bond-MIT.txt). Its deployed ELF, read from mainnet:
+  programs/elf/v0/bootstrap-bond.so; the version that ran before its upgrade, rebuilt from the
+  loader buffer's writes on mainnet: programs/elf/v0/bootstrap-bond.earlier-420180449.so. Derived
+  from its source (translations, not copies): its model (gen/models/bootstrap-bond.json), the
+  generated ports/Gen/BootstrapBond and the agents' handlers
+  (docs/blind/bootstrap-bond/Handlers-run<i>.lean).
 
 Data
 - phase1/corpus: transactions and account states read from Solana mainnet (public chain data).

@@ -8,6 +8,7 @@ A program's mainnet history runs only the instructions its users called:
 | orrery | 16 | 8: `set_params`, `propose_admin`, `accept_admin`, `update_provider`, `attest`, `bond`, `unbond`, `withdraw_bond` |
 | ncn-snapshot | 13 | 4: `remove_vote`, `set_tie_breaker`, `reset_ballot_box`, `close_meta_merkle_proof` |
 | walien-pool | 12 | 8: `set_walien`, `deposit_walien`, `set_claim_activity`, `quote`, `claim`, `withdraw_usdc`, `rollback_position`, `withdraw_walien` |
+| bootstrap-bond | 10 | 2: `set_pause`, `claim_rewards`. `initialize_config` ran only on the program's first version, which the replay does not compare |
 
 A port can be wrong in those instructions and still match the whole history.
 
@@ -28,7 +29,7 @@ the result, every account and the events, then the call is undone.
 
 ## Verdict
 
-**The 10 agent ports of the blind trials, and the hand port of phase 1, match the original on every
+**The 13 agent ports of the blind trials, and the hand port of phase 1, match the original on every
 call the explorer made: 0 divergences.**
 
 | Program | Succeeded | Never-run instructions that succeeded | Calls compared, per port | Divergences |
@@ -37,10 +38,12 @@ call the explorer made: 0 divergences.**
 | orrery (runs 1, 2, 3) | 13 / 16 | 8 / 8 | 3 228 | 0 |
 | ncn-snapshot (runs 1, 2, 3) | 11 / 13 | 3 / 4 | 2 629 | 0 |
 | walien-pool (trial 3, runs 1, 2, 3) | 11 / 12 | 8 / 8 | 2 859 | 0 |
+| bootstrap-bond (trial 4, runs 1, 2, 3; blind) | 4 / 10 | 1 / 2 | 2 169 | 0 |
 | Serum multisig (phase 1, Anchor 0.14) | 7 / 7 | none: its history runs all 7 | 1 266 | 0 |
 
 - Every run also matches the whole history first, as in the trials (254 / 254, 214 / 214,
-  4 462 / 4 473 + 11 `cu-budget`, 731 / 738 + 7 `cu-budget`, 7 838 / 7 838).
+  4 462 / 4 473 + 11 `cu-budget`, 731 / 738 + 7 `cu-budget`, 117 / 129 + 12 `cu-budget`,
+  7 838 / 7 838).
 - The original against itself (`EXPLORE_SELF=1`) makes the same calls, in the same numbers. The
   explorer is deterministic.
 - "Calls compared" counts:
@@ -49,7 +52,8 @@ call the explorer made: 0 divergences.**
   - the state perturbations.
 - Some calls end in a known gap (`rust-heap`: 2 on orrery, 6 on truth-net). They count as
   explained, as in the replay.
-- These are the numbers of the explorer's second version (v2). The first, frozen before trial 3:
+- These are the numbers of the explorer's second version (v2), frozen since trial 4. The first,
+  frozen before trial 3:
   - reached 8 of truth-net's 12 instructions and 4 of walien-pool's 12;
   - compared 2 693, 3 001, 2 317, 2 389 and 1 243 calls per port, in the table's order.
 
@@ -178,19 +182,34 @@ example, a ballot box that `init_ballot_box` creates is open for `cast_vote`, th
 The defaults are 2 rounds and at most 150 calls per instruction and round. The whole exploration
 takes a few seconds after the replay.
 
+### Blind on bootstrap-bond
+
+Blind trial 4 ([REPORT-4](../blind/REPORT-4.md)) froze v2 at `8b2ac3f` before this project looked
+at bootstrap-bond, and did not change it. It makes 4 of the 10 instructions succeed, among them
+`set_pause`, which the history never runs. It never makes `claim_rewards` succeed, the instruction
+that pays out ([below](#what-it-does-not-reach)). The three ports match the original on all 2 169
+calls.
+
 ## What it does not reach
 
 These instructions did not succeed. The deepest point each one reached is in the run's table.
 
 - **One-time instructions already done on mainnet.** The account already exists and the call
   fails, as it would on chain: `initialize` and `set_bond_mint` (orrery), `init_program_config`
-  (ncn-snapshot), `initialize` (walien-pool).
+  (ncn-snapshot), `initialize` (walien-pool), `initialize_config` and
+  `migrate_treasury_drip_rate` (bootstrap-bond).
 - **orrery `redeem`.** The search reaches its handler with the history's vouchers. Those stop at
   `NothingToRedeem`, because each one is already redeemed. A new one needs a total above the
   channel's, signed with Ed25519 by the channel's session key. No account, argument or log holds
   that signature.
 - **ncn-snapshot `reset_ballot_box`.** It needs a ballot box whose 64 tallies are full without
   consensus, which takes 64 operators voting 64 different ballots.
+
+- **bootstrap-bond's days.** An epoch is a day of the clock. `flush_epoch` stops at
+  `AccountingAlreadyCurrent` and `activate_bond` at `BondAlreadyRewardEligible`: both need a day
+  later than the ones the state holds, and the explorer tries only those times and the second
+  after each. `claim_rewards` and `settle_mature_bond` stop at `InvalidBondStatus`: no call gives
+  them an active bond.
 
 The first version also missed four truth-net instructions (`reveal_vote`,
 `reclaim_commit_or_loser_rent`, `delete_expired_question`, `claim_reward`). v2 reaches all four.

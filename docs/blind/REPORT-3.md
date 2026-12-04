@@ -311,9 +311,9 @@ The ELFs change only where the fixes apply:
 | `SolanaM.fail 0`: an error in Lean, success once compiled. lean-svm's `SvmStep` says codes are nonzero, but nothing checks it | 1 | brief. To propose upstream: a compile-time check |
 | A `Result<u64>` handler must set its return data. The generated `exit` does not | 1 | brief |
 | `mulHi` and `clz` are in `Sol2Lean.F64`; the brief listed them without it | 1, 3 | fixed: the brief's API carries namespaces |
-| No 128 × 128 → 256-bit product, no 256-bit division | 1, 2, 3 | open. The brief says so |
+| No 128 × 128 → 256-bit product, no 256-bit division | 1, 2, 3 | fixed before trial 4: `Sol2Lean.U256` ([REPORT-4](REPORT-4.md)) |
 | `calc` keyword, `Ptr` / numeral elaboration, `~~~` refused | 2 | brief |
-| `div128` always runs 128 steps | 3 | open |
+| `div128` always runs 128 steps | 3 | fixed before trial 4: `Sol2Lean.U256`'s `div128` runs Knuth's algorithm D ([REPORT-4](REPORT-4.md)) |
 
 ## Limits
 
