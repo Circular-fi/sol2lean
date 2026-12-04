@@ -1,0 +1,16 @@
+{
+ "name": "holderscan-dca",
+ "program_id": "2k7JFjY617MMCsshPMpRkYxR4Cx1gALPeFgNpfvCg4G5",
+ "repo": "https://github.com/HolderScan/holderscan-dca",
+ "commit": "fc2904464c60540faf530cfa2842b1ddd3366630",
+ "crate": "programs/blind/holderscan-dca/programs/holderscan-dca",
+ "workspace": "programs/blind/holderscan-dca",
+ "module": "HolderScanDca",
+ "elf": "holderscan-dca",
+ "oracle": "replay:holderscan-dca:2k7JFjY617MMCsshPMpRkYxR4Cx1gALPeFgNpfvCg4G5",
+ "gen_args": [
+  "--program-id",
+  "2k7JFjY617MMCsshPMpRkYxR4Cx1gALPeFgNpfvCg4G5"
+ ],
+ "elf_sha256": "f98b951b51b07e049dc273b9563fb0e77d0a71d55a0d156801f74d940aeb0d90"
+}

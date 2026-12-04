@@ -1,0 +1,1432 @@
+{
+  "anchor": "1.0.0",
+  "anchor_lock": "1.0.0",
+  "parser": "anchor-syn 1.2.2",
+  "name": "holderscan_dca",
+  "program_id": "2k7JFjY617MMCsshPMpRkYxR4Cx1gALPeFgNpfvCg4G5",
+  "instructions": [
+    {
+      "name": "initialize_config",
+      "args": [
+        {
+          "name": "fee_vault",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "keeper",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "fee_bps",
+          "ty": "u16"
+        },
+        {
+          "name": "min_fee_lamports",
+          "ty": "u64"
+        },
+        {
+          "name": "default_cycle_frequency",
+          "ty": "i64"
+        },
+        {
+          "name": "default_num_cycles",
+          "ty": "u64"
+        },
+        {
+          "name": "min_total_in_amount",
+          "ty": "u64"
+        }
+      ],
+      "accounts": "InitializeConfig"
+    },
+    {
+      "name": "update_config",
+      "args": [
+        {
+          "name": "new_keeper",
+          "ty": "Option < Pubkey >"
+        },
+        {
+          "name": "new_fee_vault",
+          "ty": "Option < Pubkey >"
+        },
+        {
+          "name": "new_fee_bps",
+          "ty": "Option < u16 >"
+        },
+        {
+          "name": "new_min_fee_lamports",
+          "ty": "Option < u64 >"
+        },
+        {
+          "name": "new_default_cycle_frequency",
+          "ty": "Option < i64 >"
+        },
+        {
+          "name": "new_default_num_cycles",
+          "ty": "Option < u64 >"
+        },
+        {
+          "name": "new_min_total_in_amount",
+          "ty": "Option < u64 >"
+        },
+        {
+          "name": "paused",
+          "ty": "Option < bool >"
+        }
+      ],
+      "accounts": "UpdateConfig"
+    },
+    {
+      "name": "propose_admin",
+      "args": [
+        {
+          "name": "new_admin",
+          "ty": "Pubkey"
+        }
+      ],
+      "accounts": "ProposeAdmin"
+    },
+    {
+      "name": "accept_admin",
+      "args": [],
+      "accounts": "AcceptAdmin"
+    },
+    {
+      "name": "create_order",
+      "args": [
+        {
+          "name": "total_in_amount",
+          "ty": "u64"
+        },
+        {
+          "name": "created_at",
+          "ty": "i64"
+        }
+      ],
+      "accounts": "CreateOrder"
+    },
+    {
+      "name": "execute_cycle",
+      "args": [],
+      "accounts": "ExecuteCycle"
+    },
+    {
+      "name": "refund_cycle",
+      "args": [],
+      "accounts": "RefundCycle"
+    },
+    {
+      "name": "cancel_order",
+      "args": [],
+      "accounts": "CancelOrder"
+    }
+  ],
+  "accounts": {
+    "AcceptAdmin": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "new_admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "DcaConfig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"dca_config\""
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "config . pending_admin . is_some ()",
+              "error": "DcaError :: NoPendingAdmin"
+            },
+            {
+              "kind": "raw",
+              "expr": "config . pending_admin . unwrap () == new_admin . key ()",
+              "error": "DcaError :: PendingAdminMismatch"
+            }
+          ]
+        }
+      ]
+    },
+    "CancelOrder": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "owner",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "owner . key () == order . owner",
+              "error": "DcaError :: OrderInactive"
+            }
+          ]
+        },
+        {
+          "name": "order",
+          "kind": "Account",
+          "inner": "DcaOrder",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "order . is_active",
+              "error": "DcaError :: OrderInactive"
+            },
+            {
+              "kind": "close",
+              "sol_dest": "owner"
+            }
+          ]
+        },
+        {
+          "name": "escrow_token_account",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"escrow\"",
+                "order . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "order . escrow_bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "escrow_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"escrow_auth\"",
+                "order . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "user_input_ata",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "user_input_ata . mint == order . input_mint",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "user_input_ata . owner == owner . key ()",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "CreateOrder": {
+      "ix_args": [
+        {
+          "name": "total_in_amount",
+          "ty": "u64"
+        },
+        {
+          "name": "created_at",
+          "ty": "i64"
+        }
+      ],
+      "fields": [
+        {
+          "name": "owner",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "DcaConfig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"dca_config\""
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "raw",
+              "expr": "! config . paused",
+              "error": "DcaError :: ProgramPaused"
+            }
+          ]
+        },
+        {
+          "name": "input_mint",
+          "kind": "Account",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "input_mint . key () == spl_token :: native_mint :: ID",
+              "error": "DcaError :: InvalidInputMint"
+            }
+          ]
+        },
+        {
+          "name": "output_mint",
+          "kind": "InterfaceAccount",
+          "inner": "Mint",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "order",
+          "kind": "Account",
+          "inner": "DcaOrder",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "owner",
+              "space": "8 + DcaOrder :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "b\"dca_order\"",
+                  "owner . key () . as_ref ()",
+                  "input_mint . key () . as_ref ()",
+                  "output_mint . key () . as_ref ()",
+                  "& created_at . to_le_bytes ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"dca_order\"",
+                "owner . key () . as_ref ()",
+                "input_mint . key () . as_ref ()",
+                "output_mint . key () . as_ref ()",
+                "& created_at . to_le_bytes ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "escrow_token_account",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "owner",
+              "space": null,
+              "seeds": {
+                "list": [
+                  "b\"escrow\"",
+                  "order . key () . as_ref ()"
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "token",
+              "args": {
+                "authority": "escrow_authority",
+                "mint": "input_mint"
+              }
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"escrow\"",
+                "order . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "escrow_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"escrow_auth\"",
+                "order . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "user_input_ata",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "user_input_ata . mint == input_mint . key ()",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "user_input_ata . owner == owner . key ()",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "fee_vault",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "fee_vault . key () == config . fee_vault",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "fee_vault . mint == input_mint . key ()",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "ExecuteCycle": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "keeper",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "keeper . key () == config . keeper",
+              "error": "DcaError :: UnauthorizedKeeper"
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "DcaConfig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"dca_config\""
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "raw",
+              "expr": "! config . paused",
+              "error": "DcaError :: ProgramPaused"
+            }
+          ]
+        },
+        {
+          "name": "order",
+          "kind": "Account",
+          "inner": "DcaOrder",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "owner",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "order . is_active",
+              "error": "DcaError :: OrderInactive"
+            }
+          ]
+        },
+        {
+          "name": "owner",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "escrow_token_account",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"escrow\"",
+                "order . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "order . escrow_bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "escrow_token_account . mint == order . input_mint",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "escrow_authority",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"escrow_auth\"",
+                "order . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "user_input_ata",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "user_input_ata . mint == order . input_mint",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "user_input_ata . owner == order . owner",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "keeper_input_ata",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "keeper_input_ata . mint == order . input_mint",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "keeper_input_ata . owner == keeper . key ()",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "InitializeConfig": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "DcaConfig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "init",
+              "if_needed": false,
+              "payer": "admin",
+              "space": "8 + DcaConfig :: INIT_SPACE",
+              "seeds": {
+                "list": [
+                  "b\"dca_config\""
+                ],
+                "expr": null,
+                "bump": null,
+                "has_bump": true,
+                "program": null
+              },
+              "init_kind": "program",
+              "args": {}
+            },
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"dca_config\""
+              ],
+              "expr": null,
+              "bump": null,
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "rent_exempt",
+              "enforce": true
+            }
+          ]
+        },
+        {
+          "name": "system_program",
+          "kind": "Program",
+          "inner": "System",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "ProposeAdmin": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "admin . key () == config . admin",
+              "error": "DcaError :: UnauthorizedAdmin"
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "DcaConfig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"dca_config\""
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    },
+    "RefundCycle": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "keeper",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "keeper . key () == config . keeper",
+              "error": "DcaError :: UnauthorizedKeeper"
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "DcaConfig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"dca_config\""
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            }
+          ]
+        },
+        {
+          "name": "order",
+          "kind": "Account",
+          "inner": "DcaOrder",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "has_one",
+              "target": "owner",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "order . is_active",
+              "error": "DcaError :: OrderInactive"
+            }
+          ]
+        },
+        {
+          "name": "owner",
+          "kind": "UncheckedAccount",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        },
+        {
+          "name": "keeper_input_ata",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "keeper_input_ata . mint == order . input_mint",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "keeper_input_ata . owner == keeper . key ()",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "escrow_token_account",
+          "kind": "Account",
+          "inner": "TokenAccount",
+          "boxed": true,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"escrow\"",
+                "order . key () . as_ref ()"
+              ],
+              "expr": null,
+              "bump": "order . escrow_bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            },
+            {
+              "kind": "raw",
+              "expr": "escrow_token_account . mint == order . input_mint",
+              "error": null
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "kind": "Program",
+          "inner": "Token",
+          "boxed": false,
+          "optional": false,
+          "constraints": []
+        }
+      ]
+    },
+    "UpdateConfig": {
+      "ix_args": null,
+      "fields": [
+        {
+          "name": "admin",
+          "kind": "Signer",
+          "inner": null,
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "raw",
+              "expr": "admin . key () == config . admin",
+              "error": "DcaError :: UnauthorizedAdmin"
+            }
+          ]
+        },
+        {
+          "name": "config",
+          "kind": "Account",
+          "inner": "DcaConfig",
+          "boxed": false,
+          "optional": false,
+          "constraints": [
+            {
+              "kind": "seeds",
+              "list": [
+                "b\"dca_config\""
+              ],
+              "expr": null,
+              "bump": "config . bump",
+              "has_bump": true,
+              "program": null
+            },
+            {
+              "kind": "mut",
+              "error": null
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "types": [
+    {
+      "name": "OrderCreated",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "order",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "owner",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "input_mint",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "output_mint",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "total_amount",
+          "ty": "u64"
+        },
+        {
+          "name": "per_cycle",
+          "ty": "u64"
+        },
+        {
+          "name": "cycles",
+          "ty": "u64"
+        },
+        {
+          "name": "frequency",
+          "ty": "i64"
+        },
+        {
+          "name": "fee_paid",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "CycleExecuted",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "order",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "cycles_remaining",
+          "ty": "u64"
+        },
+        {
+          "name": "swap_amount",
+          "ty": "u64"
+        },
+        {
+          "name": "timestamp",
+          "ty": "i64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "OrderCancelled",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "order",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "owner",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "refunded_amount",
+          "ty": "u64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "CycleRefunded",
+      "init_space": false,
+      "attr": "event",
+      "fields": [
+        {
+          "name": "order",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "cycles_remaining",
+          "ty": "u64"
+        },
+        {
+          "name": "refund_amount",
+          "ty": "u64"
+        },
+        {
+          "name": "timestamp",
+          "ty": "i64"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "DcaConfig",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "admin",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "pending_admin",
+          "ty": "Option < Pubkey >"
+        },
+        {
+          "name": "fee_vault",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "keeper",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "fee_bps",
+          "ty": "u16"
+        },
+        {
+          "name": "min_fee_lamports",
+          "ty": "u64"
+        },
+        {
+          "name": "default_cycle_frequency",
+          "ty": "i64"
+        },
+        {
+          "name": "default_num_cycles",
+          "ty": "u64"
+        },
+        {
+          "name": "min_total_in_amount",
+          "ty": "u64"
+        },
+        {
+          "name": "paused",
+          "ty": "bool"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    },
+    {
+      "name": "DcaOrder",
+      "init_space": true,
+      "attr": "account",
+      "fields": [
+        {
+          "name": "owner",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "input_mint",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "output_mint",
+          "ty": "Pubkey"
+        },
+        {
+          "name": "in_amount_per_cycle",
+          "ty": "u64"
+        },
+        {
+          "name": "cycles_remaining",
+          "ty": "u64"
+        },
+        {
+          "name": "initial_num_cycles",
+          "ty": "u64"
+        },
+        {
+          "name": "cycle_frequency",
+          "ty": "i64"
+        },
+        {
+          "name": "next_cycle_at",
+          "ty": "i64"
+        },
+        {
+          "name": "is_active",
+          "ty": "bool"
+        },
+        {
+          "name": "bump",
+          "ty": "u8"
+        },
+        {
+          "name": "escrow_bump",
+          "ty": "u8"
+        }
+      ],
+      "variants": null
+    }
+  ],
+  "errors": {
+    "name": "DcaError",
+    "offset": 6000,
+    "codes": [
+      {
+        "name": "ProgramPaused",
+        "code": 6000,
+        "msg": "Program is paused"
+      },
+      {
+        "name": "InvalidAmount",
+        "code": 6001,
+        "msg": "Amount must be greater than zero"
+      },
+      {
+        "name": "InvalidInputMint",
+        "code": 6002,
+        "msg": "Input mint must be Wrapped SOL"
+      },
+      {
+        "name": "FrequencyTooLow",
+        "code": 6003,
+        "msg": "Cycle frequency must be at least 60 seconds"
+      },
+      {
+        "name": "FrequencyTooHigh",
+        "code": 6004,
+        "msg": "Cycle frequency exceeds MAX_CYCLE_FREQUENCY cap"
+      },
+      {
+        "name": "NumCyclesTooHigh",
+        "code": 6005,
+        "msg": "Number of cycles exceeds MAX_NUM_CYCLES cap"
+      },
+      {
+        "name": "InvalidCreatedAt",
+        "code": 6006,
+        "msg": "created_at is outside the allowed tolerance window"
+      },
+      {
+        "name": "CycleTooEarly",
+        "code": 6007,
+        "msg": "Cycle is not due yet"
+      },
+      {
+        "name": "OrderInactive",
+        "code": 6008,
+        "msg": "Order is no longer active"
+      },
+      {
+        "name": "OrderComplete",
+        "code": 6009,
+        "msg": "Order has no remaining cycles"
+      },
+      {
+        "name": "UnauthorizedKeeper",
+        "code": 6010,
+        "msg": "Unauthorized keeper"
+      },
+      {
+        "name": "FeeTooHigh",
+        "code": 6011,
+        "msg": "Fee parameters exceed their configured cap"
+      },
+      {
+        "name": "UnauthorizedAdmin",
+        "code": 6012,
+        "msg": "Unauthorized admin"
+      },
+      {
+        "name": "NoPendingAdmin",
+        "code": 6013,
+        "msg": "No pending admin transfer"
+      },
+      {
+        "name": "PendingAdminMismatch",
+        "code": 6014,
+        "msg": "Signer does not match pending admin"
+      },
+      {
+        "name": "MathOverflow",
+        "code": 6015,
+        "msg": "Arithmetic overflow"
+      },
+      {
+        "name": "TotalAmountBelowMinimum",
+        "code": 6016,
+        "msg": "Total DCA amount is below the configured minimum"
+      },
+      {
+        "name": "MinTotalBelowNumCycles",
+        "code": 6017,
+        "msg": "min_total_in_amount must be greater than or equal to default_num_cycles"
+      },
+      {
+        "name": "CycleOverRefund",
+        "code": 6018,
+        "msg": "refund would push cycles_remaining above initial_num_cycles"
+      }
+    ]
+  },
+  "consts": {
+    "CREATED_AT_TOLERANCE_SECS": {
+      "ty": "i64",
+      "expr": "60"
+    },
+    "MAX_CYCLE_FREQUENCY": {
+      "ty": "i64",
+      "expr": "30 * 24 * 60 * 60"
+    },
+    "MAX_FEE_BPS": {
+      "ty": "u16",
+      "expr": "300"
+    },
+    "MAX_MIN_FEE_LAMPORTS": {
+      "ty": "u64",
+      "expr": "1_000_000_000"
+    },
+    "MAX_NUM_CYCLES": {
+      "ty": "u64",
+      "expr": "1_000"
+    },
+    "MIN_CYCLE_FREQUENCY": {
+      "ty": "i64",
+      "expr": "60"
+    }
+  },
+  "fns": {
+    "accept_admin": {
+      "params": [
+        "ctx"
+      ],
+      "body": "instructions :: accept_admin :: handler (ctx)"
+    },
+    "cancel_order": {
+      "params": [
+        "ctx"
+      ],
+      "body": "instructions :: cancel_order :: handler (ctx)"
+    },
+    "create_order": {
+      "params": [
+        "ctx",
+        "total_in_amount",
+        "created_at"
+      ],
+      "body": "instructions :: create_order :: handler (ctx , total_in_amount , created_at)"
+    },
+    "execute_cycle": {
+      "params": [
+        "ctx"
+      ],
+      "body": "instructions :: execute_cycle :: handler (ctx)"
+    },
+    "initialize_config": {
+      "params": [
+        "ctx",
+        "fee_vault",
+        "keeper",
+        "fee_bps",
+        "min_fee_lamports",
+        "default_cycle_frequency",
+        "default_num_cycles",
+        "min_total_in_amount"
+      ],
+      "body": "instructions :: initialize_config :: handler (ctx , fee_vault , keeper , fee_bps , min_fee_lamports , default_cycle_frequency , default_num_cycles , min_total_in_amount ,)"
+    },
+    "propose_admin": {
+      "params": [
+        "ctx",
+        "new_admin"
+      ],
+      "body": "instructions :: propose_admin :: handler (ctx , new_admin)"
+    },
+    "refund_cycle": {
+      "params": [
+        "ctx"
+      ],
+      "body": "instructions :: refund_cycle :: handler (ctx)"
+    },
+    "update_config": {
+      "params": [
+        "ctx",
+        "new_keeper",
+        "new_fee_vault",
+        "new_fee_bps",
+        "new_min_fee_lamports",
+        "new_default_cycle_frequency",
+        "new_default_num_cycles",
+        "new_min_total_in_amount",
+        "paused"
+      ],
+      "body": "instructions :: update_config :: handler (ctx , new_keeper , new_fee_vault , new_fee_bps , new_min_fee_lamports , new_default_cycle_frequency , new_default_num_cycles , new_min_total_in_amount , paused ,)"
+    }
+  },
+  "logs": []
+}

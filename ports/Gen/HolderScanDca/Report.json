@@ -1,0 +1,925 @@
+{
+ "profile": "1.2",
+ "checks": [
+  {
+   "id": "InitializeConfig.admin.signer-type",
+   "instruction": "InitializeConfig",
+   "account": "admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "InitializeConfig.system_program.program",
+   "instruction": "InitializeConfig",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramExecutable"
+  },
+  {
+   "id": "InitializeConfig.config.init-seeds",
+   "instruction": "InitializeConfig",
+   "account": "config",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "InitializeConfig.config.init",
+   "instruction": "InitializeConfig",
+   "account": "config",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "InitializeConfig.config.mut",
+   "instruction": "InitializeConfig",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "InitializeConfig.config.rent_exempt",
+   "instruction": "InitializeConfig",
+   "account": "config",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "InitializeConfig.admin.mut",
+   "instruction": "InitializeConfig",
+   "account": "admin",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "UpdateConfig.admin.signer-type",
+   "instruction": "UpdateConfig",
+   "account": "admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "UpdateConfig.config.account",
+   "instruction": "UpdateConfig",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "UpdateConfig.admin.raw",
+   "instruction": "UpdateConfig",
+   "account": "admin",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "UpdateConfig.config.seeds",
+   "instruction": "UpdateConfig",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "UpdateConfig.config.mut",
+   "instruction": "UpdateConfig",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ProposeAdmin.admin.signer-type",
+   "instruction": "ProposeAdmin",
+   "account": "admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "ProposeAdmin.config.account",
+   "instruction": "ProposeAdmin",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "ProposeAdmin.admin.raw",
+   "instruction": "ProposeAdmin",
+   "account": "admin",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ProposeAdmin.config.seeds",
+   "instruction": "ProposeAdmin",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "ProposeAdmin.config.mut",
+   "instruction": "ProposeAdmin",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "AcceptAdmin.new_admin.signer-type",
+   "instruction": "AcceptAdmin",
+   "account": "new_admin",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "AcceptAdmin.config.account",
+   "instruction": "AcceptAdmin",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "AcceptAdmin.config.seeds",
+   "instruction": "AcceptAdmin",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "AcceptAdmin.config.mut",
+   "instruction": "AcceptAdmin",
+   "account": "config",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "AcceptAdmin.config.raw",
+   "instruction": "AcceptAdmin",
+   "account": "config",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "AcceptAdmin.config.raw#1",
+   "instruction": "AcceptAdmin",
+   "account": "config",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CreateOrder.owner.signer-type",
+   "instruction": "CreateOrder",
+   "account": "owner",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "CreateOrder.config.account",
+   "instruction": "CreateOrder",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "CreateOrder.input_mint.spl-mint",
+   "instruction": "CreateOrder",
+   "account": "input_mint",
+   "constraint": "spl-mint",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CreateOrder.output_mint.interface-account",
+   "instruction": "CreateOrder",
+   "account": "output_mint",
+   "constraint": "interface-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CreateOrder.user_input_ata.spl-token-account",
+   "instruction": "CreateOrder",
+   "account": "user_input_ata",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CreateOrder.fee_vault.spl-token-account",
+   "instruction": "CreateOrder",
+   "account": "fee_vault",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CreateOrder.token_program.program",
+   "instruction": "CreateOrder",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CreateOrder.system_program.program",
+   "instruction": "CreateOrder",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramExecutable"
+  },
+  {
+   "id": "CreateOrder.order.init-seeds",
+   "instruction": "CreateOrder",
+   "account": "order",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CreateOrder.order.init",
+   "instruction": "CreateOrder",
+   "account": "order",
+   "constraint": "init",
+   "error": "system CreateAccount / accountOwnedByWrongProgram"
+  },
+  {
+   "id": "CreateOrder.order.mut",
+   "instruction": "CreateOrder",
+   "account": "order",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreateOrder.order.rent_exempt",
+   "instruction": "CreateOrder",
+   "account": "order",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CreateOrder.escrow_token_account.init-seeds",
+   "instruction": "CreateOrder",
+   "account": "escrow_token_account",
+   "constraint": "init-seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CreateOrder.escrow_token_account.init",
+   "instruction": "CreateOrder",
+   "account": "escrow_token_account",
+   "constraint": "init",
+   "error": "system CreateAccount / InitializeAccount3 / token account deserialization"
+  },
+  {
+   "id": "CreateOrder.escrow_token_account.mut",
+   "instruction": "CreateOrder",
+   "account": "escrow_token_account",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreateOrder.escrow_token_account.rent_exempt",
+   "instruction": "CreateOrder",
+   "account": "escrow_token_account",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt"
+  },
+  {
+   "id": "CreateOrder.*.dup-mut",
+   "instruction": "CreateOrder",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "CreateOrder.owner.mut",
+   "instruction": "CreateOrder",
+   "account": "owner",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreateOrder.config.seeds",
+   "instruction": "CreateOrder",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CreateOrder.config.raw",
+   "instruction": "CreateOrder",
+   "account": "config",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CreateOrder.input_mint.raw",
+   "instruction": "CreateOrder",
+   "account": "input_mint",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CreateOrder.escrow_authority.seeds",
+   "instruction": "CreateOrder",
+   "account": "escrow_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CreateOrder.user_input_ata.mut",
+   "instruction": "CreateOrder",
+   "account": "user_input_ata",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreateOrder.user_input_ata.raw",
+   "instruction": "CreateOrder",
+   "account": "user_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CreateOrder.user_input_ata.raw#1",
+   "instruction": "CreateOrder",
+   "account": "user_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CreateOrder.fee_vault.mut",
+   "instruction": "CreateOrder",
+   "account": "fee_vault",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CreateOrder.fee_vault.raw",
+   "instruction": "CreateOrder",
+   "account": "fee_vault",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CreateOrder.fee_vault.raw#1",
+   "instruction": "CreateOrder",
+   "account": "fee_vault",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ExecuteCycle.keeper.signer-type",
+   "instruction": "ExecuteCycle",
+   "account": "keeper",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "ExecuteCycle.config.account",
+   "instruction": "ExecuteCycle",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "ExecuteCycle.order.account",
+   "instruction": "ExecuteCycle",
+   "account": "order",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "ExecuteCycle.escrow_token_account.spl-token-account",
+   "instruction": "ExecuteCycle",
+   "account": "escrow_token_account",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "ExecuteCycle.user_input_ata.spl-token-account",
+   "instruction": "ExecuteCycle",
+   "account": "user_input_ata",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "ExecuteCycle.keeper_input_ata.spl-token-account",
+   "instruction": "ExecuteCycle",
+   "account": "keeper_input_ata",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "ExecuteCycle.token_program.program",
+   "instruction": "ExecuteCycle",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "ExecuteCycle.*.dup-mut",
+   "instruction": "ExecuteCycle",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "ExecuteCycle.keeper.raw",
+   "instruction": "ExecuteCycle",
+   "account": "keeper",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ExecuteCycle.config.seeds",
+   "instruction": "ExecuteCycle",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "ExecuteCycle.config.raw",
+   "instruction": "ExecuteCycle",
+   "account": "config",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ExecuteCycle.order.mut",
+   "instruction": "ExecuteCycle",
+   "account": "order",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ExecuteCycle.order.has_one:owner",
+   "instruction": "ExecuteCycle",
+   "account": "order",
+   "constraint": "has_one:owner",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "ExecuteCycle.order.raw",
+   "instruction": "ExecuteCycle",
+   "account": "order",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ExecuteCycle.owner.mut",
+   "instruction": "ExecuteCycle",
+   "account": "owner",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ExecuteCycle.escrow_token_account.seeds",
+   "instruction": "ExecuteCycle",
+   "account": "escrow_token_account",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "ExecuteCycle.escrow_token_account.mut",
+   "instruction": "ExecuteCycle",
+   "account": "escrow_token_account",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ExecuteCycle.escrow_token_account.raw",
+   "instruction": "ExecuteCycle",
+   "account": "escrow_token_account",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ExecuteCycle.escrow_authority.seeds",
+   "instruction": "ExecuteCycle",
+   "account": "escrow_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "ExecuteCycle.user_input_ata.mut",
+   "instruction": "ExecuteCycle",
+   "account": "user_input_ata",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ExecuteCycle.user_input_ata.raw",
+   "instruction": "ExecuteCycle",
+   "account": "user_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ExecuteCycle.user_input_ata.raw#1",
+   "instruction": "ExecuteCycle",
+   "account": "user_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ExecuteCycle.keeper_input_ata.mut",
+   "instruction": "ExecuteCycle",
+   "account": "keeper_input_ata",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "ExecuteCycle.keeper_input_ata.raw",
+   "instruction": "ExecuteCycle",
+   "account": "keeper_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "ExecuteCycle.keeper_input_ata.raw#1",
+   "instruction": "ExecuteCycle",
+   "account": "keeper_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "RefundCycle.keeper.signer-type",
+   "instruction": "RefundCycle",
+   "account": "keeper",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "RefundCycle.config.account",
+   "instruction": "RefundCycle",
+   "account": "config",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "RefundCycle.order.account",
+   "instruction": "RefundCycle",
+   "account": "order",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "RefundCycle.keeper_input_ata.spl-token-account",
+   "instruction": "RefundCycle",
+   "account": "keeper_input_ata",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "RefundCycle.escrow_token_account.spl-token-account",
+   "instruction": "RefundCycle",
+   "account": "escrow_token_account",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "RefundCycle.token_program.program",
+   "instruction": "RefundCycle",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "RefundCycle.*.dup-mut",
+   "instruction": "RefundCycle",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "RefundCycle.keeper.mut",
+   "instruction": "RefundCycle",
+   "account": "keeper",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "RefundCycle.keeper.raw",
+   "instruction": "RefundCycle",
+   "account": "keeper",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "RefundCycle.config.seeds",
+   "instruction": "RefundCycle",
+   "account": "config",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "RefundCycle.order.mut",
+   "instruction": "RefundCycle",
+   "account": "order",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "RefundCycle.order.has_one:owner",
+   "instruction": "RefundCycle",
+   "account": "order",
+   "constraint": "has_one:owner",
+   "error": "constraintHasOne"
+  },
+  {
+   "id": "RefundCycle.order.raw",
+   "instruction": "RefundCycle",
+   "account": "order",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "RefundCycle.keeper_input_ata.mut",
+   "instruction": "RefundCycle",
+   "account": "keeper_input_ata",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "RefundCycle.keeper_input_ata.raw",
+   "instruction": "RefundCycle",
+   "account": "keeper_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "RefundCycle.keeper_input_ata.raw#1",
+   "instruction": "RefundCycle",
+   "account": "keeper_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "RefundCycle.escrow_token_account.seeds",
+   "instruction": "RefundCycle",
+   "account": "escrow_token_account",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "RefundCycle.escrow_token_account.mut",
+   "instruction": "RefundCycle",
+   "account": "escrow_token_account",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "RefundCycle.escrow_token_account.raw",
+   "instruction": "RefundCycle",
+   "account": "escrow_token_account",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CancelOrder.owner.signer-type",
+   "instruction": "CancelOrder",
+   "account": "owner",
+   "constraint": "signer-type",
+   "error": "accountNotSigner"
+  },
+  {
+   "id": "CancelOrder.order.account",
+   "instruction": "CancelOrder",
+   "account": "order",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator"
+  },
+  {
+   "id": "CancelOrder.escrow_token_account.spl-token-account",
+   "instruction": "CancelOrder",
+   "account": "escrow_token_account",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CancelOrder.user_input_ata.spl-token-account",
+   "instruction": "CancelOrder",
+   "account": "user_input_ata",
+   "constraint": "spl-token-account",
+   "error": "accountOwnedByWrongProgram/DidNotDeserialize"
+  },
+  {
+   "id": "CancelOrder.token_program.program",
+   "instruction": "CancelOrder",
+   "account": "token_program",
+   "constraint": "program",
+   "error": "invalidProgramId"
+  },
+  {
+   "id": "CancelOrder.*.dup-mut",
+   "instruction": "CancelOrder",
+   "account": "*",
+   "constraint": "dup-mut",
+   "error": "constraintDuplicateMutableAccount"
+  },
+  {
+   "id": "CancelOrder.owner.mut",
+   "instruction": "CancelOrder",
+   "account": "owner",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CancelOrder.owner.raw",
+   "instruction": "CancelOrder",
+   "account": "owner",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CancelOrder.order.mut",
+   "instruction": "CancelOrder",
+   "account": "order",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CancelOrder.order.raw",
+   "instruction": "CancelOrder",
+   "account": "order",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CancelOrder.order.close",
+   "instruction": "CancelOrder",
+   "account": "order",
+   "constraint": "close",
+   "error": "constraintClose"
+  },
+  {
+   "id": "CancelOrder.escrow_token_account.seeds",
+   "instruction": "CancelOrder",
+   "account": "escrow_token_account",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CancelOrder.escrow_token_account.mut",
+   "instruction": "CancelOrder",
+   "account": "escrow_token_account",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CancelOrder.escrow_authority.seeds",
+   "instruction": "CancelOrder",
+   "account": "escrow_authority",
+   "constraint": "seeds",
+   "error": "constraintSeeds"
+  },
+  {
+   "id": "CancelOrder.user_input_ata.mut",
+   "instruction": "CancelOrder",
+   "account": "user_input_ata",
+   "constraint": "mut",
+   "error": "constraintMut"
+  },
+  {
+   "id": "CancelOrder.user_input_ata.raw",
+   "instruction": "CancelOrder",
+   "account": "user_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  },
+  {
+   "id": "CancelOrder.user_input_ata.raw#1",
+   "instruction": "CancelOrder",
+   "account": "user_input_ata",
+   "constraint": "raw",
+   "error": "constraintRaw"
+  }
+ ],
+ "holes": [],
+ "proofs": {
+  "fields_with_theorem": 3,
+  "fields": 33,
+  "not_covered": [
+   {
+    "function": "conInitializeConfig_config",
+    "first_statement": "let sysv \u2190 stackAlloc 40"
+   },
+   {
+    "function": "conUpdateConfig_admin",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (16 + 0))) (aerr 6012)"
+   },
+   {
+    "function": "conUpdateConfig_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conProposeAdmin_admin",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (16 + 0))) (aerr 6012)"
+   },
+   {
+    "function": "conProposeAdmin_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conAcceptAdmin_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conCreateOrder_order",
+    "first_statement": "let sysv \u2190 stackAlloc 40"
+   },
+   {
+    "function": "conCreateOrder_escrow_token_account",
+    "first_statement": "let sysv \u2190 stackAlloc 40"
+   },
+   {
+    "function": "conCreateOrder_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conCreateOrder_input_mint",
+    "first_statement": "let kc0 \u2190 stackAlloc 32"
+   },
+   {
+    "function": "conCreateOrder_escrow_authority",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conCreateOrder_user_input_ata",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a7 + 0) (AccountView.keyPtr a2)) (aerr AErr.constraintRaw)"
+   },
+   {
+    "function": "conCreateOrder_fee_vault",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a8) (\u2190 loadU64 ctx (88 + 24))) (aerr AErr.constraintRaw)"
+   },
+   {
+    "function": "conExecuteCycle_keeper",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (72 + 32))) (aerr 6010)"
+   },
+   {
+    "function": "conExecuteCycle_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conExecuteCycle_order",
+    "first_statement": "SolanaM.require ((\u2190 loadU64 ctx (168 + 64)) != 0) (aerr 6008)"
+   },
+   {
+    "function": "conExecuteCycle_escrow_token_account",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conExecuteCycle_escrow_authority",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conExecuteCycle_user_input_ata",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a6 + 0) (\u2190 loadU64 ctx (168 + 8))) (aerr AErr.constraintRaw)"
+   },
+   {
+    "function": "conExecuteCycle_keeper_input_ata",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a7 + 0) (\u2190 loadU64 ctx (168 + 8))) (aerr AErr.constraintRaw)"
+   },
+   {
+    "function": "conRefundCycle_keeper",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (56 + 32))) (aerr 6010)"
+   },
+   {
+    "function": "conRefundCycle_config",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conRefundCycle_order",
+    "first_statement": "SolanaM.require ((\u2190 loadU64 ctx (152 + 64)) != 0) (aerr 6008)"
+   },
+   {
+    "function": "conRefundCycle_keeper_input_ata",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a4 + 0) (\u2190 loadU64 ctx (152 + 8))) (aerr AErr.constraintRaw)"
+   },
+   {
+    "function": "conRefundCycle_escrow_token_account",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conCancelOrder_owner",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (48 + 0))) (aerr 6008)"
+   },
+   {
+    "function": "conCancelOrder_order",
+    "first_statement": "SolanaM.require ((\u2190 loadU64 ctx (48 + 64)) != 0) (aerr 6008)"
+   },
+   {
+    "function": "conCancelOrder_escrow_token_account",
+    "first_statement": "let lit0 \u2190 stackAlloc 8"
+   },
+   {
+    "function": "conCancelOrder_escrow_authority",
+    "first_statement": "let lit0 \u2190 stackAlloc 16"
+   },
+   {
+    "function": "conCancelOrder_user_input_ata",
+    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a4 + 0) (\u2190 loadU64 ctx (48 + 8))) (aerr AErr.constraintRaw)"
+   }
+  ]
+ },
+ "validation_codes": [
+  6000,
+  6002,
+  6008,
+  6010,
+  6012,
+  6013,
+  6014
+ ]
+}

@@ -79,6 +79,12 @@ their sources are fetched, not versioned (scripts/blind.sh fetch <name>)
   from its source (translations, not copies): its model (gen/models/bootstrap-bond.json), the
   generated ports/Gen/BootstrapBond and the agents' handlers
   (docs/blind/bootstrap-bond/Handlers-run<i>.lean).
+- holderscan-dca: HolderScan/holderscan-dca @fc29044 (OtterSec's tag object 654ac0b),
+  programs/holderscan-dca, Apache-2.0, Copyright 2026 HolderScan
+  (licenses/holderscan-dca-Apache-2.0.txt). Its deployed ELF, read from mainnet:
+  programs/elf/v0/holderscan-dca.so. Derived from its source (translations, not copies): its
+  model (gen/models/holderscan-dca.json), the generated ports/Gen/HolderScanDca and the agents'
+  handlers (docs/blind/holderscan-dca/Handlers-run<i>.lean).
 
 Data
 - phase1/corpus: transactions and account states read from Solana mainnet (public chain data).

@@ -13,6 +13,7 @@
   14–17 `add128Chk` `sub128Chk` `mul128Chk` `div128Chk` a b → 16, else a panic
   18–23 `divChkI64` `remChkI64` `divOrI64` `remOrI64` (error 6001) `divEuclidI64` `remEuclidI64`
         a b (i64 each) → 8
+  24–25 `absChkI64` `absOrI64` (error 6001) a (i64) → 8
 -/
 import Sol2Lean
 
@@ -116,6 +117,12 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     emitEvent out 8
   else if op == 23 then do
     storeU64 out 0 (← remEuclidI64 (← loadU64 a 0) (← loadU64 a 8))
+    emitEvent out 8
+  else if op == 24 then do
+    storeU64 out 0 (← absChkI64 (← loadU64 a 0))
+    emitEvent out 8
+  else if op == 25 then do
+    storeU64 out 0 (← absOrI64 (← loadU64 a 0) (aerr 6001))
     emitEvent out 8
   else
     SolanaM.fail Err.invalidInstructionData

@@ -9,6 +9,7 @@ A program's mainnet history runs only the instructions its users called:
 | ncn-snapshot | 13 | 4: `remove_vote`, `set_tie_breaker`, `reset_ballot_box`, `close_meta_merkle_proof` |
 | walien-pool | 12 | 8: `set_walien`, `deposit_walien`, `set_claim_activity`, `quote`, `claim`, `withdraw_usdc`, `rollback_position`, `withdraw_walien` |
 | bootstrap-bond | 10 | 2: `set_pause`, `claim_rewards`. `initialize_config` ran only on the program's first version, which the replay does not compare |
+| holderscan-dca | 8 | 3: `update_config`, `propose_admin`, `accept_admin`. `initialize_config` ran only on the program's first version |
 
 A port can be wrong in those instructions and still match the whole history.
 
@@ -29,7 +30,7 @@ the result, every account and the events, then the call is undone.
 
 ## Verdict
 
-**The 13 agent ports of the blind trials, and the hand port of phase 1, match the original on every
+**The 16 agent ports of the blind trials, and the hand port of phase 1, match the original on every
 call the explorer made: 0 divergences.**
 
 | Program | Succeeded | Never-run instructions that succeeded | Calls compared, per port | Divergences |
@@ -39,11 +40,12 @@ call the explorer made: 0 divergences.**
 | ncn-snapshot (runs 1, 2, 3) | 11 / 13 | 3 / 4 | 2 564 | 0 |
 | walien-pool (trial 3, runs 1, 2, 3) | 11 / 12 | 8 / 8 | 2 907 | 0 |
 | bootstrap-bond (trial 4, runs 1, 2, 3) | 7 / 10 | 2 / 2 | 2 992 | 0 |
+| holderscan-dca (trial 5, runs 1, 2, 3; v3 frozen, blind) | 6 / 8 | 3 / 3 | 1 764 | 0 |
 | Serum multisig (phase 1, Anchor 0.14) | 7 / 7 | none: its history runs all 7 | 1 305 | 0 |
 
 - Every run also matches the whole history first, as in the trials (254 / 254, 214 / 214,
   4 462 / 4 473 + 11 `cu-budget`, 731 / 738 + 7 `cu-budget`, 117 / 129 + 12 `cu-budget`,
-  7 838 / 7 838).
+  3 101 / 3 114 + 13 `cu-budget`, 7 838 / 7 838).
 - The original against itself (`EXPLORE_SELF=1`) makes the same calls, in the same numbers. The
   explorer is deterministic.
 - "Calls compared" counts:
@@ -81,7 +83,18 @@ once v3 reached it. The history never runs it either:
 | B2: a bond withdrawn at maturity is accepted | 117 / 129 + 12 `cu-budget` | 11 divergences: A fails with `InvalidBondStatus`, B goes on to `EpochBucketMismatch` |
 | B3: the activation-epoch check is skipped | 117 / 129 + 12 `cu-budget` | 6 divergences: A fails with `BondNotRewardEligible`, B goes on to `EpochBucketMismatch` |
 
-`scripts/explore-mutants.sh` reruns all seven.
+Four more went into holderscan-dca's run 1 (trial 5), in its admin instructions, which the
+history never runs. This time v3 was frozen before the program was looked at, and the bugs were
+written before any run on them: a blind measure. It finds two of the four:
+
+| Mutant | History | Explorer |
+|---|---|---|
+| H1: `update_config` drops its last check, `min_total_in_amount >= default_num_cycles` | 3 101 / 3 114 + 13 `cu-budget` | none: no call makes the original fail on that check. One change from a successful call would; the search ends its round at its third success first |
+| H2: `update_config` ignores a new `min_fee_lamports` given without a new `fee_bps` | 3 101 / 3 114 + 13 `cu-budget` | none: it takes two argument changes from the successful calls, and the search makes one at a time |
+| H3: `accept_admin` leaves the pending admin in place | 3 101 / 3 114 + 13 `cu-budget` | 18 divergences (the config account) |
+| H4: `update_config` ignores `paused` | 3 101 / 3 114 + 13 `cu-budget` | 2 divergences: a state perturbation pauses the program, the call unpauses it |
+
+`scripts/explore-mutants.sh` reruns all eleven, and expects H1 and H2 to stay unseen.
 
 The Serum multisig's history runs every instruction, but 7 of the 16 phase-1 mutants of its port
 still match all of it. The explorer finds 5 of the 7:
@@ -222,6 +235,13 @@ at bootstrap-bond, and did not change it. It makes 4 of the 10 instructions succ
 that pays out: no call gives it an active bond at the right day. The three ports match the
 original on all 2 169 calls.
 
+### Blind on holderscan-dca
+
+Blind trial 5 ([REPORT-5](../blind/REPORT-5.md)) froze v3 at `7a79d7b` before this project looked
+at holderscan-dca, and did not change it. It makes 6 of the 8 instructions succeed, among them all
+3 the history never runs (`update_config`, `propose_admin`, `accept_admin`). The three ports match
+the original on all 1 764 calls. Of the four bugs above, it finds H3 and H4.
+
 ### v3, on bootstrap-bond (not blind)
 
 After the trial, v3 was made on bootstrap-bond's original against itself, without looking at any
@@ -255,7 +275,11 @@ These instructions did not succeed. The deepest point each one reached is in the
 - **One-time instructions already done on mainnet.** The account already exists and the call
   fails, as it would on chain: `initialize` and `set_bond_mint` (orrery), `init_program_config`
   (ncn-snapshot), `initialize` (walien-pool), `initialize_config` and
-  `migrate_treasury_drip_rate` (bootstrap-bond).
+  `migrate_treasury_drip_rate` (bootstrap-bond), `initialize_config` (holderscan-dca).
+- **holderscan-dca `create_order`.** Its `created_at` argument must be within 60 seconds of the
+  clock. The explorer sets the clock to the state's times and later days, and never derives an
+  argument from the clock it sets: its deepest calls stop at `InvalidCreatedAt`. The history runs
+  it 139 times.
 - **orrery `redeem`.** The search reaches its handler with the history's vouchers. Those stop at
   `NothingToRedeem`, because each one is already redeemed. A new one needs a total above the
   channel's, signed with Ed25519 by the channel's session key. No account, argument or log holds
@@ -292,7 +316,11 @@ The hand-written scenarios still reach `redeem` (orrery, 98 steps) and `reset_ba
   failed constraint only tells the search to try other candidates. On the Serum multisig, that was
   enough: its history's calls are many.
 - **v3 is not blind on bootstrap-bond, nor v2 on walien-pool.** Each was improved on that
-  program. Only v1 on walien-pool and v2 on bootstrap-bond were measured blind.
+  program. v1 on walien-pool, v2 on bootstrap-bond and v3 on holderscan-dca were measured blind.
+- **One change at a time, three successes a round.** The search changes one argument or one
+  account per call, and ends an instruction's round at its third successful call. A bug that takes
+  two changes to show, or a failure next to a success that the search has not tried by then, stays
+  unseen (holderscan-dca's H2 and H1).
 - **The explorer is not part of the agents' gate (`check.sh`) or of CI.** The blind trials'
   protocol stays as published.
 
@@ -303,11 +331,11 @@ scripts/blind.sh explore <name>          # the port (ports/Gen/<Module>/Handlers
 EXPLORE_SELF=1 scripts/blind.sh explore <name>    # the original on both sides
 EXPLORE_ROUNDS=3 EXPLORE_BUDGET=300 scripts/blind.sh explore <name>
 S2L_EXPLORE_DEBUG=<instruction>|'*' S2L_EXPLORE_DEBUG_LOGS=1 …     # every call, with the original's logs
-scripts/explore-mutants.sh               # the mutants of orrery run 1 and bootstrap-bond run 1
+scripts/explore-mutants.sh               # the mutants of orrery, bootstrap-bond and holderscan-dca run 1
 scripts/phase1.sh explore                # the Serum multisig's port, then the phase-1 mutants it kept
 ```
 
-For orrery and ncn-snapshot, the versioned `Handlers.lean` is the generator's template, and the
+For orrery, ncn-snapshot, walien-pool, bootstrap-bond and holderscan-dca, the versioned `Handlers.lean` is the generator's template, and the
 ports are `docs/blind/<name>/Handlers-run<i>.lean`. Copy one into `ports/Gen/<Module>/` first, as
 `blind.sh check` needs too. The report is written to `docs/blind/<name>/explore.json`, which git
 ignores.

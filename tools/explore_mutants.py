@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """The explorer's detection test (docs/explore/REPORT.md): bugs, each in an instruction that the
-program's mainnet history never runs, put into an agent's port. orrery's M1 to M4 (run 1), and
-bootstrap-bond's B1 to B3 in `claim_rewards` (run 1).
+program's mainnet history never runs, put into an agent's port. orrery's M1 to M4 (run 1),
+bootstrap-bond's B1 to B3 in `claim_rewards` (run 1), and holderscan-dca's H1 to H4 in its admin
+instructions (run 1).
 
 Usage: explore_mutants.py <mutant> <Handlers.lean> <out.lean>
-       explore_mutants.py --list     (target, mutant, what it does)
+       explore_mutants.py --list     (target, mutant, seen / unseen, what it does)
 """
 import sys
 
 # mutant → target program
 TARGET = {"M1": "orrery", "M2": "orrery", "M3": "orrery", "M4": "orrery",
-          "B1": "bootstrap-bond", "B2": "bootstrap-bond", "B3": "bootstrap-bond"}
+          "B1": "bootstrap-bond", "B2": "bootstrap-bond", "B3": "bootstrap-bond",
+          "H1": "holderscan-dca", "H2": "holderscan-dca", "H3": "holderscan-dca", "H4": "holderscan-dca"}
+
+# The ones the explorer does not find (v3): its calls give every `Option` argument, or none, and
+# no call makes the original fail on update_config's last check (docs/blind/REPORT-5.md).
+UNSEEN = {"H1", "H2"}
 
 MUTANTS = {
     "M1": ("unbond refuses to unbond the whole bond (<= becomes <)",
@@ -34,13 +40,25 @@ MUTANTS = {
     "B3": ("claim_rewards skips the activation-epoch check",
            "  let actE ← loadU64 bd Bond.f_activation_epoch\n  requireA (sGe now actE) errBondNotRewardEligible\n  let ab ← loadU64 ctx CtxClaimRewards.activation_bucket",
            "  let actE ← loadU64 bd Bond.f_activation_epoch\n  let _ := actE\n  let ab ← loadU64 ctx CtxClaimRewards.activation_bucket"),
+    "H1": ("update_config drops its last check, min_total_in_amount >= default_num_cycles",
+           "  let nCycles ← loadU64 cfg DcaConfig.f_default_num_cycles\n  requireA (minTotal >= nCycles) errMinTotalBelowNumCycles",
+           "  let nCycles ← loadU64 cfg DcaConfig.f_default_num_cycles\n  requireA (true || minTotal >= nCycles) errMinTotalBelowNumCycles"),
+    "H2": ("update_config ignores a new min_fee_lamports given without a new fee_bps",
+           "  if tBps == 1 || tMin == 1 then",
+           "  if tBps == 1 then"),
+    "H3": ("accept_admin leaves the pending admin in place",
+           "  storeU64 cfg DcaConfig.f_admin (AccountView.keyPtr na)\n  storeU64 cfg DcaConfig.f_pending_admin 0",
+           "  storeU64 cfg DcaConfig.f_admin (AccountView.keyPtr na)\n  storeU64 cfg DcaConfig.f_pending_admin 1"),
+    "H4": ("update_config ignores paused",
+           "  if tPaused == 1 then",
+           "  if tPaused == 2 then"),
 }
 
 
 def main():
     if sys.argv[1:] == ["--list"]:
         for k, (what, _, _) in MUTANTS.items():
-            print(f"{TARGET[k]}\t{k}\t{what}")
+            print(f"{TARGET[k]}\t{k}\t{'unseen' if k in UNSEEN else 'seen'}\t{what}")
         return
     if len(sys.argv) != 4 or sys.argv[1] not in MUTANTS:
         raise SystemExit(__doc__)

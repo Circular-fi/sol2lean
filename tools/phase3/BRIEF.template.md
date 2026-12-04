@@ -141,7 +141,9 @@ Arithmetic and time (`Sol2Lean.Num`):
 - **`i64` division:** `/` and `%` round toward zero and panic on a zero divisor and on
   `i64::MIN / -1`, in every build: `divChkI64`, `remChkI64`. `checked_div` / `checked_rem` with
   an error: `divOrI64 a b (aerr code)`, `remOrI64`. `div_euclid` / `rem_euclid` (rounding down
-  when the divisor is positive): `divEuclidI64`, `remEuclidI64`. `absI64` is `unsigned_abs`.
+  when the divisor is positive): `divEuclidI64`, `remEuclidI64`.
+- **`i64` absolute value:** `absI64` is `unsigned_abs`, which never fails. `.abs()` panics on
+  `i64::MIN` with overflow checks: `absChkI64`. `checked_abs().ok_or(err)?`: `absOrI64 a err`.
 - `satSub`, `satAdd`, `minU`, `maxU` are pure.
 - **`i64`** values are their two's-complement bits in a `UInt64` cell. Compare them with `sLt`,
   `sLe`, `sGt`, `sGe` (pure `Bool`), never with `<` on the bits. `sNeg a` is `a < 0`.
@@ -182,6 +184,11 @@ Other building blocks:
   written back: read them live (`tokAmount`, `mintDecimals`, …).
   - Anchor's handler reads the copy it deserialized during validation, so read such a value
     **before** a CPI that may change it, unless the Rust code calls `reload()`.
+  - `reload()` reads the account again: read the value live after the CPI. Anchor's `reload`
+    first checks the owner (`AccountOwnedByWrongProgram`, 3007), then deserializes the account
+    again; for a token account or a mint, that is SPL's `unpack` (its exact length, initialized).
+    After a CPI that leaves the account a valid one of its type (a transfer), neither can fail.
+    After one that may not (a close), reproduce them.
   - **Generic CPIs:** `invokeId progIdPtr …` when the program id comes from data.
   - The CPI builders live in `LeanSVM.CPI`. A meta is 16 bytes: `[0] pubkey pointer ·
     [8] is_writable · [9] is_signer`. An account info is 56 bytes (`CPI.writeAccountInfo`).

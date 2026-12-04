@@ -1,8 +1,8 @@
 //! `Sol2Lean.U256` from Lean: `Ports.U256Probe` runs one operation per transaction (an operation
 //! byte, then its operands) and emits the result, which must equal `num-bigint`'s. The operands are
 //! edge values, random values of every word count, and divisions built so that Knuth's estimate
-//! `q̂` is one too large and the step must add the divisor back. The checked `u128` forms and the
-//! `i64` divisions are compared with Rust's own `u128` and `i64`, errors and panics included.
+//! `q̂` is one too large and the step must add the divisor back. The checked `u128` forms, the `i64`
+//! divisions and `abs` are compared with Rust's own `u128` and `i64`, errors and panics included.
 //! Build the probe first:
 //!   (cd ports && lake build Ports.U256Probe &&
 //!    lake exe lean-svm build Ports.U256Probe Ports.U256Probe.entrypoint -o ../programs/elf/probe/u256.so)
@@ -116,10 +116,10 @@ impl Probe {
 const ERR: &str = "InstructionError(0, Custom(6001))";
 const PANIC: &str = "InstructionError(0, ProgramFailedToComplete)";
 
-const NAMES: [&str; 24] = [
+const NAMES: [&str; 26] = [
     "mul128x128", "div256", "divRem128", "u256Shl", "u256Shr", "u256Add", "u256Sub", "u256Lt", "u256Words", "mulDiv128", "add128Or", "sub128Or",
     "mul128Or", "div128Or", "add128Chk", "sub128Chk", "mul128Chk", "div128Chk", "divChkI64", "remChkI64", "divOrI64", "remOrI64", "divEuclidI64",
-    "remEuclidI64",
+    "remEuclidI64", "absChkI64", "absOrI64",
 ];
 
 fn two256() -> BigUint {
@@ -297,8 +297,8 @@ fn u256_matches_num_bigint() {
     p.print_cus();
 }
 
-/// The checked `u128` forms in memory (`Sol2Lean.U128`, `Sol2Lean.U256`) and the `i64` divisions
-/// (`Sol2Lean.Num`) against Rust's own `u128` and `i64`: the value, else the error (`*Or`: the
+/// The checked `u128` forms in memory (`Sol2Lean.U128`, `Sol2Lean.U256`), the `i64` divisions and
+/// `abs` (`Sol2Lean.Num`) against Rust's own `u128` and `i64`: the value, else the error (`*Or`: the
 /// chosen one; `*Chk` and the operators: a panic).
 #[test]
 fn checked_u128_and_i64_division_match_rust() {
@@ -366,6 +366,15 @@ fn checked_u128_and_i64_division_match_rust() {
         for (op, f, none) in ops64 {
             let want = f(a, b).map(|v| v.to_le_bytes().to_vec()).ok_or(none.to_string());
             assert_eq!(p.try_run(op, &d), want, "{} {a} {b}", NAMES[op as usize]);
+        }
+    }
+    // `abs` (`overflow-checks`: a panic on `i64::MIN`) and `checked_abs`, on every dividend
+    let dividends = edges64.iter().copied().chain(pairs64[edges64.len() * edges64.len()..].iter().map(|&(a, _)| a));
+    for a in dividends {
+        let d = a.to_le_bytes();
+        for (op, none) in [(24u8, PANIC), (25, ERR)] {
+            let want = a.checked_abs().map(|v| v.to_le_bytes().to_vec()).ok_or(none.to_string());
+            assert_eq!(p.try_run(op, &d), want, "{} {a}", NAMES[op as usize]);
         }
     }
     println!("{} transactions", p.runs);

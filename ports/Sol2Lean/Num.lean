@@ -140,6 +140,18 @@ abbrev i64Min : UInt64 := 0x8000000000000000
 /-- `(a as i64).unsigned_abs()`: `|a|` as a `u64` (`i64::MIN` gives 2⁶³). -/
 @[inline] def absI64 (a : UInt64) : UInt64 := if sNeg a then 0 - a else a
 
+/-- `a.abs()` (i64) with `overflow-checks = true`: `|a|`, and a panic on `i64::MIN` (`i64::abs`
+    takes the overflow checks of the crate that calls it). Without them, it wraps to `i64::MIN`:
+    `absI64`'s bits. -/
+@[noinline] def absChkI64 (a : UInt64) : SolanaM UInt64 := do
+  if a == i64Min then rustPanic
+  return absI64 a
+
+/-- `a.checked_abs().ok_or(err)?` (i64): `err` on `i64::MIN`. -/
+@[noinline] def absOrI64 (a err : UInt64) : SolanaM UInt64 := do
+  SolanaM.require (a != i64Min) err
+  return absI64 a
+
 /-- The divisions Rust refuses: a zero divisor, `i64::MIN / -1`. -/
 @[inline] def divFailsI64 (a b : UInt64) : Bool := b == 0 || (a == i64Min && b == 0xFFFFFFFFFFFFFFFF)
 
