@@ -62,6 +62,12 @@ fn main() -> ExitCode {
     let start = recs.iter().find(|r| !r.missing).map(|r| r.slot).unwrap_or(0);
     let mut r = Replay::new(program, &std::fs::read(&pa).unwrap(), &std::fs::read(&pb).unwrap(), std::fs::read(need("--stub")).unwrap(), start);
     r.variants = if args.iter().any(|a| a == "--variants-all") { 2 } else if args.iter().any(|a| a == "--variants") { 1 } else { 0 };
+    // `--earlier <earlier.json>` (`capture.py earlier-elf`): the target's earlier versions (rule 29)
+    if let Some(p) = arg(&args, "--earlier") {
+        let v: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        let versions = v.iter().map(|x| (x["until_slot"].as_u64().unwrap(), std::fs::read(x["file"].as_str().unwrap()).unwrap())).collect();
+        r.set_earlier(versions, std::fs::read(&pa).unwrap(), std::fs::read(&pb).unwrap());
+    }
     if let Some(p) = arg(&args, "--skeleton") {
         r.skeleton = Some(Skeleton::for_profile(&p, 999999, &codes(&args)));
     }
@@ -124,6 +130,24 @@ fn main() -> ExitCode {
             }
             continue;
         }
+        if r.on_earlier() {
+            // rule 29: the chain ran an earlier version; both sides run it, without variants
+            let (variants, skeleton) = (r.variants, r.skeleton.take());
+            r.variants = 0;
+            let t = r.step(rec);
+            (r.variants, r.skeleton) = (variants, skeleton);
+            rep.earlier += 1;
+            rep.earlier_fidelity += t.fidelity as usize;
+            rep.earlier_lamports += t.lamport_misses.is_empty() as usize;
+            if let Some(m) = &t.token_misses {
+                rep.earlier_tokens.0 += 1;
+                rep.earlier_tokens.1 += m.is_empty() as usize;
+            }
+            if !t.fidelity || !t.lamport_misses.is_empty() || t.token_misses.as_ref().is_some_and(|m| !m.is_empty()) {
+                rep.earlier_misses.push(t);
+            }
+            continue;
+        }
         let t = r.step(rec);
         rep.transactions += 1;
         let e = rep.by_kind.entry(t.kind.clone()).or_default();
@@ -183,6 +207,12 @@ fn main() -> ExitCode {
     }
     rep.stubs = r.stubs();
     println!("replay of {} ({} transactions; skipped: {} missing, {} deployments of the program) — A={} B={}", rep.program, rep.transactions, rep.skipped_missing, rep.skipped_deployment, rep.elf_a, rep.elf_b);
+    if rep.earlier > 0 {
+        println!(
+            "earlier versions of the program (rule 29), on both sides, not compared: {} transactions; fidelity {}/{}, lamports {}/{}, token balances {}/{}",
+            rep.earlier, rep.earlier_fidelity, rep.earlier, rep.earlier_lamports, rep.earlier, rep.earlier_tokens.1, rep.earlier_tokens.0
+        );
+    }
     if rep.programdata_from_history > 0 {
         println!("the program's ProgramData: upgrade authority and slot of its deployment in the history (rule 24), {} time(s)", rep.programdata_from_history);
     }

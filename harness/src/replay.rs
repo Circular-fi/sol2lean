@@ -233,6 +233,13 @@ pub struct ReplayReport {
     pub cu: BTreeMap<String, Vec<(u64, u64)>>,
     pub divergences: Vec<TxReport>,
     pub fidelity_misses: Vec<TxReport>,
+    /// Rule 29: transactions run on an earlier version of the target, on both sides (not
+    /// compared): how many, and how many reproduce the chain's result, lamports and token balances
+    pub earlier: usize,
+    pub earlier_fidelity: usize,
+    pub earlier_lamports: usize,
+    pub earlier_tokens: (usize, usize),
+    pub earlier_misses: Vec<TxReport>,
 }
 
 pub struct Replay {
@@ -282,6 +289,10 @@ pub struct Replay {
     /// Alpenglow's activation that had none (no `--clock`, or a slot missing from it)
     pub clock_parent: usize,
     pub clock_own_after_alpenglow: usize,
+    /// Rule 29: the target's earlier versions still to run, (slot of the deployment that ended
+    /// it, ELF), oldest first, and the ELFs A and B load after the last of them
+    earlier: Vec<(u64, Vec<u8>)>,
+    current: Option<(Vec<u8>, Vec<u8>)>,
 }
 
 /// Mainnet's Alpenglow activation, from LiteSVM's table of feature activations. From that slot the
@@ -363,7 +374,45 @@ impl Replay {
             parent_time: None,
             clock_parent: 0,
             clock_own_after_alpenglow: 0,
+            earlier: vec![],
+            current: None,
         }
+    }
+
+    /// Rule 29: the target's earlier versions (`capture.py earlier-elf`). Before a deployment in
+    /// the history, the chain ran the version that deployment replaced. Those transactions run
+    /// that version on both sides: they rebuild the state the current version starts from, and
+    /// are not compared. `versions`: (slot of the deployment that ended it, ELF), oldest first;
+    /// `elf_a` and `elf_b` are loaded back at the last of those deployments.
+    pub fn set_earlier(&mut self, mut versions: Vec<(u64, Vec<u8>)>, elf_a: Vec<u8>, elf_b: Vec<u8>) {
+        versions.sort_by_key(|v| v.0);
+        self.earlier = versions;
+        self.current = Some((elf_a, elf_b));
+        if let Some((_, e)) = self.earlier.first().cloned() {
+            self.a.add_program(self.program, &e).expect("load the earlier ELF on A");
+            self.b.add_program(self.program, &e).expect("load the earlier ELF on B");
+        }
+    }
+
+    /// Rule 29: whether the target currently runs an earlier version.
+    pub fn on_earlier(&self) -> bool {
+        !self.earlier.is_empty()
+    }
+
+    /// Rule 29, at a deployment of the target at `slot`: the version that ran until it is done;
+    /// the next one, else the current ELFs, from now on.
+    fn next_version(&mut self, slot: u64) {
+        let before = self.earlier.len();
+        self.earlier.retain(|(until, _)| *until > slot);
+        if self.earlier.len() == before {
+            return;
+        }
+        let (ea, eb) = match self.earlier.first() {
+            Some((_, e)) => (e.clone(), e.clone()),
+            None => self.current.clone().expect("current ELFs"),
+        };
+        self.a.add_program(self.program, &ea).expect("load ELF A");
+        self.b.add_program(self.program, &eb).expect("load ELF B");
     }
 
     /// Rule 24, in the history: a deployment or upgrade of the target (the loader's
@@ -399,6 +448,8 @@ impl Replay {
             if prog != self.program {
                 continue;
             }
+            // rule 29 first: loading an ELF rewrites the header that rule 24 then sets
+            self.next_version(rec.slot);
             for svm in [&mut self.a, &mut self.b] {
                 if let Some(mut a) = svm.get_account(&pd) {
                     if a.data.len() >= 45 && a.data[..4] == [3, 0, 0, 0] {

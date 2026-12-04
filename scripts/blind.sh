@@ -11,7 +11,8 @@
 #                                       target set up before (blind/<name>.json): reproduce its trial
 #   scripts/blind.sh capture <name>     signatures, transactions with their token balances (resumable),
 #                                       deployed ELF, accounts created outside the history, parent
-#                                       block times after Alpenglow (public RPC, or $RPC_URL)
+#                                       block times after Alpenglow, and the versions of the program
+#                                       that ran before its last deployment (public RPC, or $RPC_URL)
 #   scripts/blind.sh replay <name>      A = A on the deployed ELF with every variant family (checks
 #                                       the replay context), then the final state vs mainnet now
 #                                       (KEEP_SNAPSHOT=1: vs the snapshot already taken)
@@ -173,6 +174,21 @@ if [ "$cmd" = capture ]; then
   python3 -I tools/capture.py external "$C-signatures.json" "$C-transactions.jsonl" "$pid" "$C-external.json"
   python3 -I tools/capture.py clock "$C-transactions.jsonl" "$C-clock.json"
   python3 -I tools/capture.py programdata "$pid" "$C-programdata.json"
+  # the versions that ran before the last deployment, when the history has more than one (rule 29):
+  # their ELFs next to the deployed one, listed in $C-earlier.json
+  CAPTURE_PACE="${CAPTURE_PACE:-0.3}" python3 -I tools/capture.py earlier-elf "$pid" "$C-signatures.json" "$C-transactions.jsonl" "$S2L_WORK/earlier/$name"
+  python3 -I - "$S2L_WORK/earlier/$name/earlier.json" "$name" "$C-earlier.json" <<'PY'
+import json, shutil, sys
+src, name, out = sys.argv[1:]
+v = json.load(open(src))
+for x in v:
+    dst = f"programs/elf/v0/{name}.earlier-{x['deployed_slot']}.so"
+    shutil.copyfile(x["file"], dst)
+    x["file"] = dst
+if v:
+    json.dump(v, open(out, "w"), indent=1)
+    print(f"{len(v)} earlier version(s) → {out}")
+PY
   exit 0
 fi
 
@@ -185,6 +201,7 @@ ARGS=(--program "$pid" --corpus "$C-transactions.jsonl" --signatures "$C-signatu
 [ -f "$C-external.json" ] && ARGS+=(--external "$C-external.json")
 [ -f "$C-clock.json" ] && ARGS+=(--clock "$C-clock.json")
 [ -f "$C-programdata.json" ] && ARGS+=(--program-data "$C-programdata.json")
+[ -f "$C-earlier.json" ] && ARGS+=(--earlier "$C-earlier.json")
 if [ -f "gen/models/$name.json" ]; then
   ARGS+=(--names "$(python3 -I -c "import json,sys; print(','.join(i['name'] for i in json.load(open(sys.argv[1]))['instructions']))" "gen/models/$name.json")")
 fi

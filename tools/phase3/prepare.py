@@ -142,6 +142,13 @@ def main(name, root, strict_logs=False, label=None):
             cfg["replay_args"] += ["--clock", c + "-clock.json"]
         if os.path.exists(c + "-programdata.json"):
             cfg["replay_args"] += ["--program-data", c + "-programdata.json"]
+        if os.path.exists(c + "-earlier.json"):
+            # rule 29: the program's earlier versions; their ELF paths are relative to ROOT
+            v = json.load(open(c + "-earlier.json"))
+            for x in v:
+                x["file"] = os.path.join(ROOT, x["file"])
+            json.dump(v, open(os.path.join(ws, "earlier.json"), "w"), indent=1)
+            cfg["replay_args"] += ["--earlier", os.path.join(ws, "earlier.json")]
         cfg["replay_args"] += ["--names", ",".join(i["name"] for i in json.load(open(os.path.join(ROOT, "gen", "models", name + ".json")))["instructions"])]
     json.dump(cfg, open(os.path.join(ws, "config.json"), "w"), indent=1)
     shutil.copy(os.path.join(ROOT, "tools", "phase3", "check.py"), os.path.join(ws, "check.py"))
@@ -157,6 +164,9 @@ def main(name, root, strict_logs=False, label=None):
              .replace("{{PROFILE}}", cfg["profile"]).replace("{{INSTRUCTIONS}}", ixs)
              .replace("{{ORACLE}}", "the program's mainnet history (every transaction since its deployment that is captured), "
                       "replayed on the deployed ELF and on yours, with adversarial variants of each transaction"
+                      + (". The transactions before the program's last upgrade ran an earlier version: they replay on "
+                         "that version on both sides, to rebuild the state, and are not compared"
+                         if "--earlier" in cfg.get("replay_args", []) else "")
                       if cfg["oracle"] == "replay" else "a scenario of hand-written transactions (success and error paths), "
                       "under two rent configurations, with adversarial variants of each step")
              .replace("{{INTERFACE}}", interface_ws(ports, mod)).replace("{{API}}", api_reference())

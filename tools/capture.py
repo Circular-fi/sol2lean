@@ -20,6 +20,10 @@ Usage:
                                                               in another transaction): owner and size
                                                               today, for the replay to recreate them
   capture.py elf <program_id> <out.so> --expect <sha256>      … refused unless its hash is that one
+  capture.py earlier-elf <program_id> <signatures.json> <txs.jsonl> <outdir>
+                                                              each version of the program that ran
+                                                              before its last deployment, rebuilt from
+                                                              its buffer's Write instructions
   capture.py ottersec <program_id>                           OtterSec's verified-build verdict
                                                               (is the source at a commit this ELF?)
   capture.py verify <txs.jsonl> [--sample N]                  authenticity: every signature of every
@@ -52,10 +56,15 @@ def rpc(method, params):
             return r["result"]
         except Exception as e:  # rate limits and transient errors: back off
             err = e
-            # the public endpoint answers 429 per method and per IP: a short pause clears it; a
-            # long exponential back-off only idles the other workers' quota
+            # the public endpoint answers 429 per method and per IP, with the wait in `Retry-After`
+            # (10 s for `getTransaction`, whose limit is 10 calls per 10 s): each call made before
+            # then counts against the next window. Without the header a short pause clears it
             limited = "429" in str(e) or "Too many requests" in str(e)
-            time.sleep(2 + random.random() * 3 if limited else min(60, 2 ** i))
+            after = getattr(e, "headers", None) and e.headers.get("Retry-After")
+            if limited and after and after.isdigit():
+                time.sleep(min(30, int(after)) + random.random())
+            else:
+                time.sleep(2 + random.random() * 3 if limited else min(60, 2 ** i))
     raise err
 
 def signatures(pid, out):
@@ -169,6 +178,126 @@ def elf(pid, out, *opts):
     open(out, "wb").write(data)
     print(f"programData {pd} deployed at slot {slot}, ELF {end} bytes, sha256 {h}"
           + (" (as expected)" if expect else ""))
+
+LOADER = "BPFLoaderUpgradeab1e11111111111111111111111"
+
+
+def deployments(pid, txs):
+    """The target's deployments in its history, oldest first: (slot, signature, buffer) for each
+    loader `DeployWithMaxDataLen` or `Upgrade` of `pid`, top level or through CPI."""
+    out = []
+    for r in sorted((r for r in records(txs) if not r.get("missing") and not r.get("err")), key=lambda r: r["slot"]):
+        la = r.get("loadedAddresses") or {}
+        keys = r["accountKeys"] + la.get("writable", []) + la.get("readonly", [])
+        calls = list(r["instructions"]) + [i for g in r.get("innerInstructions") or [] for i in g["instructions"]]
+        for ix in calls:
+            if keys[ix["programIdIndex"]] != LOADER:
+                continue
+            d = b58dec(ix["data"])
+            tag = int.from_bytes(d[:4], "little") if len(d) >= 4 else None
+            acc = [keys[i] for i in ix["accounts"]]
+            # DeployWithMaxDataLen: [payer, programdata, program, buffer, …]; Upgrade: [programdata, program, buffer, …]
+            if tag == 2 and len(acc) > 3 and acc[2] == pid:
+                out.append((r["slot"], r["signature"], acc[3]))
+            elif tag == 3 and len(acc) > 2 and acc[1] == pid:
+                out.append((r["slot"], r["signature"], acc[2]))
+    return out
+
+
+def earlier_elf(pid, sig_file, txs, outdir):
+    """Each version of the program that ran before its last deployment, rebuilt from its buffer:
+    the loader's `Write` instructions to that buffer (fetched from the buffer's own signatures),
+    applied in order up to the deployment that consumed it. Writes `<outdir>/<pid>-<slot>.so` and
+    `<outdir>/earlier.json`: for each version, the slot it was deployed at, the slot of the next
+    deployment (until which it ran), its buffer and the ELF's sha256."""
+    deps = deployments(pid, txs)
+    print(f"{len(deps)} deployment(s) of {pid} in the history: " + ", ".join(f"slot {s} (buffer {b})" for s, _, b in deps))
+    os.makedirs(outdir, exist_ok=True)
+    versions = []
+    for (slot, dsig, buf), nxt in zip(deps, deps[1:]):
+        sigs, before = [], None
+        while True:
+            p = {"limit": 1000}
+            if before:
+                p["before"] = before
+            page = rpc("getSignaturesForAddress", [buf, p])
+            if not page:
+                break
+            sigs += page
+            before = page[-1]["signature"]
+            if len(page) < 1000:
+                break
+        # the buffer's transactions up to the deployment that consumed it, oldest first
+        sigs = [s for s in reversed(sigs) if not s.get("err") and s["slot"] <= slot]
+        print(f"buffer {buf}: {len(sigs)} transactions", flush=True)
+
+        # fetched transactions are kept in `<outdir>/<buffer>.jsonl`: a rerun fetches only the rest
+        cache = os.path.join(outdir, f"{buf}.jsonl")
+        got = {}
+        if os.path.exists(cache):
+            for line in open(cache):
+                t = json.loads(line)
+                got[t["transaction"]["signatures"][0]] = t
+
+        # paced under the public endpoint's `getTransaction` limit (10 calls per 10 s): calls past
+        # it are refused and still count against the next window. An old transaction takes about
+        # 3 s to serve, so 3 calls are in flight, one starting every 1.05 s at most
+        from concurrent.futures import ThreadPoolExecutor
+        import threading
+        gate, start = threading.Lock(), [0.0]
+
+        def get(s):
+            with gate:
+                time.sleep(max(0.0, start[0] - time.monotonic()))
+                start[0] = time.monotonic() + 1.05
+            try:
+                return rpc("getTransaction", [s["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 0}])
+            except Exception as e:
+                print(f"{s['signature']}: {e}", flush=True)
+                return None
+        todo = [s for s in sigs if s["signature"] not in got]
+        with open(cache, "a") as f, ThreadPoolExecutor(3) as ex:
+            for i, t in enumerate(ex.map(get, todo)):
+                if t is not None:
+                    got[t["transaction"]["signatures"][0]] = t
+                    f.write(json.dumps(t) + "\n")
+                    f.flush()
+                if i % 100 == 99:
+                    print(f"{i + 1}/{len(todo)}", flush=True)
+        miss = [s["signature"] for s in sigs if s["signature"] not in got]
+        if miss:
+            raise SystemExit(f"buffer {buf}: {len(miss)} of {len(sigs)} transactions not served by {RPC} yet; rerun")
+        txl = [got[s["signature"]] for s in sigs]
+        size, writes = None, []
+        for t in sorted(txl, key=lambda t: t["slot"]):
+            m = t["transaction"]["message"]
+            la = t["meta"].get("loadedAddresses") or {}
+            keys = m["accountKeys"] + la.get("writable", []) + la.get("readonly", [])
+            for ix in m["instructions"]:
+                prog, acc = keys[ix["programIdIndex"]], [keys[i] for i in ix["accounts"]]
+                d = b58dec(ix["data"])
+                if prog == "11111111111111111111111111111111" and len(d) >= 52 and d[:4] == b"\0\0\0\0" and acc[1:2] == [buf]:
+                    size = int.from_bytes(d[12:20], "little")  # CreateAccount: lamports, space, owner
+                elif prog == LOADER and acc[:1] == [buf] and d[:4] == b"\1\0\0\0":
+                    off = int.from_bytes(d[4:8], "little")
+                    n = int.from_bytes(d[8:16], "little")
+                    writes.append((off, d[16:16 + n]))
+        if size is None:
+            raise SystemExit(f"buffer {buf}: its CreateAccount is not in its history")
+        data = bytearray(size - 37)  # the buffer's header: state (4), Option<authority> (1 + 32)
+        for off, b in writes:
+            data[off:off + len(b)] = b
+        raw = bytes(data).rstrip(b"\0")
+        e_shoff, = struct.unpack("<Q", raw[0x28:0x30]); e_shentsize, e_shnum = struct.unpack("<HH", raw[0x3a:0x3e])
+        raw = bytes(data[:max(e_shoff + e_shentsize * e_shnum, len(raw))])
+        h = elf_hash(raw)
+        path = os.path.join(outdir, f"{pid}-{slot}.so")
+        open(path, "wb").write(raw)
+        versions.append({"deployed_slot": slot, "until_slot": nxt[0], "deployment": dsig, "buffer": buf,
+                         "writes": len(writes), "bytes": len(raw), "sha256": h, "file": path})
+        print(f"version deployed at slot {slot}, ran until slot {nxt[0]}: {len(writes)} writes, ELF {len(raw)} bytes, sha256 {h}")
+    json.dump(versions, open(os.path.join(outdir, "earlier.json"), "w"), indent=1)
+
 
 def programdata(pid, out):
     """The header of the program's ProgramData (upgradeable loader): its deployment slot and its
@@ -418,4 +547,4 @@ if __name__ == "__main__":
     cmd = sys.argv[1]
     {"signatures": signatures, "transactions": transactions, "elf": elf, "accounts": accounts,
      "clock": clock, "prefix": prefix, "external": external, "verify": verify,
-     "ottersec": ottersec, "programdata": programdata}[cmd](*sys.argv[2:])
+     "ottersec": ottersec, "programdata": programdata, "earlier-elf": earlier_elf}[cmd](*sys.argv[2:])
