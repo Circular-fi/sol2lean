@@ -289,6 +289,8 @@ pub struct Model {
     pub name: String,
     pub ixs: Vec<IxDef>,
     pub structs: BTreeMap<String, Vec<(String, Ty)>>,
+    /// Borsh enums: each variant's field types (a value: `[variant index, fields…]`)
+    pub enums: BTreeMap<String, Vec<Vec<Ty>>>,
     /// account discriminator → type name
     pub account_types: BTreeMap<[u8; 8], String>,
     pub consts: BTreeMap<String, u64>,
@@ -328,10 +330,15 @@ impl Model {
             (p.i == p.t.len()).then_some(t)
         };
         let mut structs = BTreeMap::new();
+        let mut enums = BTreeMap::new();
         let mut account_types = BTreeMap::new();
         for t in m["types"].as_array().into_iter().flatten() {
             let name = t["name"].as_str().unwrap_or("").to_string();
-            if !t["variants"].is_null() {
+            if let Some(vs) = t["variants"].as_array() {
+                let variants: Option<Vec<Vec<Ty>>> = vs.iter().map(|v| v[1].as_array().into_iter().flatten().map(|f| parse(f["ty"].as_str()?)).collect()).collect();
+                if let Some(vs) = variants.filter(|vs| !vs.is_empty() && vs.len() <= 256) {
+                    enums.insert(name, vs);
+                }
                 continue;
             }
             let fields: Option<Vec<(String, Ty)>> = t["fields"]
@@ -372,7 +379,7 @@ impl Model {
             })
             .collect();
         let user_errors = m["errors"]["offset"].as_u64().unwrap_or(6000) as u32;
-        Model { name: m["name"].as_str().unwrap_or("").to_string(), ixs, structs, account_types, consts, key_consts, user_errors }
+        Model { name: m["name"].as_str().unwrap_or("").to_string(), ixs, structs, enums, account_types, consts, key_consts, user_errors }
     }
 
     pub fn enc(&self, ty: &Ty, v: &Val, out: &mut Vec<u8>) -> Option<()> {
@@ -406,11 +413,11 @@ impl Model {
                 }
             }
             (Ty::Def(n), Val::L(xs)) => {
-                let fs = self.structs.get(n)?;
-                if fs.len() != xs.len() {
+                let ts = self.def_types(n, xs.first())?;
+                if ts.len() != xs.len() {
                     return None;
                 }
-                for ((_, t), x) in fs.iter().zip(xs) {
+                for (t, x) in ts.iter().zip(xs) {
                     self.enc(t, x, out)?
                 }
             }
@@ -454,8 +461,25 @@ impl Model {
                 _ => return None,
             },
             Ty::Tuple(ts) => Val::L(ts.iter().map(|t| self.dec(t, d, p, depth + 1)).collect::<Option<_>>()?),
-            Ty::Def(n) => Val::L(self.structs.get(n)?.iter().map(|(_, t)| self.dec(t, d, p, depth + 1)).collect::<Option<_>>()?),
+            Ty::Def(n) => match self.enums.get(n) {
+                Some(vs) => {
+                    let i = take(d, p, 1)?[0];
+                    let fs = vs.get(i as usize)?;
+                    Val::L(std::iter::once(Some(Val::N(i as u128))).chain(fs.iter().map(|t| self.dec(t, d, p, depth + 1))).collect::<Option<_>>()?)
+                }
+                None => Val::L(self.structs.get(n)?.iter().map(|(_, t)| self.dec(t, d, p, depth + 1)).collect::<Option<_>>()?),
+            },
         })
+    }
+
+    /// The types of a defined type's value, in order: a struct's fields; an enum's variant index
+    /// (`u8`), then the fields of the variant `first` names.
+    fn def_types(&self, n: &str, first: Option<&Val>) -> Option<Vec<Ty>> {
+        if let Some(vs) = self.enums.get(n) {
+            let Some(Val::N(i)) = first else { return None };
+            return Some(std::iter::once(Ty::U(1)).chain(vs.get(*i as usize)?.iter().cloned()).collect());
+        }
+        Some(self.structs.get(n)?.iter().map(|(_, t)| t.clone()).collect())
     }
 
     /// A few values of `ty` that need nothing from the state.
@@ -494,9 +518,11 @@ impl Model {
             }
             Ty::Opt(e) => first(e, 0).map(|x| Val::O(Some(Box::new(x)))).into_iter().chain([Val::O(None)]).collect(),
             Ty::Tuple(ts) => (0..2).filter_map(|i| Some(Val::L(ts.iter().map(|t| first(t, i)).collect::<Option<_>>()?))).collect(),
-            Ty::Def(n) => match self.structs.get(n) {
-                Some(fs) => (0..2).filter_map(|i| Some(Val::L(fs.iter().map(|(_, t)| first(t, i)).collect::<Option<_>>()?))).collect(),
-                None => vec![],
+            Ty::Def(n) => match (self.structs.get(n), self.enums.get(n)) {
+                (Some(fs), _) => (0..2).filter_map(|i| Some(Val::L(fs.iter().map(|(_, t)| first(t, i)).collect::<Option<_>>()?))).collect(),
+                // the first two variants
+                (_, Some(vs)) => vs.iter().take(2).enumerate().filter_map(|(i, fs)| Some(Val::L(std::iter::once(Some(Val::N(i as u128))).chain(fs.iter().map(|t| first(t, 0))).collect::<Option<_>>()?))).collect(),
+                _ => vec![],
             },
         }
     }
@@ -809,6 +835,13 @@ pub struct Explorer<'a> {
     own: BTreeMap<Address, (Vec<Address>, Vec<u128>)>,
     /// Token-2022 mints to make before a call that names them: address → decimals
     mint_make: BTreeMap<Address, u8>,
+    /// this round: the keys and integers each program account holds, in field order, repeats
+    /// kept (two accounts of a type line up field by field)
+    leaves: BTreeMap<Address, Vec<Val>>,
+    /// this round: each token account's mint and owner
+    token_info: BTreeMap<Address, (Address, Address)>,
+    /// the clock's time when the round's state was read
+    now: i64,
     pub report: ExploreReport,
 }
 
@@ -847,6 +880,9 @@ impl<'a> Explorer<'a> {
             type_len: BTreeMap::new(),
             own: BTreeMap::new(),
             mint_make: BTreeMap::new(),
+            leaves: BTreeMap::new(),
+            token_info: BTreeMap::new(),
+            now: 0,
             report,
         }
     }
@@ -893,6 +929,9 @@ impl<'a> Explorer<'a> {
     fn harvest_state(&mut self, a: &LiteSVM, owned: &BTreeSet<Address>) {
         self.by_disc.clear();
         self.own.clear();
+        self.leaves.clear();
+        self.token_info.clear();
+        self.now = a.get_sysvar::<Clock>().unix_timestamp;
         self.spool = Pool::default();
         for k in owned {
             let Some(acc) = a.get_account(k) else { continue };
@@ -908,6 +947,9 @@ impl<'a> Explorer<'a> {
                 let (mut keys, mut nums) = (vec![], vec![]);
                 own_values(&v, &mut keys, &mut nums);
                 self.own.insert(*k, (keys, nums));
+                let mut l = vec![];
+                leaves(&v, &mut l);
+                self.leaves.insert(*k, l);
                 bump(self.spool.keys.entry(snake(&name)).or_default(), *k);
                 let ty = Ty::Def(name.clone());
                 self.spool.walk(&self.model, &snake(&name), &ty, &v);
@@ -924,6 +966,8 @@ impl<'a> Explorer<'a> {
             let n = acc.data.len();
             if n == 165 || (n > 165 && acc.data[165] == 2) {
                 self.token_accounts.push(*k);
+                let key = |o: usize| Address::from(<[u8; 32]>::try_from(&acc.data[o..o + 32]).unwrap());
+                self.token_info.insert(*k, (key(0), key(32)));
             } else if n == 82 || (n > 165 && acc.data[165] == 1) {
                 self.mints.push(*k);
                 self.token_accounts_owner.insert(*k, acc.owner);
@@ -1035,7 +1079,14 @@ impl<'a> Explorer<'a> {
             match f.kind.as_str() {
                 "Program" | "Interface" => {
                     if inner == "TokenInterface" {
-                        c.extend(token_programs);
+                        // the token program the history passed here first (Token-2022 for a
+                        // Token-2022 mint), then both
+                        for k in named.iter().filter(|k| token_programs.contains(k)) {
+                            add(&mut c, *k)
+                        }
+                        for k in token_programs {
+                            add(&mut c, k)
+                        }
                     } else if let Some(id) = known_id(&inner) {
                         c.push(id);
                     }
@@ -1179,8 +1230,16 @@ impl<'a> Explorer<'a> {
     fn clock_options(&self) -> (Vec<Option<i64>>, Vec<Option<u64>>) {
         let times: BTreeSet<i64> = self.hpool.times.union(&self.spool.times).copied().collect();
         let slots: BTreeSet<u64> = self.hpool.slots.union(&self.spool.slots).copied().collect();
-        // each time the state holds, and the second after it (a deadline's both sides)
-        let ts = std::iter::once(None).chain(times.iter().rev().take(12).flat_map(|t| [Some(t + 1), Some(*t)])).collect();
+        // each time the state holds, and the second after it (a deadline's both sides); then
+        // later days than the clock's, for what only time unlocks (a day's accounting, an epoch
+        // that must have come)
+        let mut ts: Vec<Option<i64>> = std::iter::once(None).chain(times.iter().rev().take(12).flat_map(|t| [Some(t + 1), Some(*t)])).collect();
+        for d in [1, 7, 30, 365] {
+            let t = Some(self.now + d * 86_400);
+            if !ts.contains(&t) {
+                ts.push(t);
+            }
+        }
         let sl = std::iter::once(None).chain(slots.iter().rev().take(12).map(|s| Some(s + 1))).collect();
         (ts, sl)
     }
@@ -1277,6 +1336,9 @@ impl<'a> Explorer<'a> {
         }
         let hist: Vec<Assign> = self.hist_calls.get(&def.name).into_iter().flatten().map(|(acc, args)| Assign { acc: acc.clone(), args: args.clone(), ts: 0, slot: 0 }).collect();
         let (tso, slo) = self.clock_options();
+        // of those, the instants to try first after a handler's error: the second after each time
+        // the state holds (it passes `>=` and `>` alike) and the later days
+        let after: BTreeSet<usize> = (0..tso.len()).filter(|&k| tso[k].is_some_and(|x| !self.hpool.times.contains(&x) && !self.spool.times.contains(&x))).collect();
         let debug = std::env::var("S2L_EXPLORE_DEBUG").is_ok_and(|v| v == def.name || v == "*");
         let field_index = |name: &str| def.fields.iter().position(|f| f.name == name);
         // how far the call got: validation runs the accounts in order; an error after a CPI the
@@ -1300,6 +1362,8 @@ impl<'a> Explorer<'a> {
         let mut best_depth = -1;
         let mut visited: BTreeSet<Assign> = BTreeSet::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
+        // the handler errors whose later instants went first
+        let mut timed: BTreeSet<String> = BTreeSet::new();
         let mut neighbors: Vec<Assign> = vec![];
         // tried before the neighbors: the first call, then each correction the original asks for
         let mut pending: Vec<Assign> = vec![first];
@@ -1344,6 +1408,8 @@ impl<'a> Explorer<'a> {
                     break;
                 }
             }
+            // a new best: deeper, as deep with another outcome, or a correction as deep (it moves
+            // the search to another account: another user, another position)
             if d > best_depth || (d == best_depth && (novel || repairing)) {
                 best_depth = d;
                 let rep = &mut self.report.instructions[i];
@@ -1353,6 +1419,26 @@ impl<'a> Explorer<'a> {
                 }
                 // one change at a time from the new best; popped from the end
                 neighbors = self.neighbors(def, &s, &out, &cands, &argc, &hist, tso.len(), slo.len());
+                // after a handler's own error: the first time it is the best, a later instant first
+                // (a phase not over yet: a deadline, a maturity the state names, or a later day;
+                // nearest first); then another account of the same type, whole (an account in the
+                // wrong state: a closed position, a settled bond); then the rest. After any other
+                // error, the swaps last
+                let sw = self.swaps(def, &s, &cands);
+                if matches!(out, Out::Body { .. }) {
+                    let first = timed.insert(out.key());
+                    let later = |t: &Assign| first && after.contains(&t.ts) && t.acc == s.acc && t.args == s.args && t.slot == s.slot && tso[t.ts].is_some_and(|x| x > tso[s.ts].unwrap_or(self.now));
+                    let (mut clock, rest): (Vec<Assign>, Vec<Assign>) = neighbors.drain(..).partition(later);
+                    clock.sort_by_key(|t| std::cmp::Reverse(tso[t.ts]));
+                    if debug {
+                        eprintln!("[order] later instants {}, swaps {}, the rest {}", clock.len(), sw.len(), rest.len());
+                    }
+                    neighbors = rest;
+                    neighbors.extend(sw);
+                    neighbors.extend(clock);
+                } else {
+                    neighbors.splice(0..0, sw);
+                }
                 self.plan_tokens(def, &neighbors);
             }
             // the original's correction of this call, whether or not it was the best: the other
@@ -1396,6 +1482,94 @@ impl<'a> Explorer<'a> {
             }
             pending.retain(|t| !visited.contains(t));
         }
+    }
+
+    /// Another account of the program's own type in a field, with what that implies, in one
+    /// move (no single change gets from one position, bond or vote to another):
+    /// - the keys and integers the call took from the old account (its owner as signer, its
+    ///   index as argument), taken from the new one, field by field;
+    /// - a program account holding a key that changes, the one of its type holding the new key
+    ///   (the new owner's user state);
+    /// - the token accounts of a key that changes, the new key's (the state's, else one the
+    ///   explorer makes).
+    ///
+    /// An account another one of the call holds the key of (the question a vote record names)
+    /// is not swapped alone: the holder's swap moves it.
+    fn swaps(&mut self, def: &IxDef, s: &Assign, cands: &[Vec<Address>]) -> Vec<Assign> {
+        let mut v = vec![];
+        for (j, f) in def.fields.iter().enumerate() {
+            if !matches!(f.kind.as_str(), "Account" | "AccountLoader" | "ProgramAccount" | "Box") || f.init().is_some() {
+                continue;
+            }
+            let Some(old) = self.leaves.get(&s.acc[j]).cloned() else { continue };
+            let held = Val::K(s.acc[j].to_bytes());
+            if (0..def.fields.len()).any(|i| i != j && self.leaves.get(&s.acc[i]).is_some_and(|l| l.contains(&held))) {
+                continue;
+            }
+            for k in cands[j].iter().rev().filter(|k| **k != s.acc[j]) {
+                let Some(new) = self.leaves.get(k) else { continue };
+                if new.len() != old.len() {
+                    continue;
+                }
+                let mut t = s.clone();
+                t.acc[j] = *k;
+                let mut moved: Vec<(Address, Address)> = vec![];
+                for (o, n) in old.iter().zip(new).filter(|(o, n)| o != n) {
+                    match (o, n) {
+                        (Val::K(ok), Val::K(nk)) => {
+                            let (ok, nk) = (Address::from(*ok), Address::from(*nk));
+                            for (i, x) in t.acc.iter_mut().enumerate().take(def.fields.len()) {
+                                if i != j && *x == ok {
+                                    *x = nk;
+                                }
+                            }
+                            t.args.iter_mut().for_each(|x| {
+                                subst(x, &Val::K(ok.to_bytes()), &Val::K(nk.to_bytes()));
+                            });
+                            moved.push((ok, nk));
+                        }
+                        (Val::N(_), Val::N(_)) => {
+                            for (x, (_, ty)) in t.args.iter_mut().zip(&def.args) {
+                                if matches!(ty, Some(Ty::U(_)) | Some(Ty::I(_))) && x == o {
+                                    *x = n.clone();
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                // the new key in the same place
+                for i in (0..def.fields.len()).filter(|&i| i != j && def.fields[i].init().is_none()) {
+                    let Some(li) = self.leaves.get(&t.acc[i]) else { continue };
+                    let at: Vec<(usize, Val)> = li
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(p, x)| moved.iter().find(|(ok, _)| *x == Val::K(ok.to_bytes())).map(|(_, nk)| (p, Val::K(nk.to_bytes()))))
+                        .collect();
+                    if at.is_empty() {
+                        continue;
+                    }
+                    let fits = |l: &Vec<Val>| l.len() == li.len() && at.iter().all(|(p, v)| l[*p] == *v);
+                    if let Some(k) = cands[i].iter().find(|k| self.leaves.get(k).is_some_and(fits)) {
+                        t.acc[i] = *k;
+                    }
+                }
+                for i in 0..def.fields.len() {
+                    let Some(&(mint, owner)) = self.token_info.get(&t.acc[i]) else { continue };
+                    let Some(&(_, nk)) = moved.iter().find(|(ok, _)| *ok == owner) else { continue };
+                    let theirs = self.token_info.iter().find(|(_, (m, o))| *m == mint && *o == nk).map(|(x, _)| *x);
+                    t.acc[i] = theirs.unwrap_or_else(|| {
+                        let x = synth_address(&mint, &nk);
+                        self.synth.entry(x).or_insert((mint, nk));
+                        x
+                    });
+                }
+                if t != *s {
+                    v.push(t);
+                }
+            }
+        }
+        v
     }
 
     /// Make the two sides of a failed equality equal: the account the check names takes the
@@ -1761,6 +1935,16 @@ fn own_values(v: &Val, keys: &mut Vec<Address>, nums: &mut Vec<u128>) {
     }
 }
 
+/// The keys and integers of a value in field order, repeats kept.
+fn leaves(v: &Val, out: &mut Vec<Val>) {
+    match v {
+        Val::K(_) | Val::N(_) => out.push(v.clone()),
+        Val::L(xs) => xs.iter().for_each(|x| leaves(x, out)),
+        Val::O(Some(x)) => leaves(x, out),
+        _ => {}
+    }
+}
+
 fn synth_address(mint: &Address, owner: &Address) -> Address {
     let h = Sha256::digest([b"s2l-explore-token".as_slice(), mint.as_ref(), owner.as_ref()].concat());
     Address::from(<[u8; 32]>::try_from(&h[..]).unwrap())
@@ -1801,6 +1985,14 @@ fn leaf_paths(m: &Model, ty: &Ty, v: &Val, path: &mut Vec<usize>, label: &str, o
                 for (j, ((f, t), x)) in fs.iter().zip(xs).enumerate() {
                     path.push(j);
                     leaf_paths(m, t, x, path, &format!("{label}.{f}"), out);
+                    path.pop();
+                }
+            } else if let Some(ts) = m.def_types(n, xs.first()) {
+                // an enum: its variant, as a `u8` (another variant whose fields do not fit the
+                // value fails to encode and is not tried), then the variant's fields
+                for (j, (t, x)) in ts.iter().zip(xs).enumerate() {
+                    path.push(j);
+                    leaf_paths(m, t, x, path, &if j == 0 { label.to_string() } else { format!("{label}.{}", j - 1) }, out);
                     path.pop();
                 }
             }
@@ -1869,6 +2061,8 @@ mod tests {
             name: "t".into(),
             ixs: vec![],
             structs: BTreeMap::from([("P".to_string(), vec![("a".to_string(), Ty::U(8)), ("k".to_string(), Ty::Opt(Box::new(Ty::Key)))])]),
+            // `enum S { A, B(u16, Pubkey) }`
+            enums: BTreeMap::from([("S".to_string(), vec![vec![], vec![Ty::U(2), Ty::Key]])]),
             account_types: BTreeMap::new(),
             consts: BTreeMap::from([("N".to_string(), 4)]),
             key_consts: BTreeMap::new(),
@@ -1897,6 +2091,30 @@ mod tests {
         let mut p = 0;
         assert_eq!(m.dec(&ty, &b, &mut p, 0), Some(v));
         assert_eq!(p, b.len());
+    }
+
+    #[test]
+    fn borsh_enums() {
+        let m = model();
+        let ty = Ty::Vec(Box::new(Ty::Def("S".into())));
+        let v = Val::L(vec![Val::L(vec![Val::N(1), Val::N(0x102), Val::K([9; 32])]), Val::L(vec![Val::N(0)])]);
+        let mut b = vec![];
+        m.enc(&ty, &v, &mut b).unwrap();
+        let mut want = vec![2, 0, 0, 0, 1, 2, 1];
+        want.extend([9; 32]);
+        want.push(0);
+        assert_eq!(b, want);
+        let mut p = 0;
+        assert_eq!(m.dec(&ty, &b, &mut p, 0), Some(v.clone()));
+        assert_eq!(p, b.len());
+        // a variant index out of range does not decode, a value with another variant's fields
+        // does not encode
+        assert_eq!(m.dec(&Ty::Def("S".into()), &[2], &mut 0, 0), None);
+        assert!(m.enc(&Ty::Def("S".into()), &Val::L(vec![Val::N(0), Val::N(1)]), &mut vec![]).is_none());
+        // the keys and integers in field order, the variant index first
+        let mut l = vec![];
+        leaves(&v, &mut l);
+        assert_eq!(l, vec![Val::N(1), Val::N(0x102), Val::K([9; 32]), Val::N(0)]);
     }
 
     #[test]

@@ -254,6 +254,27 @@ This is the trial's measure of the explorer. Blind, it covers 1 of the 2 instruc
 never runs, and not the one that pays out. Trial 3's improvements were generic, and they still
 leave the explorer without a way to move the clock to a later day, which this program needs.
 
+### After the trial: v3, not blind
+
+The explorer's third version was then made on this program's original against itself, without
+looking at the ports ([its report](../explore/REPORT.md#v3-on-bootstrap-bond-not-blind)). It
+adds later days, a later instant first after a handler's error, and swaps of a whole account of
+the same type with the accounts that follow it. It makes 7 of the 10 instructions succeed:
+`flush_epoch`, `settle_mature_bond` and `claim_rewards` too. Each final port matches the original
+on its 2 992 calls.
+
+Three bugs put into run 1's `claim_rewards` pass the whole history (117 / 129 + 12 `cu-budget`).
+v3 finds each one:
+
+| Mutant | Explorer |
+|---|---|
+| B1: a matured bond is paid at the live accumulator, not at the one of its maturity | 4 divergences |
+| B2: a bond withdrawn at maturity is accepted | 11 divergences |
+| B3: the activation-epoch check is skipped | 6 divergences |
+
+On the other programs, v3 keeps every instruction and every mutant v2 had. `activate_bond` still
+fails ([why](../explore/REPORT.md#what-it-does-not-reach)).
+
 ## Regression
 
 Every check of the project was re-run on the new replay, generator and library, with the same
@@ -287,9 +308,11 @@ None reported anything wrong in the brief or the library. None lacked 256-bit ar
 - **The gate covers 7 of the 10 instructions.** `claim_rewards`, `set_pause` and
   `initialize_config` are covered by nothing but the agents' reading of the Rust, and the frozen
   explorer adds `set_pause`. All three agents said so in their reports.
-- **`claim_rewards` was never run successfully, by anyone.** It shares its helpers (reward
-  settlement, epoch buckets, vault transfers) with `withdraw_bond` and `settle_mature_bond`, which
-  the history runs 5 times and once. That is an argument, not a test.
+- **During the trial, `claim_rewards` was never run successfully, by anyone.** It shares its
+  helpers (reward settlement, epoch buckets, vault transfers) with `withdraw_bond` and
+  `settle_mature_bond`, which the history runs 5 times and once. That is an argument, not a test.
+  After the trial, the explorer's v3 runs it, and the three ports match the original there. That
+  is A = B, not chain truth: nobody has claimed on mainnet.
 - **The transactions before the upgrade are not compared.** They rebuild the state on both sides,
   on the first version. The port implements the current one.
 - **The first version is rebuilt, not read.** No account holds it any more. Its bytes come from the

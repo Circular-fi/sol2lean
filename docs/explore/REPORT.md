@@ -34,12 +34,12 @@ call the explorer made: 0 divergences.**
 
 | Program | Succeeded | Never-run instructions that succeeded | Calls compared, per port | Divergences |
 |---|---|---|---|---|
-| truth-net (round 2, run 1) | 12 / 12 | 1 / 1 | 3 246 | 0 |
-| orrery (runs 1, 2, 3) | 13 / 16 | 8 / 8 | 3 228 | 0 |
-| ncn-snapshot (runs 1, 2, 3) | 11 / 13 | 3 / 4 | 2 629 | 0 |
-| walien-pool (trial 3, runs 1, 2, 3) | 11 / 12 | 8 / 8 | 2 859 | 0 |
-| bootstrap-bond (trial 4, runs 1, 2, 3; blind) | 4 / 10 | 1 / 2 | 2 169 | 0 |
-| Serum multisig (phase 1, Anchor 0.14) | 7 / 7 | none: its history runs all 7 | 1 266 | 0 |
+| truth-net (round 2, run 1) | 12 / 12 | 1 / 1 | 3 475 | 0 |
+| orrery (runs 1, 2, 3) | 13 / 16 | 8 / 8 | 3 300 | 0 |
+| ncn-snapshot (runs 1, 2, 3) | 11 / 13 | 3 / 4 | 2 564 | 0 |
+| walien-pool (trial 3, runs 1, 2, 3) | 11 / 12 | 8 / 8 | 2 907 | 0 |
+| bootstrap-bond (trial 4, runs 1, 2, 3) | 7 / 10 | 2 / 2 | 2 992 | 0 |
+| Serum multisig (phase 1, Anchor 0.14) | 7 / 7 | none: its history runs all 7 | 1 305 | 0 |
 
 - Every run also matches the whole history first, as in the trials (254 / 254, 214 / 214,
   4 462 / 4 473 + 11 `cu-budget`, 731 / 738 + 7 `cu-budget`, 117 / 129 + 12 `cu-budget`,
@@ -52,12 +52,15 @@ call the explorer made: 0 divergences.**
   - the state perturbations.
 - Some calls end in a known gap (`rust-heap`: 2 on orrery, 6 on truth-net). They count as
   explained, as in the replay.
-- These are the numbers of the explorer's second version (v2), frozen since trial 4. The first,
-  frozen before trial 3:
-  - reached 8 of truth-net's 12 instructions and 4 of walien-pool's 12;
-  - compared 2 693, 3 001, 2 317, 2 389 and 1 243 calls per port, in the table's order.
+- These are the numbers of the explorer's third version (v3), made on bootstrap-bond after
+  trial 4 ([below](#v3-on-bootstrap-bond-not-blind)). The earlier versions:
+  - v2, frozen for trial 4, reached 4 of bootstrap-bond's 10 instructions, not `claim_rewards`.
+    It compared 3 246, 3 228, 2 629, 2 859, 2 169 and 1 266 calls per port, in the table's
+    order.
+  - v1, frozen before trial 3, reached 8 of truth-net's 12 instructions and 4 of walien-pool's
+    12. It compared 2 693, 3 001, 2 317, 2 389 and 1 243 calls per port.
 
-  [Below](#blind-on-walien-pool) is what changed, and why v2 is not blind on walien-pool.
+  [Below](#blind-on-walien-pool) is what v2 changed, and why it is not blind on walien-pool.
 
 **It finds the bugs the history misses.** Four bugs went into an agent port of orrery (run 1).
 Each is in an instruction the history never runs:
@@ -67,9 +70,18 @@ Each is in an instruction the history never runs:
 | M1: `unbond` refuses to unbond the whole bond (`<=` becomes `<`) | 214 / 214 | 4 divergences: A succeeds, B fails with `InsufficientBond` |
 | M2: `withdraw_bond` refuses a withdrawal at the deadline itself | 214 / 214 | 2 divergences: a state perturbation puts the deadline at the clock; B fails with `TooEarly` |
 | M3: `accept_admin` leaves the pending admin in place | 214 / 214 | 20 divergences (the config account) |
-| M4: `withdraw_bond` leaves the unbonding deadline in place | 214 / 214 | 90 divergences (the provider account) |
+| M4: `withdraw_bond` leaves the unbonding deadline in place | 214 / 214 | 91 divergences (the provider account) |
 
-`scripts/explore-mutants.sh` reruns it.
+Three more went into bootstrap-bond's run 1, in `claim_rewards`, the instruction that pays out,
+once v3 reached it. The history never runs it either:
+
+| Mutant | History | Explorer |
+|---|---|---|
+| B1: a matured bond is paid at the live accumulator, not at the one of its maturity | 117 / 129 + 12 `cu-budget` | 4 divergences: a state perturbation puts the bond's maturity at epoch 0; A fails with `EpochBucketMismatch` (the maturity bucket passed is not that epoch's), B pays |
+| B2: a bond withdrawn at maturity is accepted | 117 / 129 + 12 `cu-budget` | 11 divergences: A fails with `InvalidBondStatus`, B goes on to `EpochBucketMismatch` |
+| B3: the activation-epoch check is skipped | 117 / 129 + 12 `cu-budget` | 6 divergences: A fails with `BondNotRewardEligible`, B goes on to `EpochBucketMismatch` |
+
+`scripts/explore-mutants.sh` reruns all seven.
 
 The Serum multisig's history runs every instruction, but 7 of the 16 phase-1 mutants of its port
 still match all of it. The explorer finds 5 of the 7:
@@ -78,7 +90,7 @@ still match all of it. The explorer finds 5 of the 7:
 |---|---|
 | SM2: `approve` does not check `owner_set_seqno` | 12 divergences |
 | SM8: `create_multisig` does not check rent exemption | 2 divergences: the new account one lamport short |
-| SM11: `change_threshold` has no upper bound | 11 divergences |
+| SM11: `change_threshold` has no upper bound | 12 divergences |
 | SM13: `approve` does not check `has_one = multisig` | 2 divergences |
 | SM16: `set_owners_and_change_threshold` does not check the threshold | 11 divergences |
 | SM3: `execute_transaction` drops Anchor's write-back of its cached copy | none |
@@ -136,6 +148,10 @@ The original program steers the search. It says why each call failed.
 - **The handler failed** (`AnchorError thrown in <file>:<line>`, or a program error code). This
   means validation passed.
   - The search then changes one thing at a time: an account, a signer, an argument or the clock.
+  - The first time an error is the deepest, it tries a later instant first: the second after
+    each time the state holds that is still to come, and the later days, nearest first. A phase
+    not over yet is the commonest cause. Then it tries the program's other accounts of the same
+    type, whole (below): an account in the wrong state is the next one. Then the rest.
   - It keeps a change when the call gets deeper: a later account in validation, a later line in
     the handler, success. Otherwise it keeps it when the call ends somewhere new.
   - Anchor deserializes every account before it checks any constraint. So a constraint error on
@@ -154,7 +170,20 @@ What it tries, in order:
   - Their integers are tried as arguments, for example the index of a walien-pool position, which
     `claim` takes to derive the position's address.
 - **The clock** at each timestamp the state holds and one second later, which tests both sides of
-  a deadline, and just after each slot it holds.
+  a deadline, and just after each slot it holds. Also 1, 7, 30 and 365 days after the state's
+  clock, for what only time unlocks: bootstrap-bond's epochs are days.
+- **Another account of the same type, whole**: another bond, position or vote record, with what
+  it implies, in one move.
+  - The keys and integers the call took from the old account (its owner as a signer, its id as
+    an argument) come from the new one.
+  - A program account holding a key that changes becomes the one of its type that holds the new
+    key: the new owner's user state.
+  - The token accounts of an owner that changes become the new owner's: the state's, or one the
+    explorer makes.
+  - An account that another account of the call names (the question a vote record names) is not
+    swapped alone. Its holder's swap moves it.
+- **The token program** the history passed for a `TokenInterface` comes first: Token-2022 for a
+  Token-2022 mint.
 - **A token account it makes**, when a `token::` or `associated_token::` constraint asks for a mint
   and owner that no account of the state has. It gets a large balance and is made on both sides
   alike. Orrery's bonds need it: nobody ever held the bond mint on mainnet.
@@ -179,6 +208,9 @@ round. The next instruction and the next round start from the state those calls 
 example, a ballot box that `init_ballot_box` creates is open for `cast_vote`, then for
 `set_tie_breaker` once its deadline passes.
 
+The program's accounts are decoded with the model's types, Borsh enums included (bootstrap-bond's
+bond status). A state perturbation of an enum changes its variant.
+
 The defaults are 2 rounds and at most 150 calls per instruction and round. The whole exploration
 takes a few seconds after the replay.
 
@@ -187,8 +219,34 @@ takes a few seconds after the replay.
 Blind trial 4 ([REPORT-4](../blind/REPORT-4.md)) froze v2 at `8b2ac3f` before this project looked
 at bootstrap-bond, and did not change it. It makes 4 of the 10 instructions succeed, among them
 `set_pause`, which the history never runs. It never makes `claim_rewards` succeed, the instruction
-that pays out ([below](#what-it-does-not-reach)). The three ports match the original on all 2 169
-calls.
+that pays out: no call gives it an active bond at the right day. The three ports match the
+original on all 2 169 calls.
+
+### v3, on bootstrap-bond (not blind)
+
+After the trial, v3 was made on bootstrap-bond's original against itself, without looking at any
+port. Its changes are generic and appear in the previous section:
+
+- another account of the same type, whole, with the accounts that follow it;
+- the later days;
+- after a handler's error, a later instant first, then those swaps;
+- the token program the history passed;
+- Borsh enums in the program's accounts.
+
+| | v2 (frozen, `8b2ac3f`) | v3 |
+|---|---|---|
+| Instructions that succeeded | 4 / 10 | 7 / 10: also `flush_epoch`, `settle_mature_bond`, `claim_rewards` |
+| Of the 2 the history never runs | 1 (`set_pause`) | 2 |
+| `claim_rewards` | 300 calls, `InvalidBondStatus` | succeeds after 75 calls, 3 times a round |
+| Calls compared, each port | 2 169 | 2 992 |
+| Divergences, each port | 0 | 0 |
+
+On the other programs, every instruction v2 reached is still reached, and every mutant found
+before is still found. Two orderings tried on the way each lost an instruction elsewhere. Swaps
+before the clock lost truth-net's `reclaim_commit_or_loser_rent`: a swap reached a deeper error
+in a vote record that cannot reclaim. Every later instant first lost ncn-snapshot's
+`init_ballot_box` and the five instructions that need its ballot box: v2 makes it succeed only
+after 129 of its 150 calls.
 
 ## What it does not reach
 
@@ -205,11 +263,11 @@ These instructions did not succeed. The deepest point each one reached is in the
 - **ncn-snapshot `reset_ballot_box`.** It needs a ballot box whose 64 tallies are full without
   consensus, which takes 64 operators voting 64 different ballots.
 
-- **bootstrap-bond's days.** An epoch is a day of the clock. `flush_epoch` stops at
-  `AccountingAlreadyCurrent` and `activate_bond` at `BondAlreadyRewardEligible`: both need a day
-  later than the ones the state holds, and the explorer tries only those times and the second
-  after each. `claim_rewards` and `settle_mature_bond` stop at `InvalidBondStatus`: no call gives
-  them an active bond.
+- **bootstrap-bond `activate_bond`.** It stops at `BondAlreadyRewardEligible`: every bond of the
+  state is already eligible. A bond the explorer creates is not, but it needs a day after its
+  activation epoch and an accounting `flush_epoch` brought that far. On it, the call stops
+  earlier, at `BondNotRewardEligible` (line 33 against 41), so the search, which follows the
+  deepest error, does not take it.
 
 The first version also missed four truth-net instructions (`reveal_vote`,
 `reclaim_commit_or_loser_rent`, `delete_expired_question`, `claim_reward`). v2 reaches all four.
@@ -233,6 +291,8 @@ The hand-written scenarios still reach `redeem` (orrery, 98 steps) and `reset_ba
 - **Anchor 0.14 gives fewer hints.** It logs no account name and no `Left:` / `Right:` keys, so a
   failed constraint only tells the search to try other candidates. On the Serum multisig, that was
   enough: its history's calls are many.
+- **v3 is not blind on bootstrap-bond, nor v2 on walien-pool.** Each was improved on that
+  program. Only v1 on walien-pool and v2 on bootstrap-bond were measured blind.
 - **The explorer is not part of the agents' gate (`check.sh`) or of CI.** The blind trials'
   protocol stays as published.
 
@@ -243,7 +303,7 @@ scripts/blind.sh explore <name>          # the port (ports/Gen/<Module>/Handlers
 EXPLORE_SELF=1 scripts/blind.sh explore <name>    # the original on both sides
 EXPLORE_ROUNDS=3 EXPLORE_BUDGET=300 scripts/blind.sh explore <name>
 S2L_EXPLORE_DEBUG=<instruction>|'*' S2L_EXPLORE_DEBUG_LOGS=1 …     # every call, with the original's logs
-scripts/explore-mutants.sh               # the four mutants of orrery run 1
+scripts/explore-mutants.sh               # the mutants of orrery run 1 and bootstrap-bond run 1
 scripts/phase1.sh explore                # the Serum multisig's port, then the phase-1 mutants it kept
 ```
 

@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""The explorer's detection test (docs/explore/REPORT.md): four bugs, each in an instruction of
-orrery that its mainnet history never runs, put into an agent's port.
+"""The explorer's detection test (docs/explore/REPORT.md): bugs, each in an instruction that the
+program's mainnet history never runs, put into an agent's port. orrery's M1 to M4 (run 1), and
+bootstrap-bond's B1 to B3 in `claim_rewards` (run 1).
 
-Usage: explore_mutants.py <M1|M2|M3|M4> <Handlers.lean> <out.lean>
-       explore_mutants.py --list
+Usage: explore_mutants.py <mutant> <Handlers.lean> <out.lean>
+       explore_mutants.py --list     (target, mutant, what it does)
 """
 import sys
+
+# mutant → target program
+TARGET = {"M1": "orrery", "M2": "orrery", "M3": "orrery", "M4": "orrery",
+          "B1": "bootstrap-bond", "B2": "bootstrap-bond", "B3": "bootstrap-bond"}
 
 MUTANTS = {
     "M1": ("unbond refuses to unbond the whole bond (<= becomes <)",
@@ -20,13 +25,22 @@ MUTANTS = {
     "M4": ("withdraw_bond leaves the unbonding deadline in place",
            "  storeU64 p Provider.f_unbonding 0\n  storeU64 p Provider.f_unbond_at 0\n  let ev ← stackAlloc BondWithdrawn.cells",
            "  storeU64 p Provider.f_unbonding 0\n  let ev ← stackAlloc BondWithdrawn.cells"),
+    "B1": ("claim_rewards pays a matured bond at the live accumulator, not the one at its maturity",
+           "  if sGe now matE then\n    let cae ← loadU64 c Config.f_current_accounting_epoch",
+           "  if false then\n    let cae ← loadU64 c Config.f_current_accounting_epoch"),
+    "B2": ("claim_rewards accepts a bond withdrawn at maturity",
+           "  requireA (st == 0) errInvalidBondStatus\n  let actE ← loadU64 bd Bond.f_activation_epoch\n  requireA (sGe now actE) errBondNotRewardEligible\n  let ab ← loadU64 ctx CtxClaimRewards.activation_bucket",
+           "  requireA (st == 0 || st == 2) errInvalidBondStatus\n  let actE ← loadU64 bd Bond.f_activation_epoch\n  requireA (sGe now actE) errBondNotRewardEligible\n  let ab ← loadU64 ctx CtxClaimRewards.activation_bucket"),
+    "B3": ("claim_rewards skips the activation-epoch check",
+           "  let actE ← loadU64 bd Bond.f_activation_epoch\n  requireA (sGe now actE) errBondNotRewardEligible\n  let ab ← loadU64 ctx CtxClaimRewards.activation_bucket",
+           "  let actE ← loadU64 bd Bond.f_activation_epoch\n  let _ := actE\n  let ab ← loadU64 ctx CtxClaimRewards.activation_bucket"),
 }
 
 
 def main():
     if sys.argv[1:] == ["--list"]:
         for k, (what, _, _) in MUTANTS.items():
-            print(f"{k}\t{what}")
+            print(f"{TARGET[k]}\t{k}\t{what}")
         return
     if len(sys.argv) != 4 or sys.argv[1] not in MUTANTS:
         raise SystemExit(__doc__)
