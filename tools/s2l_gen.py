@@ -727,6 +727,13 @@ class Gen:
                       "  let dp := AccountView.dataPtr acc",
                       "  rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))",
                       f"  {name}.load r rec (aerr {self.err('accountDidNotDeserialize')})", "",
+                      f"/-- `{name}::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another",
+                      "    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).",
+                      "    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/",
+                      f"@[noinline] def {name}.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
+                      f"  requireA ((← AccountView.dataLen acc) >= 8) {self.err('accountDiscriminatorNotFound')}",
+                      f"  requireA ((← AccountView.readDataU64 acc 0) == acct{name}) {self.err('accountDiscriminatorMismatch')}",
+                      f"  {name}.loadAcc acc rec", "",
                       ] + self.inplace_lines(name, lay) + [
                       f"/-- `exit`: serialize the record (discriminator first) into the account; it must fit.",
                       f"    In place when every borrowed field is already where it goes, else through the scratch. -/",

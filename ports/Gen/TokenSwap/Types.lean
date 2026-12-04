@@ -82,6 +82,14 @@ abbrev Amm.cells : UInt64 := 24
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   Amm.load r rec (aerr AErr.accountDidNotDeserialize)
 
+/-- `Amm::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def Amm.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctAmm) AErr.accountDiscriminatorMismatch
+  Amm.loadAcc acc rec
+
 @[noinline] def Amm.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8
   let p0 ← loadU64 rec 0
@@ -144,6 +152,14 @@ abbrev Pool.cells : UInt64 := 24
   let dp := AccountView.dataPtr acc
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   Pool.load r rec (aerr AErr.accountDidNotDeserialize)
+
+/-- `Pool::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def Pool.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctPool) AErr.accountDiscriminatorMismatch
+  Pool.loadAcc acc rec
 
 @[noinline] def Pool.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8

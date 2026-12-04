@@ -83,6 +83,14 @@ abbrev Offer.cells : UInt64 := 48
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   Offer.load r rec (aerr AErr.accountDidNotDeserialize)
 
+/-- `Offer::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def Offer.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctOffer) AErr.accountDiscriminatorMismatch
+  Offer.loadAcc acc rec
+
 @[noinline] def Offer.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8
   let c1 := c0 + 8

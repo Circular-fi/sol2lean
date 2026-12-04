@@ -12,7 +12,7 @@ The workspace holds:
   check.sh          compile (Lean, then lean-svm) and run the differential; every run is logged
                     in attempts.jsonl
 """
-import json, os, re, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys, tempfile, textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from s2l_paths import AGENTS, DIFF, REPLAY, ROOT  # noqa: E402
@@ -151,12 +151,12 @@ def main(name, root, strict_logs=False, label=None):
             cfg["replay_args"] += ["--earlier", os.path.join(ws, "earlier.json")]
         cfg["replay_args"] += ["--names", ",".join(i["name"] for i in json.load(open(os.path.join(ROOT, "gen", "models", name + ".json")))["instructions"])]
     json.dump(cfg, open(os.path.join(ws, "config.json"), "w"), indent=1)
+    m = json.load(open(model))
     shutil.copy(os.path.join(ROOT, "tools", "phase3", "check.py"), os.path.join(ws, "check.py"))
     open(os.path.join(ws, "check.sh"), "w").write("#!/usr/bin/env bash\nexec python3 -I \"$(dirname \"$0\")/check.py\" \"$@\"\n")
     os.chmod(os.path.join(ws, "check.sh"), 0o755)
     # the brief
     brief = open(os.path.join(ROOT, "tools", "phase3", "BRIEF.template.md")).read()
-    m = json.load(open(model))
     ixs = "\n".join(f"- `{i['name']}({', '.join(a['name'] + ': ' + a['ty'].replace(' ', '') for a in i['args'])})` → "
                     f"`handle{''.join(p.capitalize() for p in i['name'].split('_'))}`, accounts `{i['accounts']}`"
                     for i in m["instructions"])
@@ -169,6 +169,7 @@ def main(name, root, strict_logs=False, label=None):
                          if "--earlier" in cfg.get("replay_args", []) else "")
                       if cfg["oracle"] == "replay" else "a scenario of hand-written transactions (success and error paths), "
                       "under two rent configurations, with adversarial variants of each step")
+             .replace("{{COVERAGE}}\n\n", coverage(cfg, m))
              .replace("{{INTERFACE}}", interface_ws(ports, mod)).replace("{{API}}", api_reference())
              .replace("{{ROOT}}", ROOT))
     if strict_logs:
@@ -191,6 +192,29 @@ def main(name, root, strict_logs=False, label=None):
             man[rel] = hashlib.sha256(open(full, "rb").read()).hexdigest()
     json.dump(man, open(os.path.join(ws, "manifest.json"), "w"), indent=0, sort_keys=True)
     print(ws)
+
+
+def coverage(cfg, m):
+    """How often the compared history runs each instruction (the original replayed against
+    itself: the report's `by_kind`), naming those it never runs: only a reading of the Rust covers
+    them. Empty for a scenario oracle, which runs every instruction."""
+    if cfg["oracle"] != "replay":
+        return ""
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "a.json")
+        subprocess.run([REPLAY] + cfg["replay_args"] + ["--b", cfg["original"], "--json", out], check=True, capture_output=True)
+        by_kind = json.load(open(out))["by_kind"]
+    n = {i["name"]: by_kind.get(i["name"], [0])[0] for i in m["instructions"]}
+    never = [k for k, v in n.items() if v == 0]
+    text = ("How often the compared history runs each instruction (transactions): "
+            + ", ".join(f"`{k}` {v}" for k, v in n.items()) + ".")
+    if never:
+        text += (f" **The history never runs {', '.join(f'`{k}`' for k in never)}.** `./check.sh` cannot see a "
+                 "mistake in " + ("that handler" if len(never) == 1 else "those handlers")
+                 + ": only your reading of the Rust covers " + ("it" if len(never) == 1 else "them")
+                 + ". Read it line by line, with every helper it calls, and check each branch and each error "
+                 "against the Rust.")
+    return textwrap.fill(text, 100) + "\n\n"
 
 
 def interface_ws(ports, mod):

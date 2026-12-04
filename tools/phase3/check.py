@@ -92,8 +92,25 @@ def scenario(t0):
                 for a in v["account_diffs"][:2]:
                     print(f"    account {a['key']} {a['field']}: original {short(a['a'], 200)} | yours {short(a['b'], 200)}")
         bad += len(div) + len(vdiv)
+        if rent == "default":
+            # a step's gap is its note; a variant names its own, or inherits its step's
+            explained = [(s["name"], None, s["note"], s["a"]["result"], s["b"]["result"]) for s in steps if s["verdict"] == "known-gap"]
+            explained += [(s["name"], v["label"], v.get("known_gap") or s["note"], v["a"], v["b"])
+                          for s in steps for v in s.get("variants", []) if not v["ab_match"] and (v.get("known_gap") or s.get("known_gap"))]
+            show_gaps(explained, lambda n, var: f"variant {var} of step {n!r}" if var else f"step {n!r}")
     print("\n" + "\n".join(report))
     return log("differential", bad == 0, "; ".join(report), t0)
+
+
+def show_gaps(explained, what, n=10):
+    """The runs a known gap explains (they do not fail the check), with both results."""
+    if not explained:
+        return
+    print(f"\n~ explained by a known gap, not counted: {len(explained)}")
+    for name, var, gap, a, b in explained[:n]:
+        print(f"  ~ {what(name, var)}: {gap}\n      original: {short(a, 200)}\n      yours:    {short(b, 200)}")
+    if len(explained) > n:
+        print(f"  ~ … {len(explained) - n} more (the run's JSON report has them all)")
 
 
 def replay(t0):
@@ -119,6 +136,8 @@ def replay(t0):
     summary = (f"{r['ab_match']}/{r['transactions']} mainnet transactions match"
                + (f" (+ {gap_tx} explained by a known gap)" if gap_tx else "") + ", "
                f"{vok}/{nvar} variants agree ({sum(r.get('known_gaps', {}).values()) - gap_tx} explained by a known gap)")
+    explained = [(f"{g['signature'][:16]}… slot {g['slot']} ({g['kind']})", g["variant"], g["gap"], g["a"], g["b"]) for g in r.get("known_gap_runs", [])]
+    show_gaps(explained, lambda n, var: f"variant {var} of transaction {n}" if var else f"transaction {n}")
     print("\n" + summary)
     passed = r["ab_match"] + gap_tx == r["transactions"] and not r["variant_divergences"]
     return log("differential", passed, summary, t0)

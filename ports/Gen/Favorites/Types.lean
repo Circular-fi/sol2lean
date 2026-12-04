@@ -89,6 +89,14 @@ decreasing_by exact fuel_dec h
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   Favorites.load r rec (aerr AErr.accountDidNotDeserialize)
 
+/-- `Favorites::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def Favorites.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctFavorites) AErr.accountDiscriminatorMismatch
+  Favorites.loadAcc acc rec
+
 @[noinline] def Favorites.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8
   let c1 := c0 + 8

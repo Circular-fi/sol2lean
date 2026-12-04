@@ -5,7 +5,8 @@
   quotient leaves 64 bits; Rust code often compares or truncates such quotients instead.
 
   A `u128` lives in memory as 16 bytes: `[p] = low 64 bits`, `[p + 8] = high 64 bits`.
-  The 128-bit divisions (`div128`, `divRem128`, `mulDiv128`) are in `Sol2Lean.U256`.
+  The 128-bit divisions (`div128`, `divRem128`, `mulDiv128`) and the checked multiplication and
+  division (`mul128Or`, `div128Or`, …) are in `Sol2Lean.U256`.
 -/
 import Sol2Lean.Core
 
@@ -49,6 +50,62 @@ abbrev m32 : UInt64 := 0xFFFFFFFF
     storeU64 out 0 (← loadU64 lo 0)
     storeU64 out 8 top
     return true
+
+/-! ### Checked `u128` in memory
+
+The operands and the result are 16 bytes each, low word first (a record's `u128` field). `out`
+may be `a` or `b`. `checked_*().ok_or(err)?` is `…128Or a b out err` (`aerr code` for a program
+error); `a + b` with `overflow-checks = true` is `…128Chk a b out`, a panic. -/
+
+/-- `a + b` on `u128`: `true` and the sum at `out`, or `false` (nothing written) on overflow. -/
+@[noinline] def add128 (a b out : Ptr) : SolanaM Bool := do
+  let aLo ← loadU64 a 0
+  let aHi ← loadU64 a 8
+  let bLo ← loadU64 b 0
+  let bHi ← loadU64 b 8
+  let lo := aLo + bLo
+  let t := aHi + bHi
+  let hi := t + (if lo < aLo then 1 else 0)
+  if t < aHi || hi < t then
+    return false
+  else
+    storeU64 out 0 lo
+    storeU64 out 8 hi
+    return true
+
+/-- `a - b` on `u128`: `true` and the difference at `out`, or `false` (nothing written) when
+    `b > a`. -/
+@[noinline] def sub128 (a b out : Ptr) : SolanaM Bool := do
+  let aLo ← loadU64 a 0
+  let aHi ← loadU64 a 8
+  let bLo ← loadU64 b 0
+  let bHi ← loadU64 b 8
+  if lt128 aHi aLo bHi bLo then
+    return false
+  else
+    storeU64 out 0 (aLo - bLo)
+    storeU64 out 8 (aHi - bHi - (if aLo < bLo then 1 else 0))
+    return true
+
+/-- `a.checked_add(b).ok_or(err)?` on `u128`. -/
+@[noinline] def add128Or (a b out err : UInt64) : SolanaM Unit := do
+  let ok ← add128 a b out
+  SolanaM.require ok err
+
+/-- `a.checked_sub(b).ok_or(err)?` on `u128`. -/
+@[noinline] def sub128Or (a b out err : UInt64) : SolanaM Unit := do
+  let ok ← sub128 a b out
+  SolanaM.require ok err
+
+/-- `a + b` on `u128`, panicking on overflow. -/
+@[noinline] def add128Chk (a b out : Ptr) : SolanaM Unit := do
+  let ok ← add128 a b out
+  if !ok then rustPanic
+
+/-- `a - b` on `u128`, panicking when `b > a`. -/
+@[noinline] def sub128Chk (a b out : Ptr) : SolanaM Unit := do
+  let ok ← sub128 a b out
+  if !ok then rustPanic
 
 /-- Binary search of `⌊√x⌋` for a 128-bit `x`: sets bit `b` of `r` when `(r | 2^b)² ≤ x`. -/
 def isqrtSteps (xHi xLo r tmp : UInt64) (bit : UInt64) (steps : UInt64) : SolanaM UInt64 := do

@@ -294,12 +294,12 @@ results:
 
 | Gap | Runs | Status |
 |---|---|---|
-| No `tryDeserialize` for an `UncheckedAccount` of the program's own type: Anchor's checks (3001, 3002, 3003) before the body | 1, 2, 3 | open |
-| The brief does not say that `T.exit acc rec` is Anchor's `try_serialize`, usable on any account | 2, 3 (run 1 found it too) | open |
-| No checked `u128` add, subtract, multiply or divide that fails with a chosen error | 1, 2, 3 | open |
-| No signed `i64` division (rounding toward zero, or down) | 2 | open |
-| The brief does not say which instructions the history never runs, so which handlers only a careful reading covers | 1 | open |
-| The gate's report gives no detail of the transactions a known gap explains | 3 | open |
+| No `tryDeserialize` for an `UncheckedAccount` of the program's own type: Anchor's checks (3001, 3002, 3003) before the body | 1, 2, 3 | fixed after the trial: the generator writes `T.tryDeserialize` for every account type. In run 1 in place of its own checks, the history and every variant still match |
+| The brief does not say that `T.exit acc rec` is Anchor's `try_serialize`, usable on any account | 2, 3 (run 1 found it too) | fixed after the trial: the brief says it |
+| No checked `u128` add, subtract, multiply or divide that fails with a chosen error | 1, 2, 3 | fixed after the trial: `add128Or` … `div128Or`, and `add128Chk` … `div128Chk` that panic. With the `i64` division below, the probe compares them with Rust's own on 75 838 calls, errors and panics included |
+| No signed `i64` division (rounding toward zero, or down) | 2 | fixed after the trial: `divChkI64`, `remChkI64`, `divOrI64`, `remOrI64`, `divEuclidI64`, `remEuclidI64` |
+| The brief does not say which instructions the history never runs, so which handlers only a careful reading covers | 1 | fixed after the trial: `prepare.py` counts each instruction in the compared history and names those it never runs |
+| The gate's report gives no detail of the transactions a known gap explains | 3 | fixed after the trial: the replay keeps each one (`known_gap_runs`), and the gate lists them with both results |
 
 None reported anything wrong in the brief or the library. None lacked 256-bit arithmetic.
 

@@ -367,4 +367,53 @@ decreasing_by exact fuel_dec h
   let pHi ← loadU64 p 8
   div128 pHi pLo dHi dLo out
 
+/-! ### Checked `u128` multiplication and division (memory layout as `add128Or`) -/
+
+/-- `a * b` on `u128`: `true` and the product at `out`, or `false` (nothing written) when it
+    leaves 128 bits. `out` may be `a` or `b`. -/
+@[noinline] def mul128 (a b out : Ptr) : SolanaM Bool := do
+  let aLo ← loadU64 a 0
+  let aHi ← loadU64 a 8
+  let bLo ← loadU64 b 0
+  let bHi ← loadU64 b 8
+  let p ← stackAlloc 32
+  mul128x128 aHi aLo bHi bLo p
+  let p2 ← loadU64 p 16
+  let p3 ← loadU64 p 24
+  if p2 != 0 || p3 != 0 then
+    return false
+  else
+    let p0 ← loadU64 p 0
+    let p1 ← loadU64 p 8
+    storeU64 out 0 p0
+    storeU64 out 8 p1
+    return true
+
+/-- `a.checked_mul(b).ok_or(err)?` on `u128`. -/
+@[noinline] def mul128Or (a b out err : UInt64) : SolanaM Unit := do
+  let ok ← mul128 a b out
+  SolanaM.require ok err
+
+/-- `a * b` on `u128`, panicking on overflow. -/
+@[noinline] def mul128Chk (a b out : Ptr) : SolanaM Unit := do
+  let ok ← mul128 a b out
+  if !ok then rustPanic
+
+/-- `a.checked_div(b).ok_or(err)?` on `u128`: `err` when `b = 0`, else the quotient at `out`. -/
+@[noinline] def div128Or (a b out err : UInt64) : SolanaM Unit := do
+  let aLo ← loadU64 a 0
+  let aHi ← loadU64 a 8
+  let bLo ← loadU64 b 0
+  let bHi ← loadU64 b 8
+  SolanaM.require (bLo != 0 || bHi != 0) err
+  div128 aHi aLo bHi bLo out
+
+/-- `a / b` on `u128` in memory: panics when `b = 0`. -/
+@[noinline] def div128Chk (a b out : Ptr) : SolanaM Unit := do
+  let aLo ← loadU64 a 0
+  let aHi ← loadU64 a 8
+  let bLo ← loadU64 b 0
+  let bHi ← loadU64 b 8
+  div128 aHi aLo bHi bLo out
+
 end Sol2Lean

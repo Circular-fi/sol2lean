@@ -129,6 +129,66 @@ namespace Sol2Lean
   SolanaM.require (!(sNeg a != sNeg b && sNeg r != sNeg a)) err
   return r
 
+/-! ### `i64` division (`/`, `%`, `checked_*`, `div_euclid`, `rem_euclid`)
+
+Rust's `/` on `i64` rounds toward zero and `%` takes the dividend's sign. Both panic on a zero
+divisor and on `i64::MIN / -1` (`i64::MIN % -1`) in every build, overflow checks or not. -/
+
+/-- `i64::MIN`'s bits. -/
+abbrev i64Min : UInt64 := 0x8000000000000000
+
+/-- `(a as i64).unsigned_abs()`: `|a|` as a `u64` (`i64::MIN` gives 2⁶³). -/
+@[inline] def absI64 (a : UInt64) : UInt64 := if sNeg a then 0 - a else a
+
+/-- The divisions Rust refuses: a zero divisor, `i64::MIN / -1`. -/
+@[inline] def divFailsI64 (a b : UInt64) : Bool := b == 0 || (a == i64Min && b == 0xFFFFFFFFFFFFFFFF)
+
+/-- `a / b` (i64) rounded toward zero, for `b` that `divFailsI64` accepts. -/
+@[inline] def divTruncI64 (a b : UInt64) : UInt64 :=
+  let q := absI64 a / absI64 b
+  if sNeg a != sNeg b then 0 - q else q
+
+/-- `a % b` (i64), the sign of `a`, for `b` that `divFailsI64` accepts. -/
+@[inline] def remTruncI64 (a b : UInt64) : UInt64 :=
+  let r := absI64 a % absI64 b
+  if sNeg a then 0 - r else r
+
+/-- `a / b` (i64), rounded toward zero: panics on a zero divisor and on `i64::MIN / -1`. -/
+@[noinline] def divChkI64 (a b : UInt64) : SolanaM UInt64 := do
+  if divFailsI64 a b then rustPanic
+  return divTruncI64 a b
+
+/-- `a % b` (i64), the sign of `a`: panics on a zero divisor and on `i64::MIN % -1`. -/
+@[noinline] def remChkI64 (a b : UInt64) : SolanaM UInt64 := do
+  if divFailsI64 a b then rustPanic
+  return remTruncI64 a b
+
+/-- `a.checked_div(b).ok_or(err)?` (i64): `err` on a zero divisor or `i64::MIN / -1`. -/
+@[noinline] def divOrI64 (a b err : UInt64) : SolanaM UInt64 := do
+  SolanaM.require (!divFailsI64 a b) err
+  return divTruncI64 a b
+
+/-- `a.checked_rem(b).ok_or(err)?` (i64). -/
+@[noinline] def remOrI64 (a b err : UInt64) : SolanaM UInt64 := do
+  SolanaM.require (!divFailsI64 a b) err
+  return remTruncI64 a b
+
+/-- `a.div_euclid(b)` (i64): the `q` of `a = b·q + r` with `0 ≤ r < |b|`, so rounding down when
+    `b > 0`. Panics as `/` does. -/
+@[noinline] def divEuclidI64 (a b : UInt64) : SolanaM UInt64 := do
+  if divFailsI64 a b then rustPanic
+  let q := divTruncI64 a b
+  if sNeg (remTruncI64 a b) then
+    return (if sNeg b then q + 1 else q - 1)
+  else
+    return q
+
+/-- `a.rem_euclid(b)` (i64): the `r` of `div_euclid`, never negative. Panics as `%` does. -/
+@[noinline] def remEuclidI64 (a b : UInt64) : SolanaM UInt64 := do
+  if divFailsI64 a b then rustPanic
+  let r := remTruncI64 a b
+  return (if sNeg r then r + absI64 b else r)
+
 /-- `(v as i64) as u64` reinterpretation is the identity on bits; `u64 as i64` too. A cast
     `(x as i64)` of a `u64` above `i64::MAX` gives a negative value: compare with `sLt`. -/
 @[inline] def i64Bits (v : UInt64) : UInt64 := v

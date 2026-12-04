@@ -28,7 +28,11 @@ documented difference of the generated code (e.g. instructions the original was 
 the port deliberately does not support) or of the environment (`cu-budget`: the original runs out
 of compute units where the cheaper port fails with its own error). It does not count. Logs are compared loosely: a
 missing `msg!` line does not fail. Results, account bytes, lamports, events (`emit!`) and return
-data are compared exactly.
+data are compared exactly. When a known gap explains a transaction, the report lists it
+(signature, kind, gap, both results).
+
+{{COVERAGE}}
+
 
 ## Rules
 
@@ -69,6 +73,9 @@ data are compared exactly.
 **Writing an account of this program: write its record cells, not the account's bytes.**
 
 - `exit` serializes every `mut` / `init` record after your handler, as Anchor's `exit` does.
+  `T.exit acc rec` is Anchor's `try_serialize` (the discriminator, then the record's Borsh body;
+  `AccountDidNotSerialize` when it does not fit). Call it yourself for an account of type `T` that
+  the handler loads itself.
   From Anchor 0.27 it skips an account the handler closed, as Anchor does: one owned by the System
   program with no data (`anchorIsClosed`). A Rust `account.close(dest)?` in the handler body is
   `anchorClosePanic acc dest` (0.27–0.32) or `anchorClose acc dest` (1.x); nothing else is needed.
@@ -81,6 +88,17 @@ data are compared exactly.
   - Changing an element's bytes where the cell points (in the account data) is safe: `exit` copies
     from the cell's pointer. A `Vec` that grows or shrinks cannot change in place (the fields after
     it would move): build the new elements in `heapUser` and point the three cells at them.
+- **An account of this program the validation does not decode** (an `UncheckedAccount` /
+  `AccountInfo` the handler deserializes): `T.tryDeserialize acc rec` is `T::try_deserialize`.
+  - Data shorter than 8 bytes is `AccountDiscriminatorNotFound` (3001; 161 in 0.14), another
+    discriminator `AccountDiscriminatorMismatch`, a body that does not decode
+    `AccountDidNotDeserialize`.
+  - It fills the record `rec` (`T.cells` bytes: `heapUser`, or `stackAlloc T.cells` in the
+    function that uses it) as validation fills an `Account<T>`'s.
+  - It does not check the owner; `Account::try_from` checks it first
+    (`AccountOwnedByWrongProgram`): compare `AccountView.ownerPtr acc` with `progId`.
+  - `T.loadAcc acc rec` decodes the body without the discriminator checks
+    (`try_deserialize_unchecked`).
 - `T.detach rec` copies a record's borrowed fields aside. It reproduces Anchor's deserialized
   copy: call it before a CPI that may rewrite that same account if Rust writes the struct back
   after the CPI.
@@ -115,6 +133,15 @@ Arithmetic and time (`Sol2Lean.Num`):
   (i64). `/` and `%` panic on zero in every build: `divChk` / `remChk`.
 - **`checked_*().ok_or(err)?`** is a program error, not a panic: `addOr a b (aerr code)`, `subOr`,
   `mulOr`, `divOr`, `addOrI64`, `subOrI64`.
+- **`u128` in memory** (16 bytes, low word first: a record's `u128` field, `out` may be an
+  operand): `add128Or a b out (aerr code)`, `sub128Or`, `mul128Or`, `div128Or` for
+  `checked_*().ok_or(err)?`; `add128Chk a b out`, `sub128Chk`, `mul128Chk`, `div128Chk` for the
+  operators (a panic). `add128` / `sub128` / `mul128` return `false` instead of failing
+  (`checked_*` and a `match`).
+- **`i64` division:** `/` and `%` round toward zero and panic on a zero divisor and on
+  `i64::MIN / -1`, in every build: `divChkI64`, `remChkI64`. `checked_div` / `checked_rem` with
+  an error: `divOrI64 a b (aerr code)`, `remOrI64`. `div_euclid` / `rem_euclid` (rounding down
+  when the divisor is positive): `divEuclidI64`, `remEuclidI64`. `absI64` is `unsigned_abs`.
 - `satSub`, `satAdd`, `minU`, `maxU` are pure.
 - **`i64`** values are their two's-complement bits in a `UInt64` cell. Compare them with `sLt`,
   `sLe`, `sGt`, `sGe` (pure `Bool`), never with `<` on the bits. `sNeg a` is `a < 0`.

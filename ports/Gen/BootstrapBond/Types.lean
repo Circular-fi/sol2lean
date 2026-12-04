@@ -209,6 +209,14 @@ decreasing_by exact fuel_dec h
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   Config.load r rec (aerr AErr.accountDidNotDeserialize)
 
+/-- `Config::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def Config.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctConfig) AErr.accountDiscriminatorMismatch
+  Config.loadAcc acc rec
+
 @[noinline] def Config.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8
   let p0 ← loadU64 rec 0
@@ -301,6 +309,14 @@ abbrev UserState.cells : UInt64 := 40
   let dp := AccountView.dataPtr acc
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   UserState.load r rec (aerr AErr.accountDidNotDeserialize)
+
+/-- `UserState::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def UserState.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctUserState) AErr.accountDiscriminatorMismatch
+  UserState.loadAcc acc rec
 
 @[noinline] def UserState.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8
@@ -421,6 +437,14 @@ decreasing_by exact fuel_dec h
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   Bond.load r rec (aerr AErr.accountDidNotDeserialize)
 
+/-- `Bond::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def Bond.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctBond) AErr.accountDiscriminatorMismatch
+  Bond.loadAcc acc rec
+
 @[noinline] def Bond.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8
   let p0 ← loadU64 rec 0
@@ -521,6 +545,14 @@ decreasing_by exact fuel_dec h
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   EpochBucket.load r rec (aerr AErr.accountDidNotDeserialize)
 
+/-- `EpochBucket::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def EpochBucket.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctEpochBucket) AErr.accountDiscriminatorMismatch
+  EpochBucket.loadAcc acc rec
+
 @[noinline] def EpochBucket.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8
   let c1 := c0 + 8
@@ -579,6 +611,14 @@ abbrev IdlAccount.cells : UInt64 := 16
   let dp := AccountView.dataPtr acc
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   IdlAccount.load r rec (aerr AErr.accountDidNotDeserialize)
+
+/-- `IdlAccount::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def IdlAccount.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctIdlAccount) AErr.accountDiscriminatorMismatch
+  IdlAccount.loadAcc acc rec
 
 @[noinline] def IdlAccount.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8

@@ -168,8 +168,9 @@ fn main() -> ExitCode {
             e.0 += 1;
             if v.ab_match {
                 e.1 += 1;
-            } else if v.known_gap.is_some() {
-                *rep.known_gaps.entry(v.known_gap.clone().unwrap()).or_default() += 1;
+            } else if let Some(gap) = &v.known_gap {
+                *rep.known_gaps.entry(gap.clone()).or_default() += 1;
+                rep.known_gap_runs.push(GapRun { signature: t.signature.clone(), slot: t.slot, kind: t.kind.clone(), variant: Some(v.label.clone()), gap: gap.clone(), a: v.a.clone(), b: v.b.clone() });
             } else {
                 rep.variant_divergences.push((t.signature.clone(), t.slot, t.kind.clone(), v.clone()));
             }
@@ -191,9 +192,10 @@ fn main() -> ExitCode {
                 *rep.token_reasons.entry(rs.join("+")).or_default() += 1;
             }
         }
-        if !t.ab_match && t.known_gap.is_some() {
+        if let Some(gap) = t.known_gap.as_ref().filter(|_| !t.ab_match) {
             rep.ab_known_gap += 1;
-            *rep.known_gaps.entry(t.known_gap.clone().unwrap()).or_default() += 1;
+            *rep.known_gaps.entry(gap.clone()).or_default() += 1;
+            rep.known_gap_runs.push(GapRun { signature: t.signature.clone(), slot: t.slot, kind: t.kind.clone(), variant: None, gap: gap.clone(), a: t.a.clone(), b: t.b.clone() });
         }
         if !t.ab_match && t.known_gap.is_none() {
             rep.divergences.push(t);
@@ -255,6 +257,13 @@ fn main() -> ExitCode {
     }
     if !rep.known_gaps.is_empty() {
         println!("explained by a known gap (transactions and variants): {:?}", rep.known_gaps);
+        for g in rep.known_gap_runs.iter().take(5) {
+            let what = g.variant.as_ref().map(|v| format!(", variant {v}")).unwrap_or_default();
+            println!("  known gap {}: {}… slot {} ({}{what}): A {} | B {}", g.gap, &g.signature[..16.min(g.signature.len())], g.slot, g.kind, g.a, g.b);
+        }
+        if rep.known_gap_runs.len() > 5 {
+            println!("  … {} more in the JSON report (known_gap_runs)", rep.known_gap_runs.len() - 5);
+        }
     }
     if !rep.skeleton_paths.is_empty() {
         println!("skeleton: B stopped in validation (compared in full) / reached its handler: {:?}", rep.skeleton_paths);

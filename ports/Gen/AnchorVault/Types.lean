@@ -86,6 +86,14 @@ abbrev Vault.cells : UInt64 := 32
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   Vault.load r rec (aerr AErr.accountDidNotDeserialize)
 
+/-- `Vault::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def Vault.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctVault) AErr.accountDiscriminatorMismatch
+  Vault.loadAcc acc rec
+
 @[noinline] def Vault.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8
   let p0 ← loadU64 rec 0
@@ -177,6 +185,14 @@ abbrev IdlAccount.cells : UInt64 := 16
   let dp := AccountView.dataPtr acc
   rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))
   IdlAccount.load r rec (aerr AErr.accountDidNotDeserialize)
+
+/-- `IdlAccount::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another
+    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).
+    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/
+@[noinline] def IdlAccount.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
+  requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+  requireA ((← AccountView.readDataU64 acc 0) == acctIdlAccount) AErr.accountDiscriminatorMismatch
+  IdlAccount.loadAcc acc rec
 
 @[noinline] def IdlAccount.inPlace (rec dp len : Ptr) : SolanaM Bool := do
   let c0 := dp + 8

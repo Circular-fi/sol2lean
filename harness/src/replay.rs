@@ -193,6 +193,19 @@ pub struct TxReport {
 
 pub use crate::variants::VariantRun;
 
+/// A transaction, or one of its variants, whose A ≠ B a documented gap explains.
+#[derive(Debug, Clone, Serialize)]
+pub struct GapRun {
+    pub signature: String,
+    pub slot: u64,
+    pub kind: String,
+    /// the variant's label; `None` for the transaction itself
+    pub variant: Option<String>,
+    pub gap: String,
+    pub a: String,
+    pub b: String,
+}
+
 #[derive(Debug, Default, Serialize)]
 pub struct ReplayReport {
     pub program: String,
@@ -227,6 +240,8 @@ pub struct ReplayReport {
     pub skeleton_paths: BTreeMap<String, usize>,
     /// variants whose A/B difference a documented gap explains
     pub known_gaps: BTreeMap<String, usize>,
+    /// each transaction and variant a known gap explains, with both results
+    pub known_gap_runs: Vec<GapRun>,
     pub stubs: Vec<String>,
     pub by_kind: BTreeMap<String, (usize, usize, usize)>,
     /// successful transactions (both sides): kind → (CU A, CU B)

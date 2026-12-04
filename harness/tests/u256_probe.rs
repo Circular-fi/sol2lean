@@ -1,7 +1,9 @@
 //! `Sol2Lean.U256` from Lean: `Ports.U256Probe` runs one operation per transaction (an operation
 //! byte, then its operands) and emits the result, which must equal `num-bigint`'s. The operands are
 //! edge values, random values of every word count, and divisions built so that Knuth's estimate
-//! `q̂` is one too large and the step must add the divisor back. Build the probe first:
+//! `q̂` is one too large and the step must add the divisor back. The checked `u128` forms and the
+//! `i64` divisions are compared with Rust's own `u128` and `i64`, errors and panics included.
+//! Build the probe first:
 //!   (cd ports && lake build Ports.U256Probe &&
 //!    lake exe lean-svm build Ports.U256Probe Ports.U256Probe.entrypoint -o ../programs/elf/probe/u256.so)
 use {
@@ -86,6 +88,10 @@ impl Probe {
     }
     /// Runs `op` on `operands`: the emitted bytes, or `None` when the transaction fails.
     fn run(&mut self, op: u8, operands: &[u8]) -> Option<Vec<u8>> {
+        self.try_run(op, operands).ok()
+    }
+    /// Runs `op` on `operands`: the emitted bytes, or the transaction's error.
+    fn try_run(&mut self, op: u8, operands: &[u8]) -> Result<Vec<u8>, String> {
         let mut data = vec![op];
         data.extend_from_slice(operands);
         let ix = Instruction { program_id: self.pid, accounts: vec![], data };
@@ -93,14 +99,28 @@ impl Probe {
         let res = self.svm.send_transaction(tx);
         self.svm.expire_blockhash();
         self.runs += 1;
-        let meta = res.ok()?;
+        let meta = res.map_err(|e| format!("{:?}", e.err))?;
         self.cus.entry(op).or_default().push(meta.compute_units_consumed);
         let line = meta.logs.iter().find_map(|l| l.strip_prefix("Program data: ")).expect("no event");
-        Some(base64::engine::general_purpose::STANDARD.decode(line).unwrap())
+        Ok(base64::engine::general_purpose::STANDARD.decode(line).unwrap())
+    }
+    fn print_cus(&mut self) {
+        for (op, cus) in self.cus.iter_mut() {
+            cus.sort_unstable();
+            println!("  {:12} CU median {:5}, max {:5} ({} runs)", NAMES[*op as usize], cus[cus.len() / 2], cus[cus.len() - 1], cus.len());
+        }
     }
 }
 
-const NAMES: [&str; 10] = ["mul128x128", "div256", "divRem128", "u256Shl", "u256Shr", "u256Add", "u256Sub", "u256Lt", "u256Words", "mulDiv128"];
+/// What `*Or` fails with in the probe (`aerr 6001`), and a panic.
+const ERR: &str = "InstructionError(0, Custom(6001))";
+const PANIC: &str = "InstructionError(0, ProgramFailedToComplete)";
+
+const NAMES: [&str; 24] = [
+    "mul128x128", "div256", "divRem128", "u256Shl", "u256Shr", "u256Add", "u256Sub", "u256Lt", "u256Words", "mulDiv128", "add128Or", "sub128Or",
+    "mul128Or", "div128Or", "add128Chk", "sub128Chk", "mul128Chk", "div128Chk", "divChkI64", "remChkI64", "divOrI64", "remOrI64", "divEuclidI64",
+    "remEuclidI64",
+];
 
 fn two256() -> BigUint {
     BigUint::from(1u8) << 256
@@ -274,8 +294,80 @@ fn u256_matches_num_bigint() {
     }
 
     println!("{} transactions, {} add-back divisions", p.runs, addback.len());
-    for (op, cus) in p.cus.iter_mut() {
-        cus.sort_unstable();
-        println!("  {:10} CU median {:5}, max {:5} ({} runs)", NAMES[*op as usize], cus[cus.len() / 2], cus[cus.len() - 1], cus.len());
+    p.print_cus();
+}
+
+/// The checked `u128` forms in memory (`Sol2Lean.U128`, `Sol2Lean.U256`) and the `i64` divisions
+/// (`Sol2Lean.Num`) against Rust's own `u128` and `i64`: the value, else the error (`*Or`: the
+/// chosen one; `*Chk` and the operators: a panic).
+#[test]
+fn checked_u128_and_i64_division_match_rust() {
+    let mut p = Probe::new();
+    let mut rng = Rng(0x5EED_0002_0000_0001);
+    let edges: Vec<u128> =
+        vec![0, 1, 2, 3, u64::MAX as u128, 1 << 64, (1 << 64) + 1, u128::MAX, u128::MAX - 1, 1 << 127, (1 << 127) - 1, u128::MAX / 3, 1 << 100];
+    let mut pairs: Vec<(u128, u128)> = edges.iter().flat_map(|&a| edges.iter().map(move |&b| (a, b))).collect();
+    let value = |r: &mut Rng| -> u128 {
+        match r.next() % 3 {
+            0 => r.word() as u128,
+            1 => ((r.word() as u128) << 64) | r.word() as u128,
+            _ => (((r.word() as u128) << 64) | r.word() as u128) >> (r.next() % 128),
+        }
+    };
+    for _ in 0..1500 {
+        let a = value(&mut rng);
+        let b = value(&mut rng);
+        pairs.push((a, b));
+        // products and sums at the edge of 128 bits
+        if a > 1 {
+            let q = u128::MAX / a;
+            pairs.extend([(a, q), (a, q + 1), (a, u128::MAX - a), (a, u128::MAX - a + 1)]);
+        }
     }
+    type Op = fn(u128, u128) -> Option<u128>;
+    let ops: [(u8, u8, Op); 4] = [(10, 14, u128::checked_add), (11, 15, u128::checked_sub), (12, 16, u128::checked_mul), (13, 17, u128::checked_div)];
+    for &(a, b) in &pairs {
+        let mut d = a.to_le_bytes().to_vec();
+        d.extend(b.to_le_bytes());
+        for (or, chk, f) in ops {
+            let (want_or, want_chk) = match f(a, b) {
+                Some(v) => (Ok(v.to_le_bytes().to_vec()), Ok(v.to_le_bytes().to_vec())),
+                None => (Err(ERR.to_string()), Err(PANIC.to_string())),
+            };
+            assert_eq!(p.try_run(or, &d), want_or, "{} {a:#x} {b:#x}", NAMES[or as usize]);
+            assert_eq!(p.try_run(chk, &d), want_chk, "{} {a:#x} {b:#x}", NAMES[chk as usize]);
+        }
+    }
+
+    let edges64: Vec<i64> = vec![0, 1, -1, 2, -2, 3, -3, 7, -7, 10, -10, i64::MIN, i64::MIN + 1, i64::MAX, i64::MAX - 1, 1 << 32, -(1 << 32)];
+    let mut pairs64: Vec<(i64, i64)> = edges64.iter().flat_map(|&a| edges64.iter().map(move |&b| (a, b))).collect();
+    for _ in 0..3000 {
+        let a = rng.word() as i64;
+        let b = match rng.next() % 3 {
+            0 => rng.word() as i64,
+            1 => (rng.next() % 200) as i64 - 100,
+            _ => (rng.word() as i64) >> (rng.next() % 64),
+        };
+        pairs64.push((a, b));
+    }
+    type Op64 = fn(i64, i64) -> Option<i64>;
+    // op, Rust, what `None` is in the port
+    let ops64: [(u8, Op64, &str); 6] = [
+        (18, i64::checked_div, PANIC),
+        (19, i64::checked_rem, PANIC),
+        (20, i64::checked_div, ERR),
+        (21, i64::checked_rem, ERR),
+        (22, i64::checked_div_euclid, PANIC),
+        (23, i64::checked_rem_euclid, PANIC),
+    ];
+    for &(a, b) in &pairs64 {
+        let mut d = a.to_le_bytes().to_vec();
+        d.extend(b.to_le_bytes());
+        for (op, f, none) in ops64 {
+            let want = f(a, b).map(|v| v.to_le_bytes().to_vec()).ok_or(none.to_string());
+            assert_eq!(p.try_run(op, &d), want, "{} {a} {b}", NAMES[op as usize]);
+        }
+    }
+    println!("{} transactions", p.runs);
+    p.print_cus();
 }

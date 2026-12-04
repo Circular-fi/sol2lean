@@ -1,13 +1,18 @@
 /-
-  Ports.U256Probe — checks `Sol2Lean.U256` end to end. The instruction data is an operation byte,
-  then its operands (little-endian words, at an odd offset on purpose); the program emits the
-  result (`Program data:`). harness/tests/u256_probe.rs compares it with `num-bigint`.
+  Ports.U256Probe — checks `Sol2Lean.U256`, the checked `u128` forms and the `i64` divisions end
+  to end. The instruction data is an operation byte, then its operands (little-endian words, at an
+  odd offset on purpose); the program emits the result (`Program data:`).
+  harness/tests/u256_probe.rs compares it with `num-bigint` and with Rust's `u128` / `i64`.
 
   0 `mul128x128` a b (u128 each) → 32 bytes     5 `u256Add` a b → sum, carry (40 bytes)
   1 `div256` n d → q, r (64 bytes)               6 `u256Sub` a b → difference, borrow (40)
   2 `divRem128` n d (u128 each) → q, r (32)      7 `u256Lt` a b → 0 or 1 (8)
   3 `u256Shl` x s (u64) → 32                     8 `u256Words` x → count (8)
   4 `u256Shr` x s (u64) → 32                     9 `mulDiv128` a b (u64 each) d (u128) → 16
+  10–13 `add128Or` `sub128Or` `mul128Or` `div128Or` a b (u128 each) → 16, else error 6001
+  14–17 `add128Chk` `sub128Chk` `mul128Chk` `div128Chk` a b → 16, else a panic
+  18–23 `divChkI64` `remChkI64` `divOrI64` `remOrI64` (error 6001) `divEuclidI64` `remEuclidI64`
+        a b (i64 each) → 8
 -/
 import Sol2Lean
 
@@ -70,6 +75,48 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     let dHi ← loadU64 a 24
     mulDiv128 x y dHi dLo out
     emitEvent out 16
+  else if op == 10 then do
+    add128Or a (a + 16) out (aerr 6001)
+    emitEvent out 16
+  else if op == 11 then do
+    sub128Or a (a + 16) out (aerr 6001)
+    emitEvent out 16
+  else if op == 12 then do
+    mul128Or a (a + 16) out (aerr 6001)
+    emitEvent out 16
+  else if op == 13 then do
+    div128Or a (a + 16) out (aerr 6001)
+    emitEvent out 16
+  else if op == 14 then do
+    add128Chk a (a + 16) out
+    emitEvent out 16
+  else if op == 15 then do
+    sub128Chk a (a + 16) out
+    emitEvent out 16
+  else if op == 16 then do
+    mul128Chk a (a + 16) out
+    emitEvent out 16
+  else if op == 17 then do
+    div128Chk a (a + 16) out
+    emitEvent out 16
+  else if op == 18 then do
+    storeU64 out 0 (← divChkI64 (← loadU64 a 0) (← loadU64 a 8))
+    emitEvent out 8
+  else if op == 19 then do
+    storeU64 out 0 (← remChkI64 (← loadU64 a 0) (← loadU64 a 8))
+    emitEvent out 8
+  else if op == 20 then do
+    storeU64 out 0 (← divOrI64 (← loadU64 a 0) (← loadU64 a 8) (aerr 6001))
+    emitEvent out 8
+  else if op == 21 then do
+    storeU64 out 0 (← remOrI64 (← loadU64 a 0) (← loadU64 a 8) (aerr 6001))
+    emitEvent out 8
+  else if op == 22 then do
+    storeU64 out 0 (← divEuclidI64 (← loadU64 a 0) (← loadU64 a 8))
+    emitEvent out 8
+  else if op == 23 then do
+    storeU64 out 0 (← remEuclidI64 (← loadU64 a 0) (← loadU64 a 8))
+    emitEvent out 8
   else
     SolanaM.fail Err.invalidInstructionData
 
