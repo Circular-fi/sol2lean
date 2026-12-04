@@ -12,3 +12,11 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 fetch_at https://github.com/solana-developers/program-examples "$ROOT/programs/pe" \
   f766367013b1906cb897cdfa90d0b8332db39ae8
+
+# program-examples does not version its Cargo.lock files. programs/locks/pe holds the ones the
+# ELFs in programs/elf/v0 were built with (anchor-lang 1.2.2). The model records the version a
+# lock pins (gen/models/*.json, `anchor_lock`), so without them a fresh checkout generates
+# different models, and `scripts/phase0.sh originals` would resolve newer dependencies.
+(cd "$ROOT/programs/locks/pe" && find . -name Cargo.lock) | while read -r lock; do
+  cp "$ROOT/programs/locks/pe/$lock" "$ROOT/programs/pe/$lock"
+done
