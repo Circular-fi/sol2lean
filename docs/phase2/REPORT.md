@@ -87,13 +87,14 @@ It emits Lean through a **profile per Anchor version**. A profile fixes:
 - the error table (`AErr014` / `AErr`);
 - the duplicate-mutable check (1.x only);
 - the `Instruction:` log;
-- how `init` funds an account (0.32 transfer/allocate/assign, 1.x `CreateAccountAllowPrefund`);
+- how `init` funds an account (transfer/allocate/assign up to 1.2.1, `CreateAccountAllowPrefund` from 1.2.2);
 - the IDL branch;
 - the error for instruction data under 8 bytes;
 - `&accounts[0]` panics (0.14).
 
-The profiles are `0.14`, `0.29` (0.27–0.29), `0.32` (0.30–0.32) and `1.2` (1.x). Differences
-between the versions one profile covers are flags (`quirks_of`).
+The profiles are `0.14`, `0.29` (0.27–0.29), `0.32` (0.30–0.32) and `1.2` (1.0–1.2.2). Differences
+between the versions one profile covers are flags (`quirks_of`). The version is the one the
+program's `Cargo.lock` pins, which is the one compiled ("Anchor 1.0–1.2.1" below).
 
 `try_accounts` is reproduced as Anchor generates it:
 
@@ -540,7 +541,7 @@ solana-program 1.16 pins an `ahash` that today's compiler rejects; patched, the 
 violation in stack frame". The 0.27 and 0.28 mappings rest on the source diffs.
 
 The refusal names the supported versions:
-`Anchor 0.26.0: no codegen profile (supported: 0.14, 0.27–0.29, 0.30–0.32, 1.x)`.
+`Anchor 0.26.0: no codegen profile (supported: 0.14, 0.27–0.29, 0.30–0.32, 1.0–1.2.2)`.
 
 ### Licensing
 
@@ -561,6 +562,63 @@ scripts/blind.sh replay aquadoge     # A = A, fidelity, final state vs mainnet n
 scripts/blind.sh skeleton aquadoge   # generated skeleton vs the history
 scripts/anchor029.sh                 # anchor-vault built with anchor-lang 0.29
 ```
+
+## Anchor 1.0–1.2.1
+
+Blind trial 5's target (HolderScan DCA) was compiled with anchor-lang 1.0.0. The `1.2` profile
+had been derived from 1.2.2, the version this project compiles with, and applied to every 1.x.
+The sources of 1.0.0, 1.0.3, 1.1.2, 1.2.0, 1.2.1 and 1.2.2 were compared, function by function,
+for what the generator emits (`constraints.rs`, `try_accounts.rs`, `handlers.rs`, the dispatch, the
+entry, the error table, `common.rs` and the account types):
+
+| What | 1.0.x | 1.1.x | 1.2.0–1.2.1 | 1.2.2 |
+|---|---|---|---|---|
+| `init` of an account that already holds lamports (program, token and mint accounts) | transfer + allocate + assign | same | same | `CreateAccountAllowPrefund` |
+| `zero` under 8 bytes | panic (`&data[..8]`) | panic | `AccountDidNotDeserialize` | same |
+| `zero` key equal to an earlier `zero` / `init` field | `ConstraintZero` | same | same | same |
+| `realloc`: payer credited on a shrink | `checked_add(..).unwrap()` (panic) | panic | `add_lamports` (`ArithmeticOverflow`) | same |
+| `realloc` with the payer as the account | allowed | allowed | allowed | `InvalidArgument` |
+| `close` (constraint at exit, and `.close()` in a handler) | panic on a lamport overflow | `ArithmeticOverflow` | same | same, and `ConstraintClose` for a handler's `.close()` into the account itself |
+| An `Account` whose owner changed during the instruction, at exit | written | written | written | compared: `AccountOwnedByWrongProgram` if it differs |
+| `Program<System>`: the account's key | not checked in 1.0.0–1.0.1, checked from 1.0.2 | checked | checked | checked |
+
+Everything else the generator emits is the same in the six versions: the dispatch and entry (1.2
+adds an optional legacy IDL), the duplicate-mutable check (from 1.0.0), the argument
+deserialization, the token-account `init` (the same as 0.32.3), the constraint order, and the error
+numbers (1.2 adds Pausable and IDL ones). Token-constraint errors carry the account name from 1.2.0:
+a log difference, which no port emits.
+
+What changed:
+
+- **The version is the `Cargo.lock`'s.** `s2l-model` records it as `anchor_lock`, next to the
+  `Cargo.toml` requirement (`anchor`). Without a lock, cargo resolves a caret requirement to the
+  newest release: for 1.x the generator takes 1.2.2. orrery's `Cargo.toml` asks for 1.2.0 and its
+  lock pins 1.2.2; the phase-0 examples ask for 1.2.1 and compile with 1.2.2.
+- **Flags for 1.0–1.2.1** (`quirks_of`): `init_fn = anchorInitAccount`; the token `init`, refused
+  in `1.2` before, now emitted for 0.29–1.2.1 (`anchorInitTokenAccount`, the same codegen); the
+  mint `init` with the version's `init_fn`; `zero = panic` before 1.2.0; `close_fn =
+  anchorClosePanic` before 1.1.0; `realloc_fn` (below); `program_default_id_unchecked` before
+  1.0.2 (below). Other 1.x versions (1.3, …) are refused
+  until compared.
+- **Two bugs in profiles that existed.** `realloc` called `anchorRealloc`, which is 1.2.2's, for
+  0.29–0.32 too: the `payer == acc` check and the overflow error are new in 1.2.x. Those versions
+  now call `anchorReallocPanic`, and 1.2.0–1.2.1 `anchorReallocV12`. And `zero` in the `1.2`
+  profile did not refuse the key of an earlier `zero` / `init` field, which every 1.x does. No
+  program here has either case: every generated file is unchanged.
+- **`Program<System>` in 1.0.0 and 1.0.1.** `Program<T>::try_from` skipped the key check when
+  `T::id() == Pubkey::default()`, a test meant for `Program<()>` ("any program"). The System
+  program's id is `Pubkey::default()`, so a `Program<System>` field accepts any executable
+  account. 1.0.2 split the two cases; its changelog does not say so. A function-by-function pass
+  had missed it; trial 5's skeleton found it, on the `other-program` variant of `create_order`.
+  For those two versions the generator checks only that the account is executable, and its System
+  CPIs (`init`) use a zeroed view whose key is the System id, as Rust's `system_instruction`
+  does, not the account passed.
+- **Not reproduced**, for 1.2.2: the exit of an account whose owner changed during the
+  instruction, and `ConstraintClose` for a handler's `.close()` into the account itself.
+
+lending-protocol and protected-reserve (local only, unlicensed) pin 1.1.2: their `init` changed
+from `CreateAccountAllowPrefund` to transfer + allocate + assign. Their skeletons still pass their
+histories (76/76 from Circular's snapshots, 268/268); no transaction pre-funds an account.
 
 ## Lessons for phase 3
 

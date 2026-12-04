@@ -1,5 +1,6 @@
 {
   "anchor": "1.2.2",
+  "anchor_lock": "1.2.2",
   "parser": "anchor-syn 1.2.2",
   "name": "multisig",
   "program_id": "Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS",

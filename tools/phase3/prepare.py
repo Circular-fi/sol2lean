@@ -16,6 +16,7 @@ import json, os, re, shutil, subprocess, sys, tempfile, textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from s2l_paths import AGENTS, DIFF, REPLAY, ROOT  # noqa: E402
+import s2l_gen  # noqa: E402
 
 PROGRAMS = {
     # name: (crate dir, workspace Cargo.toml dir, Lean module, original ELF, oracle, generator args)
@@ -160,7 +161,11 @@ def main(name, root, strict_logs=False, label=None):
     ixs = "\n".join(f"- `{i['name']}({', '.join(a['name'] + ': ' + a['ty'].replace(' ', '') for a in i['args'])})` → "
                     f"`handle{''.join(p.capitalize() for p in i['name'].split('_'))}`, accounts `{i['accounts']}`"
                     for i in m["instructions"])
-    brief = (brief.replace("{{NAME}}", name).replace("{{MODULE}}", mod).replace("{{ANCHOR}}", m["anchor"])
+    # the version the program was compiled with (its Cargo.lock's) and that version's choices
+    anchor = s2l_gen.anchor_of(m)
+    prof = dict(s2l_gen.PROFILES[s2l_gen.profile_of(anchor)], **s2l_gen.quirks_of(anchor))
+    brief = brief.replace("{{CLOSE}}", prof["close_fn"])
+    brief = (brief.replace("{{NAME}}", name).replace("{{MODULE}}", mod).replace("{{ANCHOR}}", anchor)
              .replace("{{PROFILE}}", cfg["profile"]).replace("{{INSTRUCTIONS}}", ixs)
              .replace("{{ORACLE}}", "the program's mainnet history (every transaction since its deployment that is captured), "
                       "replayed on the deployed ELF and on yours, with adversarial variants of each transaction"

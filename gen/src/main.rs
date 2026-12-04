@@ -24,6 +24,29 @@ fn anchor_version(dir: &Path) -> String {
     String::new()
 }
 
+/// The `anchor-lang` version in the `Cargo.lock` of the crate's workspace: the lock in the crate's
+/// directory or the nearest one above it, up to the workspace root (the first `Cargo.toml` with a
+/// `[workspace]` table). With several `anchor-lang` packages in the lock, the one with the
+/// manifest's major and minor version.
+fn anchor_lock(dir: &Path, manifest: &str) -> Option<String> {
+    let mut d = std::fs::canonicalize(dir).ok()?;
+    loop {
+        if let Ok(lock) = std::fs::read_to_string(d.join("Cargo.lock")) {
+            let found: Vec<String> = lock
+                .split("[[package]]")
+                .filter(|p| p.lines().any(|l| l.trim() == "name = \"anchor-lang\""))
+                .filter_map(|p| p.lines().find_map(|l| l.trim().strip_prefix("version = \"").map(|v| v.trim_end_matches('"').to_string())))
+                .collect();
+            let mm = |v: &str| v.split('.').take(2).collect::<Vec<_>>().join(".");
+            return found.iter().find(|v| mm(v) == mm(manifest)).or(found.first()).cloned();
+        }
+        let toml = std::fs::read_to_string(d.join("Cargo.toml")).unwrap_or_default();
+        if toml.lines().any(|l| l.trim() == "[workspace]") || !d.pop() {
+            return None;
+        }
+    }
+}
+
 /// Versions before 0.27 read with the vendored 0.14.0 parser. From 0.27 on, anchor-syn 1.2.2 reads
 /// the constraints as that version does: 0.27–0.29's parser differs from 0.30.1's only by the
 /// Token-2022 extension constraints (and 0.27 by `*::token_program`), and builds the same implied
@@ -45,6 +68,7 @@ fn main() -> anyhow::Result<()> {
         _ => v12::model(&lib, &anchor)?,
     };
     let mut m = m;
+    m.anchor_lock = anchor_lock(&dir, &anchor);
     m.logs = msg_formats(&dir.join("src"));
     let json = serde_json::to_string_pretty(&m)?;
     match opt("-o") {

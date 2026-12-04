@@ -1,5 +1,6 @@
 {
   "anchor": "0.31.1",
+  "anchor_lock": "0.31.1",
   "parser": "anchor-syn 1.2.2",
   "name": "bootstrap_bond_program",
   "program_id": "4dgQ3H3XPWFh56h1AdZCzYt1WNfnD5R94d2pgTFx1jA6",

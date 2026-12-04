@@ -63,6 +63,10 @@ KNOWN_PROGRAMS = {
     "AssociatedToken": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
 }
 
+# the wrapped-SOL mints of the token programs (`native_mint::ID`)
+NATIVE_MINT = "So11111111111111111111111111111111111111112"
+NATIVE_MINT_2022 = "9pan9bMn5HatX4EJdBwg9VgCa7Uz5HL8N1m5D3NdXejP"
+
 # `…::<module>::ID` of the sysvars and native programs (`solana_program::sysvar::instructions::ID`,
 # `solana_sdk_ids::ed25519_program::ID`, …): the module name before `ID`
 KNOWN_IDS = {
@@ -99,13 +103,17 @@ PROFILES = {
                  declared_id=True, ix_log=True, short_ix="instructionFallbackNotFound", dup_check=False,
                  idl="generated", event_tag="SolanaM.fail (aerr AErr.eventInstructionStub)",
                  mut="chkMut", signer="chkSignerConstraint", has_one="chkHasOne",
-                 zero="panic", init_fn="anchorInitAccount", close_fn="anchorClosePanic"),
-    # Anchor 1.x: duplicate-mutable check, no IDL instructions.
+                 zero="panic", init_fn="anchorInitAccount", close_fn="anchorClosePanic",
+                 realloc_fn="anchorReallocPanic"),
+    # Anchor 1.x, as 1.2.2 generates it: duplicate-mutable check, no IDL instructions; `zero`
+    # refuses under 8 bytes and the key of an earlier `zero` / `init` field; `init` tops up a
+    # pre-funded account with `CreateAccountAllowPrefund`. Earlier 1.x versions: `quirks_of`.
     "1.2": dict(err="AErr", lib="", next="nextAcc w", next_raw="nextAcc w",
                 declared_id=True, ix_log=True, short_ix="instructionFallbackNotFound", dup_check=True,
                 idl=None, event_tag="SolanaM.fail (aerr AErr.eventInstructionStub)",
                 mut="chkMut", signer="chkSignerConstraint", has_one="chkHasOne",
-                zero="1.x", init_fn="anchorInitAccountV1", close_fn="anchorClose"),
+                zero="1.x", zero_unique=True, init_fn="anchorInitAccountV1", close_fn="anchorClose",
+                realloc_fn="anchorRealloc"),
 }
 # Anchor 0.27–0.29: anchor-syn 0.30.1's codegen for every construct the generator emits (same
 # error numbering, IDL instructions and `IdlAccount`, constraint order, `init`, `zero`, `close`,
@@ -125,9 +133,22 @@ def profile_of(anchor):
         return "0.29"
     if anchor.startswith(("0.30.", "0.31.", "0.32.")):
         return "0.32"
-    if anchor.startswith("1."):
+    if anchor.startswith(("1.0.", "1.1.")) or anchor in ("1.2.0", "1.2.1", "1.2.2"):
         return "1.2"
-    raise SystemExit(f"Anchor {anchor}: no codegen profile (supported: 0.14, 0.27–0.29, 0.30–0.32, 1.x)")
+    raise SystemExit(f"Anchor {anchor}: no codegen profile (supported: 0.14, 0.27–0.29, 0.30–0.32, 1.0–1.2.2)")
+
+
+def version_key(v):
+    return tuple(int(x) if x.isdigit() else 0 for x in v.split("-")[0].split("."))
+
+
+def anchor_of(model):
+    """The Anchor version whose codegen the program has: its `Cargo.lock`'s. Without a lock, cargo
+    resolves the `Cargo.toml` requirement (a caret one) to the newest release: for 1.x, the newest
+    one the profiles were compared with."""
+    if model.get("anchor_lock"):
+        return model["anchor_lock"]
+    return "1.2.2" if model["anchor"].startswith("1.") else model["anchor"]
 
 
 def quirks_of(anchor):
@@ -146,6 +167,26 @@ def quirks_of(anchor):
     if anchor.startswith("0.32."):
         # `zero` also refuses the key of an earlier `zero` / `init` field (`ConstraintZero`)
         q["zero_unique"] = True
+    if anchor.startswith("1."):
+        v = version_key(anchor)
+        if v < (1, 2, 2):
+            # `init` of a pre-funded account: `Transfer` + `Allocate` + `Assign`, as 0.32
+            # (`CreateAccountAllowPrefund` came in 1.2.2); the token and mint `init` likewise
+            q["init_fn"] = "anchorInitAccount"
+            q["realloc_fn"] = "anchorReallocV12"  # no `payer == acc` check (1.2.2)
+        if v < (1, 2, 0):
+            # `zero` panics under 8 bytes (`&data[..8]`); `realloc` credits the payer with
+            # `checked_add(..).unwrap()` (both as 0.32)
+            q["zero"] = "panic"
+            q["realloc_fn"] = "anchorReallocPanic"
+        if v < (1, 1, 0):
+            # `common::close` adds the lamports with `checked_add(..).unwrap()` (a panic)
+            q["close_fn"] = "anchorClosePanic"
+        if v < (1, 0, 2):
+            # `Program::try_from` skips the key check when `T::id()` is `Pubkey::default()` (meant
+            # for `Program<()>`), which is also the System program's id: `Program<System>` accepts
+            # any executable account (fixed in 1.0.2)
+            q["program_default_id_unchecked"] = True
     return q
 
 
@@ -478,8 +519,9 @@ class Gen:
         self.m = model = strip_paths(model)
         self.mod = module
         self.ns = f"Gen.{module}"
-        self.prof_name = profile_of(model["anchor"])
-        self.p = dict(PROFILES[self.prof_name], **quirks_of(model["anchor"]))
+        self.anchor = anchor_of(model)
+        self.prof_name = profile_of(self.anchor)
+        self.p = dict(PROFILES[self.prof_name], **quirks_of(self.anchor))
         if self.p["idl"] == "generated":
             if no_idl:
                 self.p["idl"] = "SolanaM.fail (aerr AErr.idlInstructionStub)"
@@ -519,6 +561,9 @@ class Gen:
             # native program (`KNOWN_IDS`); the program's own (`ID`, `crate::ID`); else unknown
             if len(path) > 1 and path[-2] in KNOWN_IDS:
                 return key_words(KNOWN_IDS[path[-2]])
+            if len(path) > 1 and path[-2] == "native_mint":
+                # `spl_token::native_mint::ID` (wrapped SOL); `spl_token_2022::native_mint::ID`
+                return key_words(NATIVE_MINT_2022 if any("2022" in x for x in path) else NATIVE_MINT)
             mod = path[-2].replace("_program", "").replace("spl_", "").replace("_", "").lower() if len(path) > 1 else ""
             for k_, pk in KNOWN_PROGRAMS.items():
                 if mod == k_.lower():
@@ -1032,7 +1077,9 @@ class Gen:
         if k == "try":  # `expr?`: the lowered helpers fail with the error themselves
             return self.lower(e[1], env, pre, want)
         if k == "un" and e[1] == "!":
-            x, kd = self.lower(e[2], env, pre)
+            x, kd = self.lower(e[2], env, pre, want="bool")
+            if kd != "bool":
+                raise Unsupported("`!` on an integer (bitwise not)")
             return f"(!{x})", "bool"
         if k == "path":
             p = e[1]
@@ -1050,6 +1097,12 @@ class Gen:
             c = self.m["consts"].get(name) or self.m["consts"].get(p[-1])
             if c and c.get("ty", "").replace(" ", "") == "Pubkey":
                 # a constant address: its 32 bytes on the stack
+                w = self.key_const(name)
+                v = f"kc{len(pre)}"
+                pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(w)]
+                return v, "key"
+            if not c and len(p) >= 2 and p[-1] == "ID":
+                # a known address (`spl_token::native_mint::ID`, `system_program::ID`, …)
                 w = self.key_const(name)
                 v = f"kc{len(pre)}"
                 pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(w)]
@@ -1104,7 +1157,9 @@ class Gen:
                         if ty[0] == "pubkey":
                             return cell, "key"
                         if ty[0] == "prim":
-                            return cell, "bool" if ty[1] == "bool" and want == "bool" else "u64"
+                            if ty[1] == "bool" and want == "bool":
+                                return f"({cell} != 0)", "bool"  # a `bool` cell holds 0 or 1
+                            return cell, "u64"
                         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
                             return (cell, str(ty[2])), "bytes"  # `[u8; N]`: a pointer to its bytes
                         if ty[0] in ("string", "vec", "named", "opt"):
@@ -1275,7 +1330,9 @@ class Gen:
         if ty[0] == "pubkey":
             return cell(0), "key"
         if ty[0] == "prim":
-            return cell(0), "bool" if ty[1] == "bool" and want == "bool" else "u64"
+            if ty[1] == "bool" and want == "bool":
+                return f"({cell(0)} != 0)", "bool"  # a `bool` cell holds 0 or 1
+            return cell(0), "u64"
         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
             return (cell(0), str(ty[2])), "bytes"
         if ty[0] == "string" or (ty[0] == "vec" and ty[1] == ("prim", "u8")):
@@ -1422,8 +1479,13 @@ class Gen:
             if not pk:
                 raise Unsupported(f"Program<{inner}>")
             w = key_words(pk)
-            out += self.check(ixn, name, "program", "invalidProgramId",
-                              f"  chkProgram {a} {' '.join(hx(x) for x in w)}")
+            if self.p.get("program_default_id_unchecked") and not any(w):
+                # 1.0.0–1.0.1: no key check for an all-zero id (`Program<System>`)
+                out += self.check(ixn, name, "program", "invalidProgramExecutable",
+                                  f"  requireA (← AccountView.isExecutable {a}) AErr.invalidProgramExecutable")
+            else:
+                out += self.check(ixn, name, "program", "invalidProgramId",
+                                  f"  chkProgram {a} {' '.join(hx(x) for x in w)}")
         elif k == "Interface":
             out += self.check(ixn, name, "interface", "invalidProgramId", f"  chkTokenInterface {a}")
         elif k == "SystemAccount":
@@ -1450,16 +1512,16 @@ class Gen:
                 lines = self.check(ixn, name, "zero", "constraintZero", f"  A014.chkZeroDisc {a}")
                 lines += [f"  A014.chkProgramAccount {a} progId acct{rt} false"]
             elif P["zero"] == "panic":
-                # 0.27–0.32: `&__data[..8]` panics under 8 bytes; 0.32 then refuses the key of an
-                # earlier `zero` / `init` field (`ConstraintZero`)
+                # 0.27–0.32 and 1.0–1.1: `&__data[..8]` panics under 8 bytes; 0.32 and 1.x then
+                # refuse the key of an earlier `zero` / `init` field (`ConstraintZero`)
                 lines = self.check(ixn, name, "zero", "constraintZero", f"  chkZeroDiscPanic {a}")
+            else:
+                lines = self.check(ixn, name, "zero", "accountDidNotDeserialize/constraintZero", f"  chkZeroDisc {a}")
+            if P["zero"] != "0.14":
                 if P.get("zero_unique"):
                     for o in env["fields"][:[x["name"] for x in env["fields"]].index(name)]:
                         if any(x["kind"] in ("zeroed", "init") for x in o["constraints"]):
                             lines += [f"  requireA (!(← pubkeyEq (AccountView.keyPtr {a}) (AccountView.keyPtr {env['accounts'][o['name']]}))) {self.err('constraintZero')}"]
-                lines += [f"  chkProgramAccount {a} progId acct{rt} 0 false"]
-            else:
-                lines = self.check(ixn, name, "zero", "accountDidNotDeserialize/constraintZero", f"  chkZeroDisc {a}")
                 lines += [f"  chkProgramAccount {a} progId acct{rt} 0 false"]
             lines += [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
             return lines
@@ -1570,7 +1632,7 @@ class Gen:
             pre = []
             sp, _ = self.lower(Parser(self.rust_sizes(c["space"])).parse(), env, pre)
             payer = env["accounts"][c["payer"]]
-            return self.check(ixn, name, "realloc", "accountReallocExceedsLimit/…", pre + [f"  anchorRealloc {env['system']} {payer} {a} ({sp})"])
+            return self.check(ixn, name, "realloc", "accountReallocExceedsLimit/…", pre + [f"  {self.p['realloc_fn']} {env['system']} {payer} {a} ({sp})"])
         if k == "seeds":
             pre = []
             seeds = c["list"]
@@ -1713,12 +1775,13 @@ class Gen:
         return self.check(ixn, name, "init", "ATA Create / token account deserialization", [f"  {create}", f"  {self.token_deser(f, a)}"])
 
     def init_token(self, ixn, f, c, a, env):
-        """`init` + `token::mint`, `token::authority` (0.29–0.32 codegen): the account created owned
-        by the token program (PDA-signed when `seeds`) with the space the mint asks for
-        (`anchorInitTokenAccount`), `InitializeAccount3`, then `try_from_unchecked`."""
+        """`init` + `token::mint`, `token::authority` (0.29–0.32 and 1.0–1.2.1 codegen, the same):
+        the account created owned by the token program (PDA-signed when `seeds`) with the space
+        the mint asks for (`anchorInitTokenAccount`), `InitializeAccount3`, then
+        `try_from_unchecked`."""
         name = f["name"]
-        if self.prof_name != "0.32" or c["if_needed"] or set(c["args"]) - {"authority", "mint", "token_program"}:
-            raise Unsupported("token init other than 0.29–0.32 init + mint + authority")
+        if self.p["init_fn"] != "anchorInitAccount" or c["if_needed"] or set(c["args"]) - {"authority", "mint", "token_program"}:
+            raise Unsupported("token init other than 0.29–1.2.1 init + mint + authority")
         payer = env["accounts"][c["payer"]]
         tok = self.tok_program(c, env)
         auth, mint = self.acct_ref(c["args"]["authority"], env), self.acct_ref(c["args"]["mint"], env)
@@ -1746,7 +1809,8 @@ class Gen:
 
     def init_mint(self, ixn, f, c, a, env):
         """`init` + `mint::decimals`, `mint::authority` (1.x): the account is created owned by the
-        token program (PDA-signed when `seeds`), `InitializeMint2`, then `try_from_unchecked`."""
+        token program (PDA-signed when `seeds`; a pre-funded one with the version's `init`),
+        `InitializeMint2`, then `try_from_unchecked`."""
         name = f["name"]
         if self.prof_name != "1.2" or c["if_needed"] or set(c["args"]) - {"authority", "decimals", "token_program"}:
             raise Unsupported("mint init other than 1.x init + decimals + authority")
@@ -1769,7 +1833,7 @@ class Gen:
                     "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
             signer = "signer"
         out += self.check(ixn, name, "init", "system CreateAccount / InitializeMint2 / mint deserialization", [
-            f"  anchorInitAccountV1 {env['system']} {payer} {a} 82 (AccountView.keyPtr {tok}) {signer}",
+            f"  {self.p['init_fn']} {env['system']} {payer} {a} 82 (AccountView.keyPtr {tok}) {signer}",
             f"  tokInitializeMint2 {tok} {a} ({dec}).toUInt8 (AccountView.keyPtr {auth})",
             f"  {self.token_deser(f, a)}"])
         return out
@@ -1780,6 +1844,9 @@ class Gen:
         name = f"con{n}_{f['name']}"
         used = sorted({int(x) for x in re.findall(r"\ba(\d+)\b", "\n".join(lines))})
         hdr = [f"  let a{i} ← loadU64 ctx {8 * i}" for i in used]
+        if re.search(r"\bsysv\b", "\n".join(lines)):
+            # an account view whose key (at +8) is 32 zero bytes: the System program's id
+            hdr += ["  let sysv ← stackAlloc 40", "  memset sysv 0 40"]
         body = hdr + lines
         self.field_fns.append((name, body))
         return name, [f"/-- `{f['name']}`: its constraints, in codegen order. -/",
@@ -1915,6 +1982,10 @@ class Gen:
         for a2, a in zip(acc.get("ix_args") or [], ix["args"]):
             env["args"].setdefault(a2["name"], env["args"][a["name"]])
         env["system"] = next((env["accounts"][f["name"]] for f in acc["fields"] if f["kind"] == "Program" and f["inner"] == "System"), "0")
+        if self.p.get("program_default_id_unchecked") and env["system"] != "0":
+            # 1.0.0–1.0.1 accept any executable account as `Program<System>`, and the System CPIs
+            # name the System program's id, not the account's key: a view whose key is that id
+            env["system"] = "sysv"
         env["token_program"] = next((env["accounts"][f["name"]] for f in acc["fields"] if (f["kind"] == "Program" and f["inner"] in ("Token", "Token2022")) or f["kind"] == "Interface"), "0")
         env["ata_program"] = next((env["accounts"][f["name"]] for f in acc["fields"] if f["kind"] == "Program" and f["inner"] == "AssociatedToken"), "0")
         L = [f"/-- `{ix['name']}`: arguments, then `{ix['accounts']}::try_accounts`. -/",

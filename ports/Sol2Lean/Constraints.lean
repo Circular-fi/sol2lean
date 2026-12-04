@@ -1,7 +1,7 @@
 /-
   Sol2Lean.Constraints
   Anchor constraints beyond the basic account types: associated token accounts, mint token
-  program, duplicate mutable accounts (Anchor ≥ 1.0), `close`, and the Anchor 1.x `init`
+  program, duplicate mutable accounts (Anchor ≥ 1.0), `close`, and the Anchor 1.2.2 `init`
   (which tops up a pre-funded account with `CreateAccountAllowPrefund`).
 -/
 import Sol2Lean.Accounts
@@ -92,7 +92,7 @@ namespace Sol2Lean
   let rc ← sysInvokeSignedC b infos 2 signers nSigners
   SolanaM.require (rc == 0) rc
 
-/-- Anchor 1.x `init` of an account owned by this program: `CreateAccount` at 0 lamports, else
+/-- Anchor 1.2.2 `init` of an account owned by this program: `CreateAccount` at 0 lamports, else
     `TryingToInitPayerAsProgramAccount` if `payer == acc`, then `CreateAccountAllowPrefund` with
     `max(minimum_balance, 1) - current` (saturating). -/
 @[noinline] def anchorInitAccountV1 (sys payer acc : AccountView) (space : UInt64) (progId : Ptr)
@@ -203,7 +203,7 @@ decreasing_by all_goals exact fuel_dec h
   storeKey (AccountView.ownerPtr acc) 0 0 0 0
   storeU64 acc ABI.accDataLenOffset 0
 
-/-- `anchorClose` as anchor-lang 0.27–0.32 `common::close` does it: the lamport sum is
+/-- `anchorClose` as anchor-lang 0.27–1.0 `common::close` does it: the lamport sum is
     `checked_add(..).unwrap()`, a panic on overflow. -/
 @[noinline] def anchorClosePanic (acc dest : AccountView) : SolanaM Unit := do
   let l ← AccountView.lamports acc
@@ -297,7 +297,7 @@ abbrev heapSize : UInt64 := 32768
     if newLen > old then
       memset (AccountView.dataPtr acc + old) 0 (newLen - old)
 
-/-- Anchor 1.x `#[account(mut, realloc = space, realloc::payer = payer, realloc::zero = …)]`
+/-- Anchor 1.2.2 `#[account(mut, realloc = space, realloc::payer = payer, realloc::zero = …)]`
     (constraint codegen): no-op when the size is unchanged; otherwise `InvalidArgument` if
     `payer == acc`; growing: `AccountReallocExceedsLimit` beyond 10 KiB, then a System transfer up
     to the new rent minimum; shrinking: the excess above the new minimum moves to the payer
@@ -315,6 +315,47 @@ abbrev heapSize : UInt64 := 32768
         sysTransfer sys payer acc (minBal - lam) 0 0
     else
       -- Rust: `checked_sub(...).unwrap()` panics when the account is under-funded
+      if lam < minBal then rustPanic
+      let amt := lam - minBal
+      let pl ← AccountView.lamports payer
+      SolanaM.require (pl + amt >= pl) Err.arithmeticOverflow
+      AccountView.setLamports payer (pl + amt)
+      AccountView.setLamports acc ((← AccountView.lamports acc) - amt)
+    acctResize acc space
+
+/-- `realloc` as anchor-lang 0.27–1.1 generate it: as `anchorRealloc` without the
+    `payer == acc` check, and the shrink credits the payer with `checked_add(..).unwrap()`
+    (a panic on overflow). -/
+@[noinline] def anchorReallocPanic (sys payer acc : AccountView) (space : UInt64) : SolanaM Unit := do
+  let cur ← AccountView.dataLen acc
+  if space != cur then
+    let minBal ← rentMinBalance space
+    let lam ← AccountView.lamports acc
+    if space > cur then
+      requireA (space - cur <= ABI.maxPermittedDataIncrease) AErr.accountReallocExceedsLimit
+      if minBal > lam then
+        sysTransfer sys payer acc (minBal - lam) 0 0
+    else
+      if lam < minBal then rustPanic
+      let amt := lam - minBal
+      let pl ← AccountView.lamports payer
+      if pl + amt < pl then rustPanic
+      AccountView.setLamports payer (pl + amt)
+      AccountView.setLamports acc ((← AccountView.lamports acc) - amt)
+    acctResize acc space
+
+/-- `realloc` as anchor-lang 1.2.0–1.2.1 generate it: as `anchorRealloc` (the shrink's credit is
+    `add_lamports`, `ArithmeticOverflow` on overflow) without the `payer == acc` check. -/
+@[noinline] def anchorReallocV12 (sys payer acc : AccountView) (space : UInt64) : SolanaM Unit := do
+  let cur ← AccountView.dataLen acc
+  if space != cur then
+    let minBal ← rentMinBalance space
+    let lam ← AccountView.lamports acc
+    if space > cur then
+      requireA (space - cur <= ABI.maxPermittedDataIncrease) AErr.accountReallocExceedsLimit
+      if minBal > lam then
+        sysTransfer sys payer acc (minBal - lam) 0 0
+    else
       if lam < minBal then rustPanic
       let amt := lam - minBal
       let pl ← AccountView.lamports payer

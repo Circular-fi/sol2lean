@@ -78,7 +78,7 @@ data are compared exactly. When a known gap explains a transaction, the report l
   the handler loads itself.
   From Anchor 0.27 it skips an account the handler closed, as Anchor does: one owned by the System
   program with no data (`anchorIsClosed`). A Rust `account.close(dest)?` in the handler body is
-  `anchorClosePanic acc dest` (0.27–0.32) or `anchorClose acc dest` (1.x); nothing else is needed.
+  `{{CLOSE}} acc dest` (this Anchor version's `common::close`); nothing else is needed.
 - To set a `Pubkey` or `Vec` field, point its cell(s) at the new bytes (an argument's cells, a key
   pointer, a buffer you filled).
   - The bytes must still exist when `exit` runs, after your handler returns. A `stackAlloc`

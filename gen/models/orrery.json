@@ -1,5 +1,6 @@
 {
   "anchor": "1.2.0",
+  "anchor_lock": "1.2.2",
   "parser": "anchor-syn 1.2.2",
   "name": "orrery",
   "program_id": "7UHevY47LgbJv9hz4iymecR8FURy27jX55KYb1sxytZS",

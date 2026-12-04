@@ -1,5 +1,6 @@
 {
   "anchor": "0.14.0",
+  "anchor_lock": "0.14.0",
   "parser": "anchor-syn 0.14.0",
   "name": "serum_multisig",
   "program_id": "",

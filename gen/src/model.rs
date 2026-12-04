@@ -6,8 +6,12 @@ use std::collections::BTreeMap;
 
 #[derive(Serialize, Default)]
 pub struct Model {
-    /// Anchor version of the program (its `anchor-lang` dependency): selects the codegen profile.
+    /// Anchor version the program's `Cargo.toml` asks for (its `anchor-lang` dependency).
     pub anchor: String,
+    /// The `anchor-lang` version its `Cargo.lock` pins, when the crate's workspace has one: the
+    /// version that was compiled, which selects the codegen profile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_lock: Option<String>,
     /// Parser used (`anchor-syn` version).
     pub parser: String,
     pub name: String,

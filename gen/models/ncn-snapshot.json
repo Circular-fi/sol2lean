@@ -1,5 +1,6 @@
 {
   "anchor": "0.31.1",
+  "anchor_lock": "0.31.1",
   "parser": "anchor-syn 1.2.2",
   "name": "ncn_snapshot",
   "program_id": "ncnwF8AgynRcdEnGLcprSQNaKvgSMTgk3yPRc8cf9Zf",

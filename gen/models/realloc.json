@@ -1,5 +1,6 @@
 {
   "anchor": "1.2.1",
+  "anchor_lock": "1.2.2",
   "parser": "anchor-syn 1.2.2",
   "name": "anchor_realloc",
   "program_id": "Fod47xKXjdHVQDzkFPBvfdWLm8gEAV4iMSXkfUzCHiSD",

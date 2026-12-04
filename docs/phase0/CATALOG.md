@@ -47,10 +47,10 @@ which a generator can emit from the expansion (phase 2). Handlers are short.
 | `associated_token::…` after `init_if_needed` | `chkAssociatedInit` | 2014, 2015, 2023, `AccountNotAssociatedTokenAccount` 3014 | four checks, different codes and order |
 | `mint::token_program` | `chkMintTokenProgram` | `ConstraintMintTokenProgram` 2022 | |
 | `constraint = expr @ E` | inline `requireA` at its place | the custom code | placed after `mut`, before the rent check |
-| `close = dest` | `ConstraintClose` 2011 check in constraints; `anchorClose` at exit | 2011; `ArithmeticOverflow` | lamports to `dest`, owner := System, length := 0 |
+| `close = dest` | `ConstraintClose` 2011 check in constraints; at exit `anchorClose` (1.1–1.2.2) or `anchorClosePanic` (0.27–1.0, a panic on overflow) | 2011; `ArithmeticOverflow` | lamports to `dest`, owner := System, length := 0 |
 | duplicate mutable accounts (Anchor ≥ 1.0) | `chkNoDupMut3/5`, `chkNoDupMutArr` | `ConstraintDuplicateMutableAccount` 2040 | only non-`init` mutable `Account`/`InterfaceAccount` fields; `Signer`s and `init` fields are not in the set |
 | `init` (0.32) | `anchorInitAccount` | `TryingToInitPayerAsProgramAccount` 4101 | 0 lamports: `CreateAccount`; else `Transfer` (top-up to `max(min,1)`), `Allocate`, `Assign`, all PDA-signed |
-| `init` (1.x) | `anchorInitAccountV1` | 4101 | else-branch is one `CreateAccountAllowPrefund` (System 13) |
+| `init` (1.2.2) | `anchorInitAccountV1` | 4101 | else-branch is one `CreateAccountAllowPrefund` (System 13); 1.0–1.2.1 and 0.27–0.32: `anchorInitAccount` (transfer, allocate, assign) |
 | `init` of a mint (`mint::decimals`, `mint::authority`) | `initMintPda` | | create owned by the token program, then `InitializeMint2` (35 bytes: no freeze authority) |
 | `init` associated token account | `ataCreate … 0` | | `Create` (`[0]`); **metas carry the address the builder derives**, not the account given |
 | `init_if_needed` associated token account | `initIfNeededAta` / `…Spl` | see above | create only if System-owned; then the live checks |
@@ -66,7 +66,7 @@ which a generator can emit from the expansion (phase 2). Handlers are short.
 | exit of a dynamic `Account<T>` | `wrU64`, `wrU32`, `wrBytes` over `[data, data + len)` | `AccountDidNotSerialize` 3004 | Anchor's `BpfWriter`: fails past the end; bytes after the new encoding are **kept**; `#[max_len]` is never enforced |
 | `init_if_needed` on a program account | as `init`, or `try_from` when not System-owned; then live checks | `ConstraintSpace` 2019, `ConstraintOwner` 2004, `ConstraintRentExempt` 2005 | the `if true` block of the codegen |
 | `init` of a keypair account | `anchorInitAccountV1 … 0` | … `ConstraintSigner` 2002 after `mut` | |
-| `realloc = n, realloc::payer, realloc::zero` | `anchorRealloc` + `acctResize` | `InvalidArgument` (payer = account), `AccountReallocExceedsLimit` 3016 (vs current size), `InvalidRealloc` (vs original size) | growth: System transfer up to the new minimum; shrink: excess lamports moved to the payer directly; growth zero-filled |
+| `realloc = n, realloc::payer, realloc::zero` | `anchorRealloc` (1.2.2), `anchorReallocV12` (1.2.0–1.2.1), `anchorReallocPanic` (0.27–1.1) + `acctResize` | `InvalidArgument` (payer = account, 1.2.2 only), `AccountReallocExceedsLimit` 3016 (vs current size), `InvalidRealloc` (vs original size); the payer's credit overflows into `ArithmeticOverflow` from 1.2.0, a panic before | growth: System transfer up to the new minimum; shrink: excess lamports moved to the payer directly; growth zero-filled |
 | `msg!` with `{}` of a `Pubkey` / `String` / integer, `{:?}` of strings | `fmtBase58`, `memcpy`, `fmtU64`, `fmtDebugStr`, built at `heapBase` | | lines longer than the 4 KiB frame are built in the sBPF heap region; `{:?}` exact for ASCII only |
 | Rust panic (`unwrap`, …) | `rustPanic` (`abort` syscall) | `ProgramFailedToComplete` | an unmapped-address load also ends the program but burns the whole CU budget |
 | `#[account(zero)]` | `chkZeroDisc`, then `chkProgramAccount … false`, Borsh validation, `chkMut`, `chkRentExempt` | dup check first; `len < 8` → 3003; discriminator ≠ 0 → `ConstraintZero` 2013 | zero accounts are in the duplicate-mutable set (they are `mut`, not `init`) |
