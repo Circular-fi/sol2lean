@@ -14,8 +14,9 @@ TARGET = {"M1": "orrery", "M2": "orrery", "M3": "orrery", "M4": "orrery",
           "B1": "bootstrap-bond", "B2": "bootstrap-bond", "B3": "bootstrap-bond",
           "H1": "holderscan-dca", "H2": "holderscan-dca", "H3": "holderscan-dca", "H4": "holderscan-dca"}
 
-# The ones the explorer does not find (v3): its calls give every `Option` argument, or none, and
-# no call makes the original fail on update_config's last check (docs/blind/REPORT-5.md).
+# The ones the explorer does not find (v3): its search changes one argument at a time and ends a
+# round at its third success. H2 needs two changes; H1, a failure one change from a success
+# (docs/blind/REPORT-5.md).
 UNSEEN = {"H1", "H2"}
 
 MUTANTS = {

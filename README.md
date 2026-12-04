@@ -7,8 +7,9 @@ original.
 sol2lean is not a transpiler. It generates the Anchor layer of a program from its source:
 dispatch, argument decoding, account validation, Borsh records, `exit`, events and Anchor's IDL
 instructions. Part of the generated checks come with machine-checked theorems on what they
-enforce. The instruction bodies are the only part left to write, by hand or by an agent. A port is accepted when its ELF does what the original ELF
-does on the same transactions, compared byte for byte:
+enforce. The instruction bodies are the only part left to write, by hand or by an agent. A port
+is accepted when its ELF does what the original ELF does on the same transactions, compared byte
+for byte:
 
 - results and errors;
 - every account;
@@ -138,10 +139,12 @@ scripts/phase1.sh            # replay the Serum multisig's history: A = A, A = B
 scripts/phase1.sh final      # … and compare the final state with mainnet now (needs RPC)
 scripts/phase1.sh mutants    # mutants of the port against the replay
 scripts/phase1.sh explore    # calls built from the model after the history: the port, then each mutant
+scripts/explore-mutants.sh   # the same, on bugs put into three blind-trial ports
 scripts/phase2.sh            # generate the 7 skeletons, prove, compile, run every differential
 scripts/phase2.sh checks     # + check-removal mutants of every generated check (≈1 h)
 scripts/anchor029.sh         # the Anchor 0.29 profile on anchor-vault built with anchor-lang 0.29
 scripts/phase3.sh prepare    # agent workspaces; then `scripts/phase3.sh evaluate`
+# each blind trial's report (docs/blind/REPORT*.md) ends with the commands that reproduce it
 ```
 
 `cargo test --test keccak_probe` (in `harness/`) checks the Keccak syscall of the lean-svm patch
@@ -178,9 +181,9 @@ What the results rest on, and how to check it: `scripts/verify.sh` (offline), an
 |---|---|---|
 | The fetched sources are the ones the reports used | git checks every object against the pinned commit hash (`fetch_at`) | GitHub keeping the commit available |
 | The deployed ELFs are the programs on chain | sha256 recorded in `programs/elf/deployed.json`; a fetch with another hash is refused; `--online` reads them again | the RPC of the first capture (trust on first use); set `RPC_URL` to confirm with another provider |
-| A program's source builds to its deployed ELF | truth-net, protected-reserve: OtterSec verified builds with the same hash | OtterSec's build (reproducible with `solana-verify`) |
+| A program's source builds to its deployed ELF | every deployed program the reports use except the Serum multisig (truth-net, orrery, ncn-snapshot, walien-pool, bootstrap-bond, holderscan-dca, protected-reserve, the lending protocol, aquadoge): OtterSec verified builds with the same hash (`programs/elf/deployed.json` names each source) | OtterSec's build (reproducible with `solana-verify`) |
 | | Serum multisig: no verified build | the replay: a port written from the v0.7.0 source matches the deployed ELF on 7 838 transactions |
-| The captured transactions are real | Ed25519: every signature over the rebuilt message (`capture.py verify`). truth-net: all 255, protected-reserve: all 269, stored with their signatures. Serum multisig: captured before signatures were stored; 300 of its 7 841 re-fetched at random all verify and equal the stored records (`--sample`) | — |
+| The captured transactions are real | Ed25519: every signature over the rebuilt message (`capture.py verify`). Every capture since truth-net's is stored with its signatures, and all verify: 10 568 transactions, from 153 (bootstrap-bond) to 4 477 (ncn-snapshot). Serum multisig: captured before signatures were stored; 300 of its 7 841 re-fetched at random all verify and equal the stored records (`--sample`) | — |
 | Results, logs, balances and token balances in the captures (unsigned) | the replay re-executes every transaction on the deployed ELF and must reproduce them: fidelity, lamports, token balances, and the final state of every program account against a fresh snapshot | the replay-context rules (`docs/phase1/REPORT.md`) |
 | The token programs behave as mainnet's | associated-token: LiteSVM's ELF is mainnet's (same sha256). Token (p-token) and Token-2022: LiteSVM's builds differ from mainnet's; with mainnet's current ELFs on side B (`--token-elf-b`), protected-reserve's history gives A = B on its 268 transactions and 16 150 variants | LiteSVM's builds for history before mainnet's current deployments (Token-2022 was redeployed at slot 460 497 271) |
 | Token state the history does not show (accounts and mints created elsewhere, outside transfers) | rebuilt from the chain's token balances before each transaction, then checked against them after it | the replay-context rules 19 to 22; authorities and delegations, absent from the balances, are inferred from the chain's own instructions; Token-2022 extensions other than `ImmutableOwner` are not rebuilt |
