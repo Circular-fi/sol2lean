@@ -221,7 +221,9 @@ Research code; nothing produced here is audited.
   the construct) or, inside a `constraint = …`, leaves as a hole to write by hand; `gen/cases` holds
   one program per such construct.
 - The model describes one build of the crate: its default features, or those of `s2l-model`'s
-  `--features` and `--no-default-features`. Give the ones the compared ELF was built with.
+  `--features` and `--no-default-features`. Give the ones the compared ELF was built with. Whether
+  anchor-lang has its `event-cpi` feature can depend on another crate: the generator then asks for
+  `--event-cpi on` or `off`.
 - The differential tests what its transactions reach.
 - The replay runs the real Token, Token-2022 and associated-token programs, and rebuilds the token
   accounts and mints its history does not create from the chain's token balances (rules 19 to 22

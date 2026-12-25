@@ -6,7 +6,7 @@ import os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import byte_string, bytes_at, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, num_cell, parse_ty, profile_of
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -18,6 +18,14 @@ def lower(expr, fields="n: u64, k: u8, w: u16, d: i64, big: u128, f: f64, v: Vec
              "types": [{"name": "S", "attr": "account", "init_space": True, "fields": fs, "variants": None}], **model}, "T")
     env = {"accounts": {"s": "a0"}, "records": {"s": ("S", 8)}, "args": {}, "fields": []}
     return g.lower(Parser(expr).parse(), env, [] if pre is None else pre, want="bool")[0]
+
+
+def event_cpi(anchor="1.2.2", said=True, option=None):
+    """A program whose only accounts struct is an empty one with `#[event_cpi]`."""
+    fields = [{"name": n, "kind": "UncheckedAccount", "inner": None, "boxed": False, "optional": False, "constraints": cs} for n, cs in (
+        ("event_authority", [{"kind": "address", "address": "crate :: EVENT_AUTHORITY_AND_BUMP . 0", "error": None}]), ("program", []))]
+    return Gen({"anchor": anchor, "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": [], "event_cpi": said,
+                "accounts": {"Go": {"ix_args": None, "fields": fields}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}]}, "T", event_cpi=option)
 
 
 class Refusals(unittest.TestCase):
@@ -33,6 +41,22 @@ class Refusals(unittest.TestCase):
         for v in ("1.3.0", "1.2.3", "2.0.0", "0.26.0"):  # with or without a lock
             for lock in (None, v):
                 self.assertRaises(SystemExit, of, v, lock)
+
+    def test_event_cpi(self):
+        # the authority's check changed in 1.0: a PDA before, an address since
+        for anchor, code in (("0.32.1", "constraintSeeds"), ("1.0.0", "constraintAddress")):
+            g = event_cpi(anchor)
+            self.assertIn(f"AErr.{code}", g.validate_lean(), anchor)
+            self.assertIn("then\n    runEvent input\n", g.entry_lean(False))
+        self.assertIn("eventInstructionStub", event_cpi(said=False).entry_lean(False))
+        self.refused("--event-cpi", event_cpi, said=None)
+        for option, event in ((True, "runEvent input"), (False, "eventInstructionStub")):
+            self.assertIn(event, event_cpi(said=None, option=option).entry_lean(False))
+
+    def test_pda(self):
+        self.assertTrue(on_curve(bytes([0x58] + [0x66] * 31)))  # the base point
+        self.assertEqual(find_pda([b"__event_authority"], b58dec(PID)),
+                         (bytes.fromhex("8c86f9b9c1aa004a4a7fc91242bada7f48d29d354a09b1d5a96938ffce3855c6"), 255))
 
     def test_arithmetic_that_can_panic(self):
         def pre(e, checks=True):

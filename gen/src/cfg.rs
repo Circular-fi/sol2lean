@@ -15,8 +15,8 @@ use {
 };
 
 /// The features of the build: those of `extra` and, unless `no_default`, the manifest's `default`,
-/// with what they enable. A feature of a dependency (`dep:..`, `crate/feature`) is no `cfg` here.
-pub fn features(manifest: &str, extra: &[String], no_default: bool) -> anyhow::Result<BTreeSet<String>> {
+/// with what they enable; and apart, the features of dependencies (`crate/feature`), no `cfg` here.
+pub fn features(manifest: &str, extra: &[String], no_default: bool) -> anyhow::Result<(BTreeSet<String>, BTreeSet<String>)> {
     if manifest.lines().any(|l| l.starts_with("features.") || l.replace(' ', "").starts_with("features=")) {
         anyhow::bail!("Cargo.toml: the features are not in a [features] table");
     }
@@ -39,13 +39,15 @@ pub fn features(manifest: &str, extra: &[String], no_default: bool) -> anyhow::R
     if !no_default {
         todo.extend(enables("default"));
     }
-    let mut on = BTreeSet::new();
+    let (mut on, mut passed) = (BTreeSet::new(), BTreeSet::new());
     while let Some(f) = todo.pop() {
-        if !f.contains([':', '/']) && on.insert(f.clone()) {
+        if f.contains([':', '/']) {
+            passed.insert(f);
+        } else if on.insert(f.clone()) {
             todo.extend(enables(&f));
         }
     }
-    Ok(on)
+    Ok((on, passed))
 }
 
 /// Whether the build satisfies a predicate; `None` when it also depends on something else.
@@ -232,9 +234,9 @@ mod tests {
     #[test]
     fn features_of_the_build() {
         let toml = "[package]\nname = \"p\"\n[features]\ndefault = [\n  \"mainnet\", # the usual\n  \"dep:x\",\n]\nmainnet = [\"limits\", \"anchor-lang/init-if-needed\"]\nlimits = []\n\"dev-net\" = ['limits']\n\n[dependencies]\nlimits = [\"no\"]\n";
-        assert_eq!(features(toml, &[], false).unwrap(), on(&["mainnet", "limits"]));
-        assert_eq!(features(toml, &["dev-net".into()], true).unwrap(), on(&["dev-net", "limits"]));
-        assert_eq!(features("[package]\nname = \"p\"\n", &[], false).unwrap(), on(&[]));
+        assert_eq!(features(toml, &[], false).unwrap(), (on(&["mainnet", "limits"]), on(&["dep:x", "anchor-lang/init-if-needed"])));
+        assert_eq!(features(toml, &["dev-net".into()], true).unwrap(), (on(&["dev-net", "limits"]), on(&[])));
+        assert_eq!(features("[package]\nname = \"p\"\n", &[], false).unwrap(), (on(&[]), on(&[])));
         assert!(features("features = { default = [\"a\"] }\n", &[], false).is_err());
     }
 

@@ -1,7 +1,8 @@
 //! What the generator does with each construct of `gen/cases`: the same transaction on the ELF
 //! Anchor builds (A, `gen/cases/elf`) and on the generated program (B). Build side B first:
 //!   scripts/gen-cases.sh
-//! Compared: the result, the instruction the dispatch logs, and the accounts afterwards.
+//! Compared: the result, the instruction the dispatch logs, the data of the CPIs, and the accounts
+//! afterwards.
 //! A construct is translated (`Equal`), or refused: by an `Unsupported` or as a hole (`Refused`).
 //! `Gap` is a construct the generator still gets wrong without saying so. Any change of a case,
 //! for better or worse, fails the test until its expectation here is updated.
@@ -31,8 +32,9 @@ enum Expect {
 }
 use Expect::*;
 
-/// The instruction's accounts: one, but for `Twice` and `Init`.
+/// The instruction's accounts: one, but for the variants that say otherwise.
 enum Acc {
+    Nothing,
     /// owned by the program, at any address
     State(Vec<u8>),
     ReadOnly(Vec<u8>),
@@ -45,6 +47,8 @@ enum Acc {
     Twice(Vec<u8>),
     /// the PDA of one seed, not created without data, then the payer and the System program
     Init(&'static [u8], Option<Vec<u8>>),
+    /// the payer, an account (`None`: the program's event authority) and a program
+    Event(Option<&'static str>, &'static str),
 }
 
 struct Case {
@@ -63,7 +67,8 @@ fn disc(ns: &str, name: &str) -> Vec<u8> {
     Sha256::digest(format!("{ns}:{name}"))[..8].to_vec()
 }
 
-/// The result, and what else must not differ: the `Instruction: …` log, the accounts afterwards.
+/// The result, and what else must not differ: the `Instruction: …` log, the data of the CPIs, the
+/// accounts afterwards.
 fn run(elf: &[u8], c: &Case) -> (String, Value) {
     let pid = Address::from_str(PID).unwrap();
     let mut svm = LiteSVM::new();
@@ -76,6 +81,7 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
         k
     };
     let accounts = match &c.acc {
+        Acc::Nothing => vec![],
         Acc::State(d) => vec![AccountMeta::new(state(k, d), false)],
         Acc::ReadOnly(d) => vec![AccountMeta::new_readonly(state(k, d), false)],
         Acc::Pda(seed, d) => vec![AccountMeta::new(state(Address::find_program_address(&[seed], &pid).0, d), false)],
@@ -93,20 +99,25 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
             }
             vec![AccountMeta::new(pda, false), AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::default(), false)]
         }
+        Acc::Event(authority, program) => {
+            let authority = authority.map_or(Address::find_program_address(&[b"__event_authority"], &pid).0, |k| Address::from_str(k).unwrap());
+            vec![AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(authority, false), AccountMeta::new_readonly(Address::from_str(program).unwrap(), false)]
+        }
     };
     let keys: Vec<_> = accounts.iter().map(|m| m.pubkey).collect();
     let ix = Instruction { program_id: pid, accounts, data: c.data.clone() };
     let tx = Transaction::new_signed_with_payer(&[ix], Some(&payer.pubkey()), &[&payer], svm.latest_blockhash());
-    let (result, logs) = match svm.send_transaction(tx) {
-        Ok(m) => ("accepted".into(), m.logs),
+    let (result, meta) = match svm.send_transaction(tx) {
+        Ok(m) => ("accepted".into(), m),
         Err(f) => {
             let e = format!("{:?}", f.err);
-            (e.strip_prefix("InstructionError(0, ").and_then(|x| x.strip_suffix(')')).unwrap_or(&e).to_string(), f.meta.logs)
+            (e.strip_prefix("InstructionError(0, ").and_then(|x| x.strip_suffix(')')).unwrap_or(&e).to_string(), f.meta)
         }
     };
-    let ran = logs.iter().find(|l| l.starts_with("Program log: Instruction: "));
+    let cpis: Vec<_> = meta.inner_instructions.iter().flatten().map(|i| i.instruction.data.clone()).collect();
+    let ran = meta.logs.iter().find(|l| l.starts_with("Program log: Instruction: "));
     let after: Vec<_> = keys.iter().map(|k| svm.get_account(k).map(|a| (a.lamports, a.owner.to_string(), a.data))).collect();
-    (result, serde_json::json!([ran, after]))
+    (result, serde_json::json!([ran, cpis, after]))
 }
 
 fn camel(s: &str) -> String {
@@ -124,6 +135,7 @@ fn cases() -> Vec<Case> {
     let w = |v: u16| s(&[&v.to_le_bytes()]);
     let c = |krate, ix, what, data, acc, anchor, expect| Case { krate, ix, what, data, acc, anchor, expect };
     const PANIC: &str = "ProgramFailedToComplete";
+    let event_tag = 0x1d9acb512ea545e4u64.to_le_bytes().to_vec();
     vec![
         c("checked_arith", "sub", "500 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), arith(500, 1, 1), "accepted", Equal),
         c("checked_arith", "sub", "50 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), arith(50, 1, 1), "Custom(2003)", Equal),
@@ -253,7 +265,14 @@ fn cases() -> Vec<Case> {
         c("mut_error", "go", "read-only", ix("go", &[]), Acc::ReadOnly(n(5)), "Custom(6000)", Equal),
         c("signer_error", "go", "a signer", ix("go", &[]), Acc::Payer, "accepted", Equal),
         c("signer_error", "go", "not a signer", ix("go", &[]), Acc::Unsigned, "Custom(6000)", Equal),
-        c("event_cpi", "go", "event accounts missing", ix("go", &[]), Acc::Payer, "Custom(3005)", Refused("attribute #[event_cpi]")),
+        c("event_cpi", "go", "an event", ix("go", &[]), Acc::Event(None, PID), "accepted", Equal),
+        c("event_cpi", "go", "event accounts missing", ix("go", &[]), Acc::Payer, "Custom(3005)", Equal),
+        c("event_cpi", "go", "another authority", ix("go", &[]), Acc::Event(Some(TOKEN), PID), "Custom(2012)", Equal),
+        c("event_cpi", "go", "another program", ix("go", &[]), Acc::Event(None, TOKEN), "MissingAccount", Equal),
+        c("event_cpi", "plain", "no event", ix("plain", &[]), Acc::Payer, "accepted", Equal),
+        c("event_cpi", "go", "the event tag, no account", event_tag.clone(), Acc::Nothing, "NotEnoughAccountKeys", Equal),
+        c("event_cpi", "go", "the event tag, not a signer", event_tag.clone(), Acc::Unsigned, "Custom(2002)", Equal),
+        c("event_cpi", "go", "the event tag, another signer", event_tag.clone(), Acc::Payer, "Custom(2006)", Equal),
         c("cfg_const", "go", "500 > FEE", ix("go", &[]), Acc::State(n(500)), "accepted", Equal),
         c("cfg_const", "go", "50 > FEE (100), 1 under devnet", ix("go", &[]), Acc::State(n(50)), "Custom(2003)", Equal),
         c("cfg_instruction", "hidden", "instruction compiled out", ix("hidden", &[]), Acc::State(n(5)), "Custom(101)", Equal),
@@ -282,7 +301,7 @@ fn cases() -> Vec<Case> {
         c("instruction_discriminator", "long", "9 of 10 bytes", b"settle\n\0i".to_vec(), Acc::State(n(5)), "Custom(101)", Equal),
         c("instruction_discriminator", "plain", "the hash", ix("plain", &5u64.to_le_bytes()), Acc::State(n(5)), "accepted", Equal),
         c("instruction_discriminator", "plain", "another argument", ix("plain", &6u64.to_le_bytes()), Acc::State(n(5)), "Custom(2003)", Equal),
-        c("instruction_discriminator", "plain", "the event tag", 0x1d9acb512ea545e4u64.to_le_bytes().to_vec(), Acc::State(n(5)), "Custom(1500)", Equal),
+        c("instruction_discriminator", "plain", "the event tag", event_tag, Acc::State(n(5)), "Custom(1500)", Equal),
         c("account_discriminator", "go", "[1] and a u64", ix("go", &[]), Acc::State([&[1][..], &5u64.to_le_bytes()].concat()), "accepted", Equal),
         c("account_discriminator", "go", "[2] and a u64", ix("go", &[]), Acc::State([&[2][..], &5u64.to_le_bytes()].concat()), "Custom(3002)", Equal),
         c("account_discriminator", "go", "no data", ix("go", &[]), Acc::State(vec![]), "Custom(3001)", Equal),

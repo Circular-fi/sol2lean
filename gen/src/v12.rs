@@ -517,6 +517,9 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
     for st in ctx.structs() {
         if derives(&st.attrs, "Accounts") {
             known_attrs(&format!("accounts struct `{}`", st.ident), &st.attrs, known::ACCOUNTS)?;
+            if has_attr(&st.attrs, "event_cpi") {
+                m.event_cpi = Some(true);
+            }
             known_fields(&st.ident.to_string(), &st.fields, known::ACCOUNTS_FIELD)?;
             let acc = a::parser::accounts::parse(st).map_err(|e| anyhow::anyhow!("{}: {e}", st.ident))?;
             for tp in acc.fields.iter().filter_map(account_type) {

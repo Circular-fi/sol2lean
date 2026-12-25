@@ -110,6 +110,22 @@ namespace Sol2Lean
   let rc ← sysInvokeSignedC ix infos nAcc signers nSigners
   SolanaM.require (rc == 0) rc
 
+/-- `emit_cpi!`: the program `progId` calls itself with the `len` bytes at `data` (the event tag, then
+    the event), signed by `authority`, the PDA of `"__event_authority"` and `bump`. -/
+@[noinline] def invokeEvent (authority : AccountView) (progId bump data len : UInt64) : SolanaM Unit := do
+  let b ← stackAlloc 192   -- ix 40 · meta 16 · info 56 · signer 16 · seeds 32 · seed 17 (+7) · bump 1 (+7)
+  let seeds := b + 128
+  let seed := b + 160
+  storeU64 seed 0 0x5f746e6576655f5f   -- "__event_"
+  storeU64 seed 8 0x7469726f68747561   -- "authorit"
+  storeU8 seed 16 0x79                 -- "y"
+  storeU8 seed 24 bump.toUInt8
+  seedAt seeds 0 seed 17
+  seedAt seeds 1 (seed + 24) 1
+  signerAt (b + 112) seeds 2
+  cpiAcc (b + 40) (b + 56) 0 authority 0 1
+  invokeId progId b (b + 40) 1 data len (b + 56) (b + 112) 1
+
 /-! ### System program (bincode `SystemInstruction`, `u32` tag) -/
 
 /-- `CreateAccount { lamports, space, owner }`: metas `from (w,s)`, `to (w,s)`. -/

@@ -6,6 +6,7 @@
 //! `--no-default-features` are those of the build (`cargo build-sbf`) the model is to describe.
 
 mod cfg;
+mod event_cpi;
 mod known;
 mod model;
 mod v014;
@@ -27,21 +28,25 @@ fn anchor_version(dir: &Path) -> String {
     String::new()
 }
 
-/// The `anchor-lang` version in the `Cargo.lock` of the crate's workspace: the lock in the crate's
-/// directory or the nearest one above it, up to the workspace root (the first `Cargo.toml` with a
-/// `[workspace]` table). With several `anchor-lang` packages in the lock, the one with the
+/// The `anchor-lang` version in the lock. With several `anchor-lang` packages, the one with the
 /// manifest's major and minor version.
-fn anchor_lock(dir: &Path, manifest: &str) -> Option<String> {
+fn anchor_lock(lock: &str, manifest: &str) -> Option<String> {
+    let found: Vec<String> = lock
+        .split("[[package]]")
+        .filter(|p| p.lines().any(|l| l.trim() == "name = \"anchor-lang\""))
+        .filter_map(|p| p.lines().find_map(|l| l.trim().strip_prefix("version = \"").map(|v| v.trim_end_matches('"').to_string())))
+        .collect();
+    let mm = |v: &str| v.split('.').take(2).collect::<Vec<_>>().join(".");
+    found.iter().find(|v| mm(v) == mm(manifest)).or(found.first()).cloned()
+}
+
+/// The `Cargo.lock` of the crate's workspace: the one in the crate's directory or the nearest one
+/// above it, up to the workspace root (the first `Cargo.toml` with a `[workspace]` table).
+fn lock_file(dir: &Path) -> Option<String> {
     let mut d = std::fs::canonicalize(dir).ok()?;
     loop {
         if let Ok(lock) = std::fs::read_to_string(d.join("Cargo.lock")) {
-            let found: Vec<String> = lock
-                .split("[[package]]")
-                .filter(|p| p.lines().any(|l| l.trim() == "name = \"anchor-lang\""))
-                .filter_map(|p| p.lines().find_map(|l| l.trim().strip_prefix("version = \"").map(|v| v.trim_end_matches('"').to_string())))
-                .collect();
-            let mm = |v: &str| v.split('.').take(2).collect::<Vec<_>>().join(".");
-            return found.iter().find(|v| mm(v) == mm(manifest)).or(found.first()).cloned();
+            return Some(lock);
         }
         let toml = std::fs::read_to_string(d.join("Cargo.toml")).unwrap_or_default();
         if toml.lines().any(|l| l.trim() == "[workspace]") || !d.pop() {
@@ -50,15 +55,28 @@ fn anchor_lock(dir: &Path, manifest: &str) -> Option<String> {
     }
 }
 
+fn read(p: PathBuf) -> String {
+    std::fs::read_to_string(p).unwrap_or_default()
+}
+
+/// The directory of the crate's workspace: the nearest one whose manifest has a `[workspace]`.
+fn workspace_root(dir: &Path) -> &Path {
+    let is_root = |d: &&Path| read(d.join("Cargo.toml")).lines().any(|l| l.trim().starts_with("[workspace"));
+    dir.ancestors().find(is_root).unwrap_or(dir)
+}
+
+fn package_name(manifest: &str) -> &str {
+    let name = manifest.lines().find_map(|l| l.trim().strip_prefix("name")?.trim_start().strip_prefix('='));
+    name.unwrap_or("").trim().trim_matches(['"', '\''])
+}
+
 /// `overflow-checks` of the crate's release build (`cargo build-sbf`): the workspace root's
 /// `[profile.release.package.<crate>]`, else its `[profile.release]`, else Cargo's default, off.
 /// `None` when something else may set it: a Cargo configuration file, another TOML syntax.
 fn overflow_checks(dir: &Path) -> Option<bool> {
-    let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
     let dir = std::fs::canonicalize(dir).ok()?;
     let own = read(dir.join("Cargo.toml"));
-    let is_root = |toml: &str| toml.lines().any(|l| l.trim().starts_with("[workspace"));
-    let root = dir.ancestors().find(|d| is_root(&read(d.join("Cargo.toml")))).unwrap_or(&dir);
+    let root = workspace_root(&dir);
     let toml = read(root.join("Cargo.toml"));
     let in_config = |d: &Path| ["config.toml", "config"].iter().any(|f| read(d.join(".cargo").join(f)).contains("overflow-checks"));
     let excluded = toml.split_once("exclude").and_then(|(_, x)| x.split_once(']')).is_some_and(|(list, _)| {
@@ -67,7 +85,7 @@ fn overflow_checks(dir: &Path) -> Option<bool> {
     if excluded || dir.ancestors().any(in_config) {
         return None;
     }
-    let name = own.lines().find_map(|l| l.trim().strip_prefix("name")?.trim_start().strip_prefix('=')).unwrap_or("").trim().trim_matches(['"', '\'']);
+    let name = package_name(&own);
     let (mut section, mut release, mut package) = (String::new(), false, None);
     for l in toml.lines().map(|l| l.split('#').next().unwrap_or("").trim()) {
         if l.starts_with('[') {
@@ -105,8 +123,8 @@ fn main() -> anyhow::Result<()> {
     let anchor = anchor_version(&dir);
     let parser = opt("--parser").unwrap_or_else(|| if before_027(&anchor) { "0.14".into() } else { "1.2".into() });
     let extra: Vec<_> = opt("--features").iter().flat_map(|x| x.split([',', ' '])).filter(|x| !x.is_empty()).map(String::from).collect();
-    let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
-    let features = cfg::features(&manifest, &extra, args.iter().any(|a| a == "--no-default-features"))?;
+    let manifest = read(dir.join("Cargo.toml"));
+    let (features, passed) = cfg::features(&manifest, &extra, args.iter().any(|a| a == "--no-default-features"))?;
     let sources = cfg::Sources::of(&dir.join("src"), &features)?;
     let lib = sources.0.join("lib.rs");
     let m = match parser.as_str() {
@@ -116,7 +134,12 @@ fn main() -> anyhow::Result<()> {
     let mut m = m;
     known::unique_names(&m)?;
     m.features = features;
-    m.anchor_lock = anchor_lock(&dir, &anchor);
+    let lock = lock_file(&dir);
+    m.anchor_lock = lock.as_deref().and_then(|l| anchor_lock(l, &anchor));
+    if m.event_cpi.is_none() {
+        let root = std::fs::canonicalize(&dir).map(|d| read(workspace_root(&d).join("Cargo.toml"))).unwrap_or_default();
+        m.event_cpi = event_cpi::event_cpi(package_name(&manifest), &manifest, &root, lock.as_deref(), &passed);
+    }
     m.overflow_checks = overflow_checks(&dir);
     m.logs = msg_formats(&dir.join("src"));
     let json = serde_json::to_string_pretty(&m)?;

@@ -12,7 +12,7 @@ pub const TYPE: &[&str] = &["derive", "account", "event", "zero_copy", "repr"];
 pub const FIELD: &[&str] = &["max_len", "index"];
 pub const VARIANT: &[&str] = &["default"];
 pub const ERROR_ENUM: &[&str] = &["derive", "error_code", "error", "repr"];
-pub const ACCOUNTS: &[&str] = &["derive", "instruction"];
+pub const ACCOUNTS: &[&str] = &["derive", "event_cpi", "instruction"];
 pub const ACCOUNTS_FIELD: &[&str] = &["account"];
 /// `access_control` runs after the validation, before the body: it belongs to the handler, which
 /// is written from the Rust source.

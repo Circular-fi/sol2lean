@@ -18,6 +18,10 @@ pub struct Model {
     /// The features of the build the model describes: what they leave out is not in it.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub features: BTreeSet<String>,
+    /// Whether the build turns on anchor-lang's `event-cpi` (left out when it does not). `None`: a
+    /// dependency may ask for it.
+    #[serde(skip_serializing_if = "is_off")]
+    pub event_cpi: Option<bool>,
     /// Parser used (`anchor-syn` version).
     pub parser: String,
     pub name: String,
@@ -43,6 +47,10 @@ pub struct Model {
     /// the format strings of the crate's `msg!` calls, in source order (comments skipped)
     #[serde(default)]
     pub logs: Vec<String>,
+}
+
+fn is_off(x: &Option<bool>) -> bool {
+    *x == Some(false)
 }
 
 #[derive(Serialize, PartialEq)]

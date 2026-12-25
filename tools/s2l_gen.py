@@ -2,6 +2,7 @@
 """s2l-gen — lean-svm skeleton of an Anchor program, from the model `s2l-model` extracts.
 
 Usage: s2l_gen.py <model.json> <Module> [--program-id <base58>] [--out ports/Gen] [--no-idl]
+                 [--event-cpi on|off]
 
 Writes, under <out>/<Module>/:
   Types.lean      constants (program id, discriminators, errors), Borsh layouts of the program's
@@ -18,6 +19,7 @@ Writes, under <out>/<Module>/:
   Report.json     every check emitted (id, instruction, account, constraint, error) and every hole
 
 A check is emitted as a call of the Sol2Lean library chosen by the Anchor version profile.
+`--event-cpi` answers for anchor-lang's feature when the model cannot tell (`"event_cpi": null`).
 Each check gets an id; `--drop <id>` emits the skeleton without it (check-removal mutants).
 """
 import hashlib, json, os, re, sys
@@ -42,6 +44,22 @@ def key_words(pk):
     b = b58dec(pk)
     assert len(b) == 32, pk
     return [u64le(b[i:i + 8]) for i in (0, 8, 16, 24)]
+
+
+def on_curve(b):
+    """Whether 32 bytes are the encoding of a point of ed25519: x² = (y² - 1) / (d·y² + 1) has a root."""
+    p = 2**255 - 19
+    y2 = pow(u64le(b) % 2**255, 2, p)
+    u, v = y2 - 1, (-121665 * pow(121666, -1, p) * y2 + 1) % p
+    return pow(u * v, (p - 1) // 2, p) in (0, 1)
+
+
+def find_pda(seeds, program):
+    """`Pubkey::find_program_address`: the address and the bump."""
+    for bump in range(255, -1, -1):
+        b = hashlib.sha256(b"".join(seeds) + bytes([bump]) + program + b"ProgramDerivedAddress").digest()
+        if not on_curve(b):
+            return b, bump
 
 
 def words(b):
@@ -180,6 +198,10 @@ def quirks_of(anchor):
     if anchor.startswith("0.32."):
         # `zero` also refuses the key of an earlier `zero` / `init` field (`ConstraintZero`)
         q["zero_unique"] = True
+    if not anchor.startswith("1."):
+        # `#[event_cpi]` checks its authority with `seeds = [b"__event_authority"], bump`, not yet
+        # with `address = crate::EVENT_AUTHORITY_AND_BUMP.0`, which the model says (1.0)
+        q["event_seeds"] = True
     if anchor.startswith("1."):
         v = version_key(anchor)
         if v < (1, 2, 2):
@@ -209,6 +231,15 @@ SPL_FIELDS = {
     "TokenAccount": {"mint": (0, "key"), "owner": (32, "key"), "amount": (64, "u64"), "delegated_amount": (121, "u64")},
     "Mint": {"supply": (36, "u64"), "decimals": (44, "u8")},
 }
+
+
+# `#[event_cpi]`'s authority, a PDA of the program
+EVENT_AUTHORITY = b"__event_authority"
+EVENT_SEEDS = {"kind": "seeds", "list": [f'b"{EVENT_AUTHORITY.decode()}"'], "expr": None, "bump": None, "has_bump": True, "program": None}
+
+
+def is_event_authority(expr):
+    return re.sub(r"\s|^crate\s*::", "", expr) == "EVENT_AUTHORITY_AND_BUMP.0"
 
 
 class Unsupported(Exception):
@@ -678,7 +709,7 @@ def fresh(prefix, pre):
 
 
 class Gen:
-    def __init__(self, model, module, program_id=None, drop=(), no_idl=False):
+    def __init__(self, model, module, program_id=None, drop=(), no_idl=False, event_cpi=None):
         self.m = model = strip_paths(model)
         self.mod = module
         self.ns = f"Gen.{module}"
@@ -695,6 +726,15 @@ class Gen:
         self.pid = program_id or model["program_id"]
         if not self.pid:
             raise SystemExit("the model has no declare_id!: pass --program-id")
+        if model.get("event_cpi", False) is None:
+            model["event_cpi"] = event_cpi
+        if self.p["event_tag"] and model.get("event_cpi", False) is None:
+            raise Unsupported("a dependency may turn on anchor-lang's `event-cpi`: pass --event-cpi on or off")
+        self.event_cpi = bool(self.p["event_tag"] and model.get("event_cpi"))
+        if self.event_cpi:
+            self.p["event_tag"] = "runEvent input"
+            for f in (f for st in model["accounts"].values() for f in st["fields"]) if self.p.get("event_seeds") else ():
+                f["constraints"] = [dict(EVENT_SEEDS) if is_event_authority(c.get("address") or "") else c for c in f["constraints"]]
         self.drop = set(drop)
         self.checks = []  # Report: every emitted check
         self.holes = []   # constraints left to Holes.lean
@@ -742,6 +782,8 @@ class Gen:
         program's own `ID`, a const or literal `Pubkey::new_from_array([..])`, `pubkey!("..")`,
         `Pubkey::from_str("..")`, and the known program ids."""
         e = expr.replace(" ", "")
+        if is_event_authority(e):
+            return self.event_authority()[0]
         for _ in range(4):  # resolve constants
             c = self.const(e.split("::")) if re.fullmatch(r"\w+(::\w+)*", e) else None
             if not c:
@@ -779,6 +821,11 @@ class Gen:
             if e.split("::")[0].replace("_program", "").replace("_", "").lower() == k_.lower() and e.endswith("ID"):
                 return key_words(pk)
         raise Unsupported(f"address {expr}")
+
+    def event_authority(self):
+        """`crate::EVENT_AUTHORITY_AND_BUMP`: the words of the key, the bump."""
+        key, bump = find_pda([EVENT_AUTHORITY], b58dec(self.pid))
+        return [u64le(key[i:i + 8]) for i in (0, 8, 16, 24)], bump
 
     # --- Rust's `size_of::<T>()` (account `space` written as Rust memory sizes) ---
     RUST_PRIM = {"bool": (1, 1), "u8": (1, 1), "i8": (1, 1), "u16": (2, 2), "i16": (2, 2), "u32": (4, 4), "i32": (4, 4),
@@ -993,6 +1040,17 @@ class Gen:
                       *self.write_disc(t, "  "),
                       f"  {name}.store w rec",
                       "  emitEvent heapScratch ((← loadU64 w 0) - heapScratch)", ""]
+            if t["attr"] == "event" and self.event_cpi:
+                L += [f"/-- `emit_cpi!({name} {{ .. }})`: the program calls itself with the event, signed by `#[event_cpi]`'s",
+                      "    `event_authority`. -/",
+                      f"@[noinline] def {name}.emitCpi (rec : Ptr) (authority : AccountView) (progId : Ptr) : SolanaM Unit := do",
+                      "  let w ← stackAlloc 16",
+                      "  storeU64 heapScratch 0 eventIxTag",
+                      "  storeU64 w 0 (heapScratch + 8)",
+                      "  storeU64 w 8 (heapScratch + scratchSize)",
+                      *self.write_disc(t, "  "),
+                      f"  {name}.store w rec",
+                      f"  invokeEvent authority progId {self.event_authority()[1]} heapScratch ((← loadU64 w 0) - heapScratch)", ""]
             if t["attr"] == "account":
                 d = self.disc(t, "account")
                 L += self.disc_lines(name, d) if len(d) != 8 else []
@@ -2524,6 +2582,14 @@ class Gen:
                 L += [f"  handle{n} ctx progId", f"  exit{n} ctx"]
             L.append("")
         P = self.p
+        if self.event_cpi:
+            L += ["/-- `__event_dispatch`: the program's own event CPI, signed by its event authority. -/",
+                  "@[noinline] def runEvent (input : Ptr) : SolanaM Unit := do",
+                  "  let n ← loadU64 input 0",
+                  "  SolanaM.require (n != 0) Err.notEnoughAccountKeys",
+                  "  let acc := input + 8  -- the first account is never a duplicate",
+                  f"  requireA (← AccountView.isSigner acc) {self.err('constraintSigner')}",
+                  f"  requireA (← keyIs (AccountView.keyPtr acc) {' '.join(hx(x) for x in self.event_authority()[0])}) {self.err('constraintSeeds')}", ""]
         L += ["def entrypoint (input : Ptr) : SolanaM Unit := do", "  let (ix, progId) ← Input.parse0 input"]
         if P["declared_id"]:
             L.append(f"  requireA (← keyIs progId programW0 programW1 programW2 programW3) {self.err('declaredProgramIdMismatch')}")
@@ -2627,7 +2693,8 @@ def main():
     model = json.load(open(a[0]))
     mod = a[1]
     drop = opt("--drop", "")
-    g = Gen(model, mod, opt("--program-id"), [x for x in drop.split(",") if x], "--no-idl" in a)
+    g = Gen(model, mod, opt("--program-id"), [x for x in drop.split(",") if x], "--no-idl" in a,
+            {"on": True, "off": False, None: None}[opt("--event-cpi")])
     out = os.path.join(opt("--out", "ports/Gen"), mod)
     os.makedirs(out, exist_ok=True)
     files = {"Types.lean": g.types_lean(), "Validate.lean": g.validate_lean(),
