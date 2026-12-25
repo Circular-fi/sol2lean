@@ -1602,8 +1602,9 @@ class Gen:
     def constraint(self, ixn, f, c, a, env):
         k, name = c["kind"], f["name"]
         P = self.p
-        if k in ("mut", "signer") and c.get("error"):
-            raise Unsupported(f"{k} @ {c['error']}")
+        if k in ("mut", "signer") and c.get("error"):  # `mut @ MyError::Variant`: the same test, the program's error
+            test = {"mut": "isWritable", "signer": "isSigner"}[k]
+            return self.check(ixn, name, k, "custom", f"  SolanaM.require (← AccountView.{test} {a}) {self.user_err(c['error'])}")
         if k == "zeroed":
             rt = self.record_type(f)
             if P["zero"] == "0.14":
