@@ -48,6 +48,45 @@ fn anchor_lock(dir: &Path, manifest: &str) -> Option<String> {
     }
 }
 
+/// `overflow-checks` of the crate's release build (`cargo build-sbf`): the workspace root's
+/// `[profile.release.package.<crate>]`, else its `[profile.release]`, else Cargo's default, off.
+/// `None` when something else may set it: a Cargo configuration file, another TOML syntax.
+fn overflow_checks(dir: &Path) -> Option<bool> {
+    let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+    let dir = std::fs::canonicalize(dir).ok()?;
+    let own = read(dir.join("Cargo.toml"));
+    let is_root = |toml: &str| toml.lines().any(|l| l.trim().starts_with("[workspace"));
+    let root = dir.ancestors().find(|d| is_root(&read(d.join("Cargo.toml")))).unwrap_or(&dir);
+    let toml = read(root.join("Cargo.toml"));
+    let in_config = |d: &Path| ["config.toml", "config"].iter().any(|f| read(d.join(".cargo").join(f)).contains("overflow-checks"));
+    let excluded = toml.split_once("exclude").and_then(|(_, x)| x.split_once(']')).is_some_and(|(list, _)| {
+        list.split(['"', '\'']).skip(1).step_by(2).any(|x| dir.starts_with(root.join(x)))
+    });
+    if excluded || dir.ancestors().any(in_config) {
+        return None;
+    }
+    let name = own.lines().find_map(|l| l.trim().strip_prefix("name")?.trim_start().strip_prefix('=')).unwrap_or("").trim().trim_matches(['"', '\'']);
+    let (mut section, mut release, mut package) = (String::new(), false, None);
+    for l in toml.lines().map(|l| l.split('#').next().unwrap_or("").trim()) {
+        if l.starts_with('[') {
+            section = l.trim_matches(['[', ']', ' ']).replace(['"', '\''], "");
+        } else if l.contains("overflow-checks") {
+            let v = match l.replace(' ', "").as_str() {
+                "overflow-checks=true" => true,
+                "overflow-checks=false" => false,
+                _ => return None,
+            };
+            match section.strip_prefix("profile.")? {
+                "release" => release = v,
+                p if p == format!("release.package.{name}") => package = Some(v),
+                p if p.starts_with("release.package.") && p.contains(['@', ':', '/']) => return None,
+                _ => {} // another profile, another package
+            }
+        }
+    }
+    Some(package.unwrap_or(release))
+}
+
 /// Versions before 0.27 read with the vendored 0.14.0 parser. From 0.27 on, anchor-syn 1.2.2 reads
 /// the constraints as that version does: 0.27–0.29's parser differs from 0.30.1's only by the
 /// Token-2022 extension constraints (and 0.27 by `*::token_program`), and builds the same implied
@@ -71,6 +110,7 @@ fn main() -> anyhow::Result<()> {
     let mut m = m;
     known::unique_names(&m)?;
     m.anchor_lock = anchor_lock(&dir, &anchor);
+    m.overflow_checks = overflow_checks(&dir);
     m.logs = msg_formats(&dir.join("src"));
     let json = serde_json::to_string_pretty(&m)?;
     match opt("-o") {
@@ -153,4 +193,38 @@ fn msg_formats(src: &std::path::Path) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overflow_checks_of_the_release_build() {
+        let root = std::env::temp_dir().join(format!("s2l-checks-{}", std::process::id()));
+        let krate = root.join("programs/p");
+        std::fs::create_dir_all(&krate).unwrap();
+        let of = |workspace: &str| {
+            std::fs::write(krate.join("Cargo.toml"), "[package]\nname = \"my-program\"\n\n[dependencies]\nname = \"1\"\n").unwrap();
+            std::fs::write(root.join("Cargo.toml"), workspace).unwrap();
+            overflow_checks(&krate)
+        };
+        let ws = "[workspace]\nmembers = [\"programs/*\"]\n";
+        for (toml, expected) in [
+            ("", Some(false)),
+            ("[profile.release]\noverflow-checks = true  # as Anchor asks\n", Some(true)),
+            ("[profile.release]\nlto = \"fat\"\n[profile.dev]\noverflow-checks = true\n", Some(false)),
+            ("[profile.release]\noverflow-checks=true\n[profile.release.package.\"*\"]\noverflow-checks = false\n", Some(true)),
+            ("[profile.release]\noverflow-checks=true\n[profile.release.package.my-program]\noverflow-checks = false\n", Some(false)),
+            ("[profile]\nrelease = { overflow-checks = true }\n", None),
+            ("[profile.release]\noverflow-checks = true\n[profile.release.package.\"my-program@0.1.0\"]\noverflow-checks = false\n", None),
+        ] {
+            assert_eq!(of(&format!("{ws}{toml}")), expected, "{toml}");
+        }
+        assert_eq!(of("[workspace]\nexclude = [\"programs/p\"]\n[profile.release]\noverflow-checks = true\n"), None);
+        std::fs::create_dir_all(root.join(".cargo")).unwrap();
+        std::fs::write(root.join(".cargo/config.toml"), "[profile.release]\noverflow-checks = false\n").unwrap();
+        assert_eq!(of(ws), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

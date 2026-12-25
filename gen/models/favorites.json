@@ -1,6 +1,7 @@
 {
   "anchor": "1.2.1",
   "anchor_lock": "1.2.2",
+  "overflow_checks": true,
   "parser": "anchor-syn 1.2.2",
   "name": "favorites",
   "program_id": "ww9C83noARSQVBnqmCUmaVdbJjmiwcV9j2LkXYMoUCV",

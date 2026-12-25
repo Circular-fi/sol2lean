@@ -6,7 +6,7 @@ import os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith, int_literal, num_cell, parse_ty, profile_of
+from s2l_gen import Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -35,15 +35,33 @@ class Refusals(unittest.TestCase):
                 self.assertRaises(SystemExit, of, v, lock)
 
     def test_arithmetic_that_can_panic(self):
-        for e in ("s.n + 1 > 0", "s.n - 1 > 0", "s.n * 2 > 0", "s.k + 1 > 0", "s.k - s.k == 0"):
-            self.refused("can overflow", lower, e)
-        for e in ("7 / s.n == 0", "7 % s.n == 0"):
-            self.refused("divisor can be zero", lower, e)
+        def pre(e, checks=True):
+            p = []
+            return [lower(e, pre=p, overflow_checks=checks), *p]
+        for e, call in (("s.n + 1 > 0", "addChk"), ("s.n - 1 > 0", "subChk"), ("s.n * 2 > 0", "mulChk"), ("s.k + 1 > 0", "addChkMax"),
+                        ("s.w * s.w > 0", "mulChkMax"), ("s.k - s.k == 0", "subChk"), ("7 / s.n == 0", "divChk"), ("7 % s.n == 0", "remChk")):
+            x, line = pre(e)
+            self.assertIn(f"let n0 ← {call} (", line, e)
+            self.assertRegex(x, r"^\(n0 (>|==) 0\)$")
+        self.assertIn(" 65535", pre("s.w * s.w > 0")[1])
+        # wrapping: nothing to run, but for a zero divisor
+        self.assertEqual(pre("s.k + 1 > 0", False), ["(((" + "(← loadU64 ctx (8 + 8)) + 1) &&& 255) > 0)"])
+        self.assertEqual(len(pre("s.n * s.n > 0", False)), 1)
+        self.assertIn("divChk", pre("7 / s.n == 0", False)[1])
+        # a result keeps its bounds: what follows is not checked again
+        self.assertEqual(len(pre("(s.k + 1) / 2 + 100 > 0")), 2)
+        # evaluated only when Rust does
+        x, *lines = pre("s.n != 0 && 7 / s.n > 1")
+        self.assertEqual((x, lines[0].split(" ← ")[1][:3], lines[-1].strip()), ("sc0", "if ", "else pure false"))
+        self.refused("does not say", lower, "s.n + 1 > 0")
+        self.refused("literals can overflow", pre, "1 - 2 == s.n")
 
     def test_arithmetic_that_cannot(self):
         for e in ("s.n / 2 > 0", "s.n % 10 == 0", "8 + 32 == 40", "s.v.len() + 8 <= 64", "s.k / 2 + 100 < 200"):
-            lower(e)
-        self.assertEqual((arith("%", Num("x", "u8"), Num("10", None, 10, 10)).hi), 9)
+            p = []
+            lower(e, pre=p)
+            self.assertEqual(p, [])
+        self.assertEqual([arith_range(op, Num("x", "u8"), Num("10", None, 10, 10)) for op in "%/-*"], [(0, 9), (0, 25), (-10, 245), (0, 2550)])
 
     def test_types_a_uint64_does_not_model(self):
         for t in ("u128", "i128", "f32", "f64"):

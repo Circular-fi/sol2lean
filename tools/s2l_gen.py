@@ -579,19 +579,11 @@ def num_types(a, b, what):
     return a.ty or b.ty
 
 
-def arith(op, a, b):
-    """`a op b` in `UInt64`, only when it cannot differ from Rust's: no overflow of the operands'
-    type and no zero divisor, whatever the values (Rust panics there; `UInt64` wraps, and x / 0 = 0)."""
-    ty = num_types(a, b, f"`{op}`")
-    if ty in SIGNED:
-        raise Unsupported(f"`{op}` on {ty}")
-    if op in "/%" and b.lo == 0:
-        raise Unsupported(f"`{op}`: the divisor can be zero")
-    lo, hi = {"+": lambda: (a.lo + b.lo, a.hi + b.hi), "-": lambda: (a.lo - b.hi, a.hi - b.lo), "*": lambda: (a.lo * b.lo, a.hi * b.hi),
-              "/": lambda: (a.lo // b.hi, a.hi // b.lo), "%": lambda: (0, min(a.hi, b.hi - 1))}[op]()
-    if lo < 0 or hi > UNSIGNED.get(ty, 2**64 - 1):
-        raise Unsupported(f"`{op}` on {ty or 'integers'} can overflow")
-    return Num(f"({a} {op} {b})", ty, lo, hi)
+def arith_range(op, a, b):
+    """The values `a op b` can have, before any overflow (a zero divisor left out)."""
+    div = max(b.lo, 1), max(b.hi, 1)
+    return {"+": (a.lo + b.lo, a.hi + b.hi), "-": (a.lo - b.hi, a.hi - b.lo), "*": (a.lo * b.lo, a.hi * b.hi),
+            "/": (a.lo // div[1], a.hi // div[0]), "%": (0, min(a.hi, div[1] - 1))}[op]
 
 
 # --- Emission ---------------------------------------------------------------------------------
@@ -1377,7 +1369,7 @@ class Gen:
             # the right operand needs statements (an `unwrap`, an option comparison, …): run them
             # only when Rust would evaluate it
             v = fresh("sc", pre)
-            body = ["    " + x for x in pre_b] + [f"      pure {b}"]
+            body = ["    " + x for x in pre_b] + [f"      pure ({b} : Bool)"]
             if e[1] == "&&":
                 pre += [f"  let {v} ← if {a} then do"] + body + ["    else pure false"]
             else:
@@ -1424,7 +1416,7 @@ class Gen:
                     raise Unsupported(f"`{op}` on {ty}")
                 return f"({a} {op} {b})", "bool"
             if op in ("+", "-", "*", "/", "%"):
-                return arith(op, a, b), "u64"
+                return self.arith(op, a, b, pre), "u64"
         raise Unsupported(f"expression {e}")
 
     INT_WIDTH = {"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8, "usize": 8, "isize": 8}
@@ -1443,6 +1435,33 @@ class Gen:
         if ty and ty[0] == "prim" and ty[1] in self.INT_WIDTH:
             return self.INT_WIDTH[ty[1]]
         raise Unsupported("to_le_bytes of anything but an argument or a field")
+
+    def arith(self, op, a, b, pre):
+        """`a op b` as Rust computes it: in `UInt64` when no value can overflow the operands' type or
+        divide by zero, else a statement that panics where Rust does (`Sol2Lean.Num`). Built without
+        overflow checks, `+ - *` wrap at the type's width."""
+        ty = num_types(a, b, f"`{op}`")
+        if ty in SIGNED:
+            raise Unsupported(f"`{op}` on {ty}")
+        lo, hi = arith_range(op, a, b)
+        top = UNSIGNED.get(ty, 2**64 - 1)
+        if b.lo > 0 if op in "/%" else lo >= 0 and hi <= top:
+            return Num(f"({a} {op} {b})", ty, lo, hi)
+        if ty is None:
+            raise Unsupported(f"`{op}` on literals can overflow")
+        fn, args = {"+": "addChk", "-": "subChk", "*": "mulChk", "/": "divChk", "%": "remChk"}[op], f"({a}) ({b})"
+        if op in "+-*":
+            checks = self.m.get("overflow_checks")
+            if checks is None:
+                raise Unsupported(f"`{op}` on {ty} can overflow, and the model does not say if the build checks it")
+            if not checks:
+                wrapped = f"({a} {op} {b})"
+                return Num(wrapped if top == 2**64 - 1 else f"({wrapped} &&& {top})", ty)
+            if op != "-" and top != 2**64 - 1:
+                fn, args = fn + "Max", f"{args} {top}"
+        v = fresh("n", pre)
+        pre.append(f"  let {v} ← {fn} {args}")
+        return Num(v, ty, max(lo, 0), min(max(hi, 0), top))
 
     def struct_at(self, e, env):
         """(struct type, context offset) when `e` names a struct value held in context cells: an

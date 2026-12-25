@@ -28,7 +28,12 @@ members = [
     "signer_error",
     "tuple_field",
     "wide_ints",
+    "wrapping_arith",
 ]
 
 [profile.release]
 overflow-checks = true
+
+# built as a program whose workspace leaves `overflow-checks` out
+[profile.release.package.wrapping_arith]
+overflow-checks = false
