@@ -16,6 +16,7 @@ if [ "${1:-}" = originals ]; then
   exit 0
 fi
 
+python3 -I tools/test_s2l_gen.py
 (cd gen && CARGO_TARGET_DIR="$S2L_GEN_TARGET" cargo build -q --release)
 export OUT="$S2L_WORK/gen-cases"
 rm -rf "$OUT" && mkdir -p "$OUT"

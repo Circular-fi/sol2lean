@@ -135,6 +135,9 @@
     }
   },
   "fns": {},
+  "modules": [
+    "favorites"
+  ],
   "logs": [
     "Greetings from {}",
     "User {user_public_key}'s favorite number is {number}, favorite color is: {color}, and their hobbies are {hobbies:?}"

@@ -163,5 +163,8 @@
       "body": "8 + 4 + input_len"
     }
   },
+  "modules": [
+    "anchor_realloc"
+  ],
   "logs": []
 }

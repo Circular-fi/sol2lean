@@ -2,7 +2,7 @@
 //! version that parsed it. Rust expressions and types are kept as token strings.
 
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize, Default)]
 pub struct Model {
@@ -25,12 +25,18 @@ pub struct Model {
     pub consts: BTreeMap<String, Const>,
     /// functions whose body is a single expression (`Type::name` for `impl` methods)
     pub fns: BTreeMap<String, Fn>,
+    /// names of `consts` and `fns` whose value the model cannot tell (declared under a `cfg`, or
+    /// several times with different values), and why: what uses one is refused
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub ambiguous: BTreeMap<String, String>,
+    /// the crate's modules: `a::FEE` is a constant of the crate only when `a` is one of them
+    pub modules: BTreeSet<String>,
     /// the format strings of the crate's `msg!` calls, in source order (comments skipped)
     #[serde(default)]
     pub logs: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq)]
 pub struct Fn {
     pub params: Vec<String>,
     pub body: String,
@@ -151,7 +157,7 @@ pub struct ErrorCode {
     pub msg: Option<String>,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, PartialEq)]
 pub struct Const {
     pub ty: String,
     pub expr: String,

@@ -326,5 +326,8 @@
   },
   "consts": {},
   "fns": {},
+  "modules": [
+    "anchor_vault"
+  ],
   "logs": []
 }

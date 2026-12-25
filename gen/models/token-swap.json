@@ -1342,6 +1342,18 @@
       "body": "instructions :: withdraw_liquidity (ctx , amount)"
     }
   },
+  "modules": [
+    "constants",
+    "create_amm",
+    "create_pool",
+    "deposit_liquidity",
+    "errors",
+    "instructions",
+    "state",
+    "swap_exact_tokens_for_tokens",
+    "swap_example",
+    "withdraw_liquidity"
+  ],
   "logs": [
     "Traded {} tokens ({} after fees) for {}"
   ]

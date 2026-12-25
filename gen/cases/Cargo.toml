@@ -12,6 +12,7 @@ members = [
     "error_offset",
     "event_cpi",
     "fallback",
+    "float_order",
     "instruction_args",
     "instruction_discriminator",
     "module_consts",
@@ -22,6 +23,7 @@ members = [
     "seed_width",
     "signed_ints",
     "signer_error",
+    "tuple_field",
     "wide_ints",
 ]
 

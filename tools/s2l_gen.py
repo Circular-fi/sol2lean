@@ -148,7 +148,9 @@ def anchor_of(model):
     one the profiles were compared with."""
     if model.get("anchor_lock"):
         return model["anchor_lock"]
-    return "1.2.2" if model["anchor"].startswith("1.") else model["anchor"]
+    if model["anchor"].startswith("1.") and version_key(model["anchor"]) <= (1, 2, 2):
+        return "1.2.2"
+    return model["anchor"]
 
 
 def quirks_of(anchor):
@@ -280,7 +282,10 @@ def parse_ty(s):
         if t == "[":
             inner = ty()
             take(";")
-            n = int(take())
+            n = take()
+            if not n.isdigit():
+                raise Unsupported(f"type {s} (array length)")
+            n = int(n)
             take("]")
             return ("arr", inner, n)
         # path: keep the last segment
@@ -299,7 +304,11 @@ def parse_ty(s):
             return {"Vec": ("vec", inner), "Option": ("opt", inner), "Box": inner}[t]
         return ("named", t)
 
-    return ty()
+    r = ty()
+    # a tuple, or a type with generic arguments: never the first name alone
+    if peek() is not None or "(" in s:
+        raise Unsupported(f"type {s}")
+    return r
 
 
 class Types:
@@ -380,6 +389,8 @@ class Types:
         """Anchor's `#[derive(InitSpace)]` size of a type (`#[max_len]` for Vec / String)."""
         ml = list(max_len or [])
         k = t[0]
+        if k in ("string", "vec") and not ml:
+            raise Unsupported("INIT_SPACE of a field whose #[max_len] is missing or not a known constant")
         if k == "prim":
             return PRIM[t[1]]
         if k == "pubkey":
@@ -470,7 +481,10 @@ class Parser:
         if t.startswith('b"'):
             return ("bytes", bytes(t[2:-1], "utf-8").decode("unicode_escape").encode("latin-1"))
         if re.fullmatch(r"\d+(?:_?[a-z0-9]+)?", t):
-            return ("int", int(re.match(r"\d+", t.replace("_", "")).group()))
+            m = re.fullmatch(r"(\d+)([iu](?:8|16|32|64|128|size))?", t.replace("_", ""))
+            if not m:  # `0xff`, `0b11`, `1e3`, …
+                raise Unsupported(f"literal {t}")
+            return ("int", int(m.group(1)), m.group(2))
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", t):
             path = [t]
             while self.peek() == "::":
@@ -512,6 +526,57 @@ class Parser:
         return e
 
 
+# --- Numbers ---------------------------------------------------------------------------------
+
+UNSIGNED = {"u8": 2**8 - 1, "u16": 2**16 - 1, "u32": 2**32 - 1, "u64": 2**64 - 1, "usize": 2**64 - 1}
+SIGNED = ("i8", "i16", "i32", "i64", "isize")
+INTS = (*UNSIGNED, *SIGNED, "u128", "i128")
+
+
+class Num(str):
+    """The Lean text of a number held in a `UInt64`, with what Rust knows of it: its type (`None`:
+    an unsuffixed literal, which takes the other operand's) and the values it can have. A plain
+    `str` of kind `u64` is a value nothing is known of."""
+
+    def __new__(cls, text, ty=None, lo=0, hi=None):
+        x = super().__new__(cls, text)
+        x.ty, x.lo, x.hi = ty, lo, UNSIGNED.get(ty, 2**64 - 1) if hi is None else hi
+        return x
+
+
+def num_cell(text, ty):
+    """A decoded integer (or `bool`) cell. `UInt64` operations do not have the meaning of the wider
+    and the floating-point types."""
+    if ty in ("u128", "i128", "f32", "f64"):
+        raise Unsupported(f"a value of type {ty}")
+    return Num(text, ty, hi=1 if ty == "bool" else None)
+
+
+def num_types(a, b, what):
+    """The type two operands share."""
+    for x in (a, b):
+        if not isinstance(x, Num):
+            raise Unsupported(f"{what}: operand of unknown type")
+    if a.ty and b.ty and a.ty != b.ty:
+        raise Unsupported(f"{what}: operands of types {a.ty} and {b.ty}")
+    return a.ty or b.ty
+
+
+def arith(op, a, b):
+    """`a op b` in `UInt64`, only when it cannot differ from Rust's: no overflow of the operands'
+    type and no zero divisor, whatever the values (Rust panics there; `UInt64` wraps, and x / 0 = 0)."""
+    ty = num_types(a, b, f"`{op}`")
+    if ty in SIGNED:
+        raise Unsupported(f"`{op}` on {ty}")
+    if op in "/%" and b.lo == 0:
+        raise Unsupported(f"`{op}`: the divisor can be zero")
+    lo, hi = {"+": lambda: (a.lo + b.lo, a.hi + b.hi), "-": lambda: (a.lo - b.hi, a.hi - b.lo), "*": lambda: (a.lo * b.lo, a.hi * b.hi),
+              "/": lambda: (a.lo // b.hi, a.hi // b.lo), "%": lambda: (0, min(a.hi, b.hi - 1))}[op]()
+    if lo < 0 or hi > UNSIGNED.get(ty, 2**64 - 1):
+        raise Unsupported(f"`{op}` on {ty or 'integers'} can overflow")
+    return Num(f"({a} {op} {b})", ty, lo, hi)
+
+
 # --- Emission ---------------------------------------------------------------------------------
 
 class Gen:
@@ -544,14 +609,30 @@ class Gen:
     def err(self, name):
         return f"{self.E}.{name}"
 
+    def const(self, path):
+        """The constant or function `path` (segments) names: its entry in `consts`, or `None`. A bare
+        name or a path through the crate's modules is keyed by its last segment; `Type::NAME` by
+        both. Never another item that happens to have the same last segment."""
+        path = [p for i, p in enumerate(path) if i == len(path) - 1 or p not in ("crate", "self", "super")]
+        name = "::".join(path[-2:])
+        if len(path) > 1:
+            mods = self.m.get("modules")
+            if path[-2] in INTS or path[-2] in ("f32", "f64", "bool"):
+                raise Unsupported(f"{name} (a constant of a primitive type)")
+            if not path[-2][:1].isupper() and (mods is None or path[-2] in mods):
+                name = path[-1]
+        for n in (name, "::".join(path)):
+            if n in (self.m.get("ambiguous") or {}):
+                raise Unsupported(f"{n}: {self.m['ambiguous'][n]}")
+        return self.m["consts"].get(name)
+
     def key_const(self, expr):
         """A constant `Pubkey` (`address = …`): the four LE words of its 32 bytes. Accepts the
         program's own `ID`, a const or literal `Pubkey::new_from_array([..])`, `pubkey!("..")`,
         `Pubkey::from_str("..")`, and the known program ids."""
         e = expr.replace(" ", "")
         for _ in range(4):  # resolve constants
-            name = e.split("::")[-1]
-            c = (self.m.get("consts") or {}).get(e) or (self.m.get("consts") or {}).get(name)
+            c = self.const(e.split("::")) if re.fullmatch(r"\w+(::\w+)*", e) else None
             if not c:
                 break
             e = c["expr"].replace(" ", "")
@@ -643,8 +724,11 @@ class Gen:
 
     def user_err(self, expr):
         """`@ MyError::Variant` → the program's error code (as a `UInt64` program error)."""
-        name = expr.replace(" ", "").split("::")[-1]
-        for c in (self.m.get("errors") or {}).get("codes", []):
+        *enum, name = expr.replace(" ", "").split("::")
+        errors = self.m.get("errors") or {}
+        if enum and enum[-1] != errors.get("name"):
+            raise Unsupported(f"error {expr} (the program's errors: {errors.get('name')})")
+        for c in errors.get("codes", []):
             if c["name"] == name:
                 self.validation_codes.add(c["code"])
                 return f"(aerr {c['code']})"
@@ -1064,7 +1148,7 @@ class Gen:
         bytes (pointer, length), acct (AccountView). `pre` collects statements."""
         k = e[0]
         if k == "int":
-            return str(e[1]), "u64"
+            return Num(e[1], e[2], e[1], e[1]), "u64"
         if k == "bytes":
             b = e[1]
             v = f"lit{len(pre)}"
@@ -1086,7 +1170,8 @@ class Gen:
             if len(p) == 1 and p[0] in env.get("subst", {}):
                 return env["subst"][p[0]]
             if len(p) == 2 and p[1] == "INIT_SPACE" and p[0] in self.T.defs and self.T.defs[p[0]].get("init_space"):
-                return str(self.T.init_space(("named", p[0]))), "u64"
+                n = self.T.init_space(("named", p[0]))
+                return Num(n, "usize", n, n), "u64"
             if p in (["true"], ["false"]):
                 return ("true" if p[0] == "true" else "false"), "bool"
             if len(p) == 1 and p[0] in env["accounts"]:
@@ -1094,7 +1179,7 @@ class Gen:
             if len(p) == 1 and p[0] in env["args"]:
                 return self.arg_value(p[0], env)
             name = "::".join(p)
-            c = self.m["consts"].get(name) or self.m["consts"].get(p[-1])
+            c = self.const(p)
             if c and c.get("ty", "").replace(" ", "") == "Pubkey":
                 # a constant address: its 32 bytes on the stack
                 w = self.key_const(name)
@@ -1112,7 +1197,13 @@ class Gen:
                 if len(p) >= 2 and self.m["consts"].get(name) is c:
                     # an associated constant (`GlobalConfig::SIZE`): `Self` is its type
                     expr = re.sub(r"\bSelf\b", p[-2], expr)
-                return self.lower(Parser(self.rust_sizes(expr)).parse(), env, pre, want)
+                x, kd = self.lower(Parser(self.rust_sizes(expr)).parse(), env, pre, want)
+                if kd == "u64":
+                    ty = c.get("ty", "").replace(" ", "")
+                    if ty not in UNSIGNED or not isinstance(x, Num) or x.hi > UNSIGNED[ty]:
+                        raise Unsupported(f"constant {name} of type {ty}")
+                    x = Num(x, ty, x.lo, x.hi)
+                return x, kd
             raise Unsupported(f"name {name}")
         if k == "field":
             base, f = e[1], e[2]
@@ -1132,8 +1223,8 @@ class Gen:
                     if ty == "key":
                         return f"(AccountView.dataPtr {a} + {off})", "key"
                     if ty == "u8":
-                        return f"(← loadU8 (AccountView.dataPtr {a}) {off}).toUInt64", "u64"
-                    return f"(← loadU64 (AccountView.dataPtr {a}) {off})", "u64"
+                        return Num(f"(← loadU8 (AccountView.dataPtr {a}) {off}).toUInt64", "u8"), "u64"
+                    return Num(f"(← loadU64 (AccountView.dataPtr {a}) {off})", "u64"), "u64"
             if f == "key":  # 0.14 `AccountInfo.key`
                 x, kd = self.lower(base, env, pre)
                 if kd == "acct":
@@ -1159,7 +1250,7 @@ class Gen:
                         if ty[0] == "prim":
                             if ty[1] == "bool" and want == "bool":
                                 return f"({cell} != 0)", "bool"  # a `bool` cell holds 0 or 1
-                            return cell, "u64"
+                            return num_cell(cell, ty[1]), "u64"
                         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
                             return (cell, str(ty[2])), "bytes"  # `[u8; N]`: a pointer to its bytes
                         if ty[0] in ("string", "vec", "named", "opt"):
@@ -1182,10 +1273,7 @@ class Gen:
                 x, kd = self.lower(base, env, pre)
                 w = self.int_width(base, env)
                 v = f"le{len(pre)}"
-                if w == 16:
-                    pre += [f"  let {v} ← stackAlloc 16", f"  storeU64 {v} 0 {x}", f"  storeU64 {v} 8 0"]
-                else:
-                    pre += [f"  let {v} ← stackAlloc 8", f"  storeU64 {v} 0 {x}"]
+                pre += [f"  let {v} ← stackAlloc 8", f"  storeU64 {v} 0 {x}"]
                 return (v, str(w)), "bytes"
             if meth in ("is_some", "is_none", "unwrap"):
                 x, kd = self.lower(base, env, pre)
@@ -1203,15 +1291,20 @@ class Gen:
                     return (v, "0", ("pubkey",)), "opt"
             if meth == "len":
                 x, kd = self.lower(base, env, pre)
+                # a length is far below 2^32: the data comes from an instruction or an account
                 if kd == "bytes":
-                    return x[1], "u64"
+                    n = int(x[1]) if x[1].isdigit() else None
+                    return Num(x[1], "usize", n or 0, 2**32 if n is None else n), "u64"
                 if kd == "vec":  # `Vec<T>::len()`: the element count
-                    return x, "u64"
+                    return Num(x, "usize", 0, 2**32), "u64"
             raise Unsupported(f"method {meth}")
         if k == "fn" and e[1] == ["Some"] and len(e[2]) == 1:
             return self.lower(e[2][0], env, pre), "some"
         if k == "fn":
             name = "::".join(e[1])
+            for n in (name, "::".join(e[1][-2:]), e[1][-1]):
+                if n in (self.m.get("ambiguous") or {}):
+                    raise Unsupported(f"{n}: {self.m['ambiguous'][n]}")
             f = self.m.get("fns", {}).get(name) or self.m.get("fns", {}).get("::".join(e[1][-2:]))
             if f and len(f["params"]) == len(e[2]):
                 sub = dict(env.get("subst", {}))
@@ -1221,7 +1314,7 @@ class Gen:
             raise Unsupported(f"call {name}")
         if k == "arr" and len(e[1]) == 1:
             x, kd = self.lower(e[1][0], env, pre)
-            if kd == "u64":
+            if kd == "u64" and getattr(x, "ty", None) in ("u8", None):
                 v = f"b{len(pre)}"
                 pre += [f"  let {v} ← stackAlloc 8", f"  storeU8 {v} 0 ({x}).toUInt8"]
                 return (v, "1"), "bytes"
@@ -1250,6 +1343,7 @@ class Gen:
                         x = f"(AccountView.keyPtr {x})"
                     test = f"pubkeyEq (← loadU64 {ob} ({oo} + 8)) {x}"
                 elif inner[0] == "prim" and kx == "u64":
+                    num_types(num_cell("", inner[1]), x, "option comparison")
                     test = f"pure ((← loadU64 {ob} ({oo} + 8)) == {x})"
                 else:
                     raise Unsupported(f"option comparison {e}")
@@ -1270,20 +1364,23 @@ class Gen:
                     b = f"(AccountView.keyPtr {b})"
                 eq = f"(← pubkeyEq {a} {b})"
                 return (eq if op == "==" else f"(!{eq})"), "bool"
-            if op in ("==", "!=", "<", "<=", ">", ">="):
+            if op in ("==", "!=") and ka == kb == "bool":
                 return f"({a} {op} {b})", "bool"
-            if op in ("&&", "||"):
+            if ka != "u64" or kb != "u64":
+                raise Unsupported(f"`{op}` on {ka} and {kb}")
+            if op in ("==", "!=", "<", "<=", ">", ">="):
+                ty = num_types(a, b, f"`{op}`")
+                if ty in SIGNED and op not in ("==", "!="):
+                    raise Unsupported(f"`{op}` on {ty}")
                 return f"({a} {op} {b})", "bool"
             if op in ("+", "-", "*", "/", "%"):
-                return f"({a} {op} {b})", "u64"
+                return arith(op, a, b), "u64"
         raise Unsupported(f"expression {e}")
 
-    INT_WIDTH = {"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8, "usize": 8, "isize": 8,
-                 "u128": 16, "i128": 16}
+    INT_WIDTH = {"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8, "usize": 8, "isize": 8}
 
     def int_width(self, e, env):
-        """Bytes of the integer type of `e`, when the model knows it (an argument, a record field, a
-        typed literal); 8 otherwise."""
+        """Bytes of the integer type of `e`: an argument or a record field."""
         ty = None
         if e[0] == "path" and len(e[1]) == 1 and e[1][0] in env["args"]:
             ty = env["args"][e[1][0]][1]
@@ -1293,12 +1390,9 @@ class Gen:
                 for fn, t, _ in self.T.layout(rec[0])[0]:
                     if fn == e[2]:
                         ty = t
-        elif e[0] == "int":
-            m = re.search(r"(u8|i8|u16|i16|u32|i32|u64|i64|u128|i128|usize|isize)$", str(e[1]))
-            ty = ("prim", m.group(1)) if m else None
         if ty and ty[0] == "prim" and ty[1] in self.INT_WIDTH:
             return self.INT_WIDTH[ty[1]]
-        return 8
+        raise Unsupported("to_le_bytes of anything but an argument or a field")
 
     def struct_at(self, e, env):
         """(struct type, context offset) when `e` names a struct value held in context cells: an
@@ -1332,7 +1426,7 @@ class Gen:
         if ty[0] == "prim":
             if ty[1] == "bool" and want == "bool":
                 return f"({cell(0)} != 0)", "bool"  # a `bool` cell holds 0 or 1
-            return cell(0), "u64"
+            return num_cell(cell(0), ty[1]), "u64"
         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
             return (cell(0), str(ty[2])), "bytes"
         if ty[0] == "string" or (ty[0] == "vec" and ty[1] == ("prim", "u8")):
@@ -1355,7 +1449,7 @@ class Gen:
             # `[u8; N]`: one cell, a pointer to its N bytes
             return (f"(← loadU64 ctx {off})", str(ty[2])), "bytes"
         if ty[0] == "prim":
-            return f"(← loadU64 ctx {off})", "u64"
+            return num_cell(f"(← loadU64 ctx {off})", ty[1]), "u64"
         raise Unsupported(f"argument {name}")
 
     def as_seed(self, s, env, pre):
@@ -1487,6 +1581,8 @@ class Gen:
                 out += self.check(ixn, name, "program", "invalidProgramId",
                                   f"  chkProgram {a} {' '.join(hx(x) for x in w)}")
         elif k == "Interface":
+            if inner != "TokenInterface":
+                raise Unsupported(f"Interface<{inner}>")
             out += self.check(ixn, name, "interface", "invalidProgramId", f"  chkTokenInterface {a}")
         elif k == "SystemAccount":
             out += self.check(ixn, name, "system-account", "accountNotSystemOwned", f"  chkSystemAccount {a}")
@@ -1506,6 +1602,8 @@ class Gen:
     def constraint(self, ixn, f, c, a, env):
         k, name = c["kind"], f["name"]
         P = self.p
+        if k in ("mut", "signer") and c.get("error"):
+            raise Unsupported(f"{k} @ {c['error']}")
         if k == "zeroed":
             rt = self.record_type(f)
             if P["zero"] == "0.14":
@@ -1685,8 +1783,8 @@ class Gen:
             return self.init_mint(ixn, f, c, a, env)
         if c["init_kind"] == "token":
             return self.init_token(ixn, f, c, a, env)
-        if c["init_kind"] != "program":
-            raise Unsupported(f"init of kind {c['init_kind']}")
+        if c["init_kind"] != "program" or c["args"].get("owner"):
+            raise Unsupported(f"init of kind {c['init_kind']}" + (" with an owner" if c["args"].get("owner") else ""))
         rt = self.record_type(f)
         if not rt:
             raise Unsupported(f"init of {f['kind']}<{f['inner']}>")
@@ -1817,7 +1915,10 @@ class Gen:
         payer = env["accounts"][c["payer"]]
         tok = self.tok_program(c, env)
         auth = self.acct_ref(c["args"]["authority"], env)
-        dec, _ = self.lower(Parser(c["args"]["decimals"]).parse(), env, [])
+        dec_pre = []
+        dec, _ = self.lower(Parser(c["args"]["decimals"]).parse(), env, dec_pre)
+        if dec_pre:
+            raise Unsupported(f"mint::decimals = {c['args']['decimals']}")
         out, signer = [], "0"
         sd = c.get("seeds")
         if sd and sd.get("program"):
@@ -1978,7 +2079,12 @@ class Gen:
                 env["bumps"][f["name"]] = lay["bump_" + f["name"]]
         for a in ix["args"]:
             env["args"][a["name"]] = (lay["arg_" + a["name"]], parse_ty(a["ty"]))
-        # `#[instruction(...)]` names the leading arguments (possibly differently)
+        # `#[instruction(...)]` decodes the leading arguments by position, under names of its own
+        for a2, a in zip(acc.get("ix_args") or [], ix["args"]):
+            if a2["ty"].replace(" ", "") != a["ty"].replace(" ", ""):
+                raise Unsupported(f"#[instruction({a2['name']}: {a2['ty']})] of `{ix['accounts']}` reads `{ix['name']}`'s `{a['name']}: {a['ty']}`")
+            if a2["name"] != a["name"] and a2["name"] in env["args"]:
+                raise Unsupported(f"#[instruction({a2['name']})] of `{ix['accounts']}` reads `{ix['name']}`'s `{a['name']}`, not its `{a2['name']}`")
         for a2, a in zip(acc.get("ix_args") or [], ix["args"]):
             env["args"].setdefault(a2["name"], env["args"][a["name"]])
         env["system"] = next((env["accounts"][f["name"]] for f in acc["fields"] if f["kind"] == "Program" and f["inner"] == "System"), "0")

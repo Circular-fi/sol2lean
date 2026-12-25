@@ -610,5 +610,17 @@
       "body": "transfer_tokens (& ctx . accounts . taker_token_account_b , & ctx . accounts . maker_token_account_b , & ctx . accounts . offer . token_b_wanted_amount , & ctx . accounts . token_mint_b , & ctx . accounts . taker , & ctx . accounts . token_program ,)"
     }
   },
+  "modules": [
+    "constants",
+    "error",
+    "escrow",
+    "instructions",
+    "make_offer",
+    "offer",
+    "refund_offer",
+    "shared",
+    "state",
+    "take_offer"
+  ],
   "logs": []
 }

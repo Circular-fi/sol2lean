@@ -2,7 +2,7 @@
 //! the same). Constraint order follows `codegen::accounts::constraints::linearize` of 1.2.2.
 
 use {
-    crate::model::*,
+    crate::{known, model::*},
     anchor_syn_12 as a,
     quote::ToTokens,
     std::{collections::BTreeMap, path::Path},
@@ -25,6 +25,51 @@ fn derives(attrs: &[syn::Attribute], name: &str) -> bool {
     attrs.iter().filter(|a| a.path().is_ident("derive")).any(|a| s(&a.meta).contains(name))
 }
 
+/// The item's `cfg` attribute, if any.
+fn cfg_of(attrs: &[syn::Attribute]) -> Option<String> {
+    attrs.iter().find(|a| a.path().is_ident("cfg")).map(|a| s(&a.meta))
+}
+fn test_only(attrs: &[syn::Attribute]) -> bool {
+    cfg_of(attrs).is_some_and(|c| c.replace(' ', "") == "cfg(test)")
+}
+/// Refuse the attributes of `what` that are neither inert nor in `known`.
+fn known_attrs(what: &str, attrs: &[syn::Attribute], known: &[&str]) -> anyhow::Result<()> {
+    for a in attrs {
+        let name = a.path().segments.last().map(|x| x.ident.to_string()).unwrap_or_default();
+        if name == "cfg_attr" && inert_cfg_attr(a) {
+            continue;
+        }
+        known::attr(what, &name, &s(&a.meta), known)?;
+    }
+    Ok(())
+}
+/// `#[cfg_attr(.., derive(Debug))]` and the like: nothing Anchor reads.
+fn inert_cfg_attr(a: &syn::Attribute) -> bool {
+    a.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated).is_ok_and(|ms| {
+        ms.iter().skip(1).all(|m| {
+            let text = s(m);
+            (m.path().is_ident("derive") && !["AnchorSerialize", "AnchorDeserialize", "InitSpace", "Accounts"].iter().any(|d| text.contains(d)))
+                || ["doc", "allow", "serde"].iter().any(|n| m.path().is_ident(n))
+        })
+    })
+}
+/// The attributes of a type's fields.
+fn known_fields(what: &str, fields: &syn::Fields, known: &[&str]) -> anyhow::Result<()> {
+    fields.iter().enumerate().try_for_each(|(i, f)| {
+        let name = f.ident.as_ref().map(|x| x.to_string()).unwrap_or(i.to_string());
+        known_attrs(&format!("field `{what}.{name}`"), &f.attrs, known)
+    })
+}
+/// The name of an account type; its generic arguments would not be in the model.
+fn named(p: &syn::TypePath) -> anyhow::Result<String> {
+    if let Some(syn::PathArguments::AngleBracketed(g)) = p.path.segments.last().map(|x| &x.arguments) {
+        if !g.args.iter().all(|x| matches!(x, syn::GenericArgument::Lifetime(_))) {
+            anyhow::bail!("account type `{}`: generic arguments are not supported", s(p));
+        }
+    }
+    Ok(last(p))
+}
+
 fn seeds(g: &a::ConstraintSeedsGroup) -> Seeds {
     let (list, expr) = match &g.seeds {
         a::SeedsExpr::List(l) => (Some(l.iter().map(s).collect()), None),
@@ -33,7 +78,13 @@ fn seeds(g: &a::ConstraintSeedsGroup) -> Seeds {
     Seeds { list, expr, bump: so(&g.bump), has_bump: true, program: so(&g.program_seed) }
 }
 
-fn constraints(c: &a::ConstraintGroup) -> Vec<Constraint> {
+/// Every field of the parsed groups is named, without `..`: a constraint that a newer anchor-syn
+/// adds stops the build of this crate instead of being dropped.
+fn constraints(c: &a::ConstraintGroup) -> anyhow::Result<Vec<Constraint>> {
+    let a::ConstraintGroup {
+        init: _, zeroed: _, mutable: _, dup: _, signer: _, owner: _, rent_exempt: _, seeds: _, executable: _, has_one: _, raw: _, close: _,
+        address: _, associated_token: _, token_account: _, mint: _, realloc: _,
+    } = c;
     let mut out = vec![];
     if c.zeroed.is_some() {
         out.push(Constraint::Zeroed);
@@ -63,7 +114,17 @@ fn constraints(c: &a::ConstraintGroup) -> Vec<Constraint> {
                 }
                 "associated_token"
             }
-            a::InitKind::Mint { owner, freeze_authority, decimals, token_program, .. } => {
+            a::InitKind::Mint {
+                owner, freeze_authority, decimals, token_program,
+                group_pointer_authority, group_pointer_group_address, group_member_pointer_authority, group_member_pointer_member_address,
+                metadata_pointer_authority, metadata_pointer_metadata_address, close_authority, permanent_delegate,
+                transfer_hook_authority, transfer_hook_program_id, pausable_authority,
+            } => {
+                no_extension(&[
+                    group_pointer_authority, group_pointer_group_address, group_member_pointer_authority, group_member_pointer_member_address,
+                    metadata_pointer_authority, metadata_pointer_metadata_address, close_authority, permanent_delegate,
+                    transfer_hook_authority, transfer_hook_program_id, pausable_authority,
+                ])?;
                 args.insert("authority".into(), s(owner));
                 args.insert("decimals".into(), s(decimals));
                 if let Some(f) = freeze_authority {
@@ -127,6 +188,17 @@ fn constraints(c: &a::ConstraintGroup) -> Vec<Constraint> {
         out.push(Constraint::TokenAccount { mint: so(&t.mint), authority: so(&t.authority), token_program: so(&t.token_program) });
     }
     if let Some(m) = &c.mint {
+        let a::ConstraintTokenMintGroup {
+            decimals: _, mint_authority: _, freeze_authority: _, token_program: _,
+            group_pointer_authority, group_pointer_group_address, group_member_pointer_authority, group_member_pointer_member_address,
+            metadata_pointer_authority, metadata_pointer_metadata_address, close_authority, permanent_delegate,
+            transfer_hook_authority, transfer_hook_program_id, pausable_authority,
+        } = m;
+        no_extension(&[
+            group_pointer_authority, group_pointer_group_address, group_member_pointer_authority, group_member_pointer_member_address,
+            metadata_pointer_authority, metadata_pointer_metadata_address, close_authority, permanent_delegate,
+            transfer_hook_authority, transfer_hook_program_id, pausable_authority,
+        ])?;
         let mut args = BTreeMap::new();
         for (k, v) in [
             ("decimals", &m.decimals),
@@ -140,7 +212,14 @@ fn constraints(c: &a::ConstraintGroup) -> Vec<Constraint> {
         }
         out.push(Constraint::Mint { args });
     }
-    out
+    Ok(out)
+}
+
+fn no_extension(exts: &[&Option<syn::Expr>]) -> anyhow::Result<()> {
+    if let Some(e) = exts.iter().find_map(|e| e.as_ref()) {
+        anyhow::bail!("`extensions::` constraint of a mint (`{}`) is not supported", s(e));
+    }
+    Ok(())
 }
 
 /// `use … as Alias` renames in the crate: alias → the name it renames. An alias given two
@@ -160,35 +239,35 @@ fn use_renames(tree: &syn::UseTree, out: &mut std::collections::BTreeMap<String,
     }
 }
 
-fn field(af: &a::AccountField, aliases: &std::collections::BTreeMap<String, Option<String>>) -> Field {
-    let field = field_raw(af);
+fn field(af: &a::AccountField, aliases: &std::collections::BTreeMap<String, Option<String>>) -> anyhow::Result<Field> {
+    let field = field_raw(af)?;
     // `InterfaceAccount<'info, Token2022Mint>` with `use token_interface::Mint as Token2022Mint`
     let inner = field.inner.map(|i| aliases.get(&i).cloned().flatten().unwrap_or(i));
-    Field { inner, ..field }
+    Ok(Field { inner, ..field })
 }
 
-fn field_raw(af: &a::AccountField) -> Field {
-    match af {
+fn field_raw(af: &a::AccountField) -> anyhow::Result<Field> {
+    Ok(match af {
         a::AccountField::CompositeField(c) => Field {
             name: c.ident.to_string(),
             kind: "Composite".into(),
             inner: Some(c.symbol.clone()),
             boxed: false,
             optional: false,
-            constraints: constraints(&c.constraints),
+            constraints: constraints(&c.constraints)?,
         },
         a::AccountField::Field(f) => {
             let (kind, inner, boxed) = match &f.ty {
                 a::Ty::AccountInfo => ("AccountInfo", None, false),
                 a::Ty::UncheckedAccount => ("UncheckedAccount", None, false),
-                a::Ty::AccountLoader(t) => ("AccountLoader", Some(last(&t.account_type_path)), false),
+                a::Ty::AccountLoader(t) => ("AccountLoader", Some(named(&t.account_type_path)?), false),
                 a::Ty::Sysvar(t) => ("Sysvar", Some(format!("{t:?}")), false),
-                a::Ty::Account(t) => ("Account", Some(last(&t.account_type_path)), t.boxed),
-                a::Ty::LazyAccount(t) => ("LazyAccount", Some(last(&t.account_type_path)), false),
+                a::Ty::Account(t) => ("Account", Some(named(&t.account_type_path)?), t.boxed),
+                a::Ty::LazyAccount(t) => ("LazyAccount", Some(named(&t.account_type_path)?), false),
                 a::Ty::Migration(t) => ("Migration", Some(last(&t.to_type_path)), false),
                 a::Ty::Program(t) => ("Program", Some(last(&t.account_type_path)), false),
-                a::Ty::Interface(t) => ("Interface", Some(last(&t.account_type_path)), false),
-                a::Ty::InterfaceAccount(t) => ("InterfaceAccount", Some(last(&t.account_type_path)), t.boxed),
+                a::Ty::Interface(t) => ("Interface", Some(named(&t.account_type_path)?), false),
+                a::Ty::InterfaceAccount(t) => ("InterfaceAccount", Some(named(&t.account_type_path)?), t.boxed),
                 a::Ty::Signer => ("Signer", None, false),
                 a::Ty::SystemAccount => ("SystemAccount", None, false),
                 a::Ty::ProgramData => ("ProgramData", None, false),
@@ -199,10 +278,10 @@ fn field_raw(af: &a::AccountField) -> Field {
                 inner,
                 boxed,
                 optional: f.is_optional,
-                constraints: constraints(&f.constraints),
+                constraints: constraints(&f.constraints)?,
             }
         }
-    }
+    })
 }
 
 fn args_of(inputs: impl Iterator<Item = syn::FnArg>) -> Vec<Arg> {
@@ -255,14 +334,37 @@ fn single_expr_fn(sig: &syn::Signature, block: &syn::Block) -> Option<Fn> {
     }
 }
 
+/// The discriminator namespace of `#[account("ns")]` (Anchor's own `IdlAccount`: "internal"). Any
+/// other argument than `zero_copy` changes what the model says (`discriminator = ..`).
+fn namespace(what: &str, attrs: &[syn::Attribute]) -> anyhow::Result<Option<String>> {
+    for x in attrs.iter().filter(|x| ["account", "event"].iter().any(|n| x.path().is_ident(n)) && !matches!(x.meta, syn::Meta::Path(_))) {
+        if let (true, Ok(l)) = (x.path().is_ident("account"), x.parse_args::<syn::LitStr>()) {
+            return Ok(Some(l.value()));
+        }
+        let args = x.meta.require_list().map(|l| l.tokens.to_string().replace(' ', "")).unwrap_or_default();
+        if !["", "zero_copy", "zero_copy(unsafe)"].contains(&args.as_str()) {
+            anyhow::bail!("{what}: #[{}] is not supported", s(&x.meta));
+        }
+    }
+    Ok(None)
+}
+
 pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
     let ctx = a::parser::context::CrateContext::parse(lib_rs)?;
     let mut m = Model { anchor: anchor.into(), parser: "anchor-syn 1.2.2".into(), ..Default::default() };
     let mut aliases = std::collections::BTreeMap::new();
     for module in ctx.modules() {
         for item in module.items() {
-            if let syn::Item::Use(u) = item {
-                use_renames(&u.tree, &mut aliases);
+            match item {
+                syn::Item::Use(u) => use_renames(&u.tree, &mut aliases),
+                // the parser reads every module, whatever its `cfg`
+                syn::Item::Mod(md) if !test_only(&md.attrs) => {
+                    if let Some(c) = cfg_of(&md.attrs) {
+                        anyhow::bail!("module `{}` is declared under #[{c}]: the model does not know the build's features", md.ident);
+                    }
+                    m.modules.insert(md.ident.to_string());
+                }
+                _ => {}
             }
         }
     }
@@ -272,7 +374,16 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 syn::Item::Mod(md) if has_attr(&md.attrs, "program") => {
                     let p = a::parser::program::parse(md.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
                     m.name = p.name.to_string();
+                    let a::Program { ixs: _, name: _, docs: _, program_mod: _, fallback_fn, program_args: _ } = &p;
+                    if fallback_fn.is_some() {
+                        anyhow::bail!("`{}`: a `fallback` function is not supported", p.name);
+                    }
                     for ix in &p.ixs {
+                        let a::Ix { raw_method, ident, docs: _, cfgs: _, args: _, returns: _, anchor_ident: _, overrides } = ix;
+                        if overrides.is_some() {
+                            anyhow::bail!("instruction `{ident}`: #[instruction(discriminator = ..)] is not supported");
+                        }
+                        known_attrs(&format!("instruction `{ident}`"), &raw_method.attrs, known::HANDLER)?;
                         m.instructions.push(Instruction {
                             name: ix.ident.to_string(),
                             args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None, max_len_src: None }).collect(),
@@ -286,7 +397,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                         for it in &im.items {
                             if let syn::ImplItem::Fn(f) = it {
                                 if let Some(x) = single_expr_fn(&f.sig, &f.block) {
-                                    m.fns.insert(format!("{ty}::{}", f.sig.ident), x);
+                                    known::put(&mut m.fns, &mut m.ambiguous, format!("{ty}::{}", f.sig.ident), x, cfg_of(&f.attrs).or(cfg_of(&im.attrs)));
                                 }
                             }
                         }
@@ -294,19 +405,39 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 }
                 syn::Item::Fn(f) => {
                     if let Some(x) = single_expr_fn(&f.sig, &f.block) {
-                        m.fns.insert(f.sig.ident.to_string(), x);
+                        known::put(&mut m.fns, &mut m.ambiguous, f.sig.ident.to_string(), x, cfg_of(&f.attrs));
                     }
-                }
-                syn::Item::Macro(mc) if mc.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") => {
-                    let lit: syn::LitStr = mc.mac.parse_body()?;
-                    m.program_id = lit.value();
                 }
                 _ => {}
             }
         }
     }
-    for st in ctx.structs() {
+    // `crate::ID` is the root module's `declare_id!`. None that is certain (several, or one under a
+    // `cfg`): left empty, and the generator asks for `--program-id`.
+    let ids = |items: &mut dyn Iterator<Item = &syn::Item>| -> anyhow::Result<Vec<Option<String>>> {
+        let mut out = vec![];
+        for item in items {
+            if let syn::Item::Macro(mc) = item {
+                if mc.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") && !test_only(&mc.attrs) {
+                    out.push(cfg_of(&mc.attrs).is_none().then(|| mc.mac.parse_body::<syn::LitStr>().map(|l| l.value())).transpose()?);
+                }
+            }
+        }
+        Ok(out)
+    };
+    let mut found = ids(&mut ctx.root_module().items())?;
+    if found.is_empty() {
+        for module in ctx.modules() {
+            found.extend(ids(&mut module.items())?);
+        }
+    }
+    if let [Some(id)] = found.as_slice() {
+        m.program_id = id.clone();
+    }
+    for st in ctx.structs().filter(|st| !test_only(&st.attrs)) {
         if derives(&st.attrs, "Accounts") {
+            known_attrs(&format!("accounts struct `{}`", st.ident), &st.attrs, known::ACCOUNTS)?;
+            known_fields(&st.ident.to_string(), &st.fields, known::ACCOUNTS_FIELD)?;
             let acc = a::parser::accounts::parse(st).map_err(|e| anyhow::anyhow!("{}: {e}", st.ident))?;
             let ix_args = st
                 .attrs
@@ -315,25 +446,32 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 .map(|x| x.parse_args_with(syn::punctuated::Punctuated::<syn::FnArg, syn::Token![,]>::parse_terminated))
                 .transpose()?
                 .map(|p| args_of(p.into_iter()));
-            m.accounts.insert(st.ident.to_string(), AccountsStruct { ix_args, fields: acc.fields.iter().map(|f| field(f, &aliases)).collect() });
+            let fields = acc.fields.iter().map(|f| field(f, &aliases)).collect::<anyhow::Result<_>>()?;
+            if m.accounts.insert(st.ident.to_string(), AccountsStruct { ix_args, fields }).is_some() {
+                anyhow::bail!("accounts struct `{}` is declared several times", st.ident);
+            }
         } else {
             let attr = ["account", "event", "zero_copy"].iter().find(|n| has_attr(&st.attrs, n)).map(|x| x.to_string());
             if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {
-                // `#[account("internal")]` (Anchor's own IdlAccount)
-                let namespace = st
-                    .attrs
-                    .iter()
-                    .find(|a| a.path().is_ident("account"))
-                    .and_then(|a| a.parse_args::<syn::LitStr>().ok())
-                    .map(|l| l.value());
+                let what = format!("type `{}`", st.ident);
+                known_attrs(&what, &st.attrs, known::TYPE)?;
+                known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
+                let namespace = namespace(&what, &st.attrs)?;
                 m.types.push(TypeDef { namespace, name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None });
             }
         }
     }
-    for en in ctx.enums() {
+    for en in ctx.enums().filter(|en| !test_only(&en.attrs)) {
         if has_attr(&en.attrs, "error_code") {
+            known_attrs(&format!("error enum `{}`", en.ident), &en.attrs, known::ERROR_ENUM)?;
+            if let Some(x) = en.attrs.iter().find(|x| x.path().is_ident("error_code") && !matches!(x.meta, syn::Meta::Path(_))) {
+                anyhow::bail!("error enum `{}`: #[{}] is not supported", en.ident, s(&x.meta));
+            }
+            if let Some(first) = &m.errors {
+                anyhow::bail!("two #[error_code] enums, `{}` and `{}`: only one is supported", first.name, en.ident);
+            }
             let mut e = en.clone();
-            let offset = 6000; // `#[error_code(offset = …)]` is not used by the programs here
+            let offset = 6000;
             let err = a::parser::error::parse(&mut e, None)?;
             m.errors = Some(Errors {
                 name: en.ident.to_string(),
@@ -341,6 +479,11 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 codes: err.codes.iter().map(|c| ErrorCode { name: c.ident.to_string(), code: offset + c.id, msg: c.msg.clone() }).collect(),
             });
         } else if derives(&en.attrs, "AnchorSerialize") || derives(&en.attrs, "AnchorDeserialize") {
+            known_attrs(&format!("type `{}`", en.ident), &en.attrs, known::TYPE)?;
+            for v in &en.variants {
+                known_attrs(&format!("variant `{}::{}`", en.ident, v.ident), &v.attrs, known::VARIANT)?;
+                known_fields(&format!("{}::{}", en.ident, v.ident), &v.fields, known::FIELD)?;
+            }
             m.types.push(TypeDef {
                 namespace: None,
                 name: en.ident.to_string(),
@@ -352,10 +495,10 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
         }
     }
     for c in ctx.consts() {
-        m.consts.insert(c.ident.to_string(), Const { ty: s(&c.ty), expr: s(&c.expr) });
+        known::put(&mut m.consts, &mut m.ambiguous, c.ident.to_string(), Const { ty: s(&c.ty), expr: s(&c.expr) }, cfg_of(&c.attrs));
     }
     for (ty, c) in ctx.impl_consts() {
-        m.consts.insert(format!("{ty}::{}", c.ident), Const { ty: s(&c.ty), expr: s(&c.expr) });
+        known::put(&mut m.consts, &mut m.ambiguous, format!("{ty}::{}", c.ident), Const { ty: s(&c.ty), expr: s(&c.expr) }, cfg_of(&c.attrs));
     }
     // `#[max_len(MAX_X)]`: resolved now that the constants are known (left out when one is not)
     let consts = m.consts.clone();

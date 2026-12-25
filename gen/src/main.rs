@@ -4,6 +4,7 @@
 //! version-independent JSON model: instructions, accounts structs with their constraints in the
 //! order the version's codegen checks them, Borsh types, errors, constants.
 
+mod known;
 mod model;
 mod v014;
 mod v12;
@@ -68,6 +69,7 @@ fn main() -> anyhow::Result<()> {
         _ => v12::model(&lib, &anchor)?,
     };
     let mut m = m;
+    known::unique_names(&m)?;
     m.anchor_lock = anchor_lock(&dir, &anchor);
     m.logs = msg_formats(&dir.join("src"));
     let json = serde_json::to_string_pretty(&m)?;

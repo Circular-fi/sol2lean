@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Unit tests of tools/s2l_gen.py: what it refuses and what it still translates.
+Run: python3 -I tools/test_s2l_gen.py. The constructs themselves are compared with Anchor's
+ELFs by scripts/gen-cases.sh."""
+import os, sys, unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from s2l_gen import Gen, Num, Parser, Unsupported, anchor_of, arith, num_cell, parse_ty, profile_of
+
+PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
+
+
+def lower(expr, fields="n: u64, k: u8, w: u16, d: i64, big: u128, f: f64, v: Vec < u8 >", **model):
+    """`expr` as a constraint on an account record `s` with these fields."""
+    fs = [dict(zip(("name", "ty"), x.strip().split(": "))) for x in fields.split(",")]
+    g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {},
+             "types": [{"name": "S", "attr": "account", "init_space": True, "fields": fs, "variants": None}], **model}, "T")
+    env = {"accounts": {"s": "a0"}, "records": {"s": ("S", 8)}, "args": {}, "fields": []}
+    return g.lower(Parser(expr).parse(), env, [], want="bool")[0]
+
+
+class Refusals(unittest.TestCase):
+    def refused(self, reason, f, *a, **k):
+        with self.assertRaises(Unsupported) as e:
+            f(*a, **k)
+        self.assertIn(reason, str(e.exception))
+
+    def test_versions(self):
+        of = lambda v, lock=None: profile_of(anchor_of({"anchor": v, "anchor_lock": lock}))
+        self.assertEqual(of("1.0.0"), "1.2")
+        self.assertEqual(of("1", "1.2.2"), "1.2")
+        for v in ("1.3.0", "1.2.3", "2.0.0", "0.26.0"):  # with or without a lock
+            for lock in (None, v):
+                self.assertRaises(SystemExit, of, v, lock)
+
+    def test_arithmetic_that_can_panic(self):
+        for e in ("s.n + 1 > 0", "s.n - 1 > 0", "s.n * 2 > 0", "s.k + 1 > 0", "s.k - s.k == 0"):
+            self.refused("can overflow", lower, e)
+        for e in ("7 / s.n == 0", "7 % s.n == 0"):
+            self.refused("divisor can be zero", lower, e)
+
+    def test_arithmetic_that_cannot(self):
+        for e in ("s.n / 2 > 0", "s.n % 10 == 0", "8 + 32 == 40", "s.v.len() + 8 <= 64", "s.k / 2 + 100 < 200"):
+            lower(e)
+        self.assertEqual((arith("%", Num("x", "u8"), Num("10", None, 10, 10)).hi), 9)
+
+    def test_types_a_uint64_does_not_model(self):
+        for t in ("u128", "i128", "f32", "f64"):
+            self.refused(t, num_cell, "x", t)
+        for e in ("s.big > 5", "s.big == s.big"):
+            self.refused("u128", lower, e)
+        self.refused("f64", lower, "s.f > s.f")
+        self.refused("i64", lower, "s.d > 0")
+        lower("s.d == s.d")
+
+    def test_literals(self):
+        for lit in ("0xff", "0b11", "0o17", "1e3"):
+            self.refused("literal", lower, f"s.n == {lit}")
+        self.assertIn("1000", lower("s.n == 1_000u64"))
+
+    def test_names(self):
+        fee = {"FEE": {"ty": "u64", "expr": "100"}, "MAX": {"ty": "u64", "expr": "5"}}
+        self.assertIn("100", lower("s.n > a::FEE", consts=fee, modules=["a"]))
+        self.assertIn("100", lower("s.n > crate::a::FEE", consts=fee, modules=["a"]))
+        self.refused("name other::FEE", lower, "s.n > other::FEE", consts=fee, modules=["a"])
+        self.refused("name Pool::FEE", lower, "s.n > Pool::FEE", consts=fee, modules=["a"])
+        self.refused("primitive", lower, "s.n < u64::MAX", consts=fee, modules=[])
+        self.refused("several times", lower, "s.n > a::FEE", ambiguous={"FEE": "declared several times"}, modules=["a"])
+
+    def test_types(self):
+        self.assertEqual(parse_ty("Option < [u8 ; 32] >"), ("opt", ("arr", ("prim", "u8"), 32)))
+        for t in ("(u64 , u64)", "Wrapper < u64 >", "[u8 ; LEN]", "BTreeMap < u64 , u64 >"):
+            self.refused("type", parse_ty, t)
+
+
+if __name__ == "__main__":
+    unittest.main()

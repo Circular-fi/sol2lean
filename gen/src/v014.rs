@@ -2,7 +2,7 @@
 //! Constraint order follows `codegen::accounts::constraints::linearize` of 0.14.0.
 
 use {
-    crate::model::*,
+    crate::{known, model::*},
     anchor_syn_014 as a,
     quote::ToTokens,
     std::{collections::BTreeMap, path::Path},
@@ -20,6 +20,20 @@ fn has_attr(attrs: &[syn::Attribute], name: &str) -> bool {
 }
 fn derives(attrs: &[syn::Attribute], name: &str) -> bool {
     attrs.iter().filter(|a| a.path.is_ident("derive")).any(|a| s(&a.tokens).contains(name))
+}
+
+/// Refuse the attributes of `what` that are neither inert nor in `known` (`cfg` included).
+fn known_attrs(what: &str, attrs: &[syn::Attribute], known: &[&str]) -> anyhow::Result<()> {
+    attrs.iter().try_for_each(|a| {
+        let name = a.path.segments.last().map(|x| x.ident.to_string()).unwrap_or_default();
+        known::attr(what, &name, &format!("{name}{}", a.tokens), known)
+    })
+}
+fn known_fields(what: &str, fields: &syn::Fields, known: &[&str]) -> anyhow::Result<()> {
+    fields.iter().try_for_each(|f| known_attrs(&format!("field `{what}.{}`", f.ident.as_ref().map(|x| x.to_string()).unwrap_or_default()), &f.attrs, known))
+}
+fn test_only(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|a| a.path.is_ident("cfg") && a.tokens.to_string().replace(' ', "") == "(test)")
 }
 
 fn seeds(g: &a::ConstraintSeedsGroup) -> Seeds {
@@ -141,7 +155,12 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 syn::Item::Mod(md) if has_attr(&md.attrs, "program") => {
                     let p = a::parser::program::parse(md.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
                     m.name = p.name.to_string();
+                    let a::Program { state, ixs: _, name: _, program_mod: _, fallback_fn } = &p;
+                    if state.is_some() || fallback_fn.is_some() {
+                        anyhow::bail!("`{}`: a `#[state]` or a `fallback` function is not supported", p.name);
+                    }
                     for ix in &p.ixs {
+                        known_attrs(&format!("instruction `{}`", ix.ident), &ix.raw_method.attrs, known::HANDLER)?;
                         m.instructions.push(Instruction {
                             name: ix.ident.to_string(),
                             args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None, max_len_src: None }).collect(),
@@ -149,8 +168,16 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                         });
                     }
                 }
+                syn::Item::Mod(md) if !test_only(&md.attrs) => {
+                    known_attrs(&format!("module `{}`", md.ident), &md.attrs, &["macro_use", "path"])?;
+                    m.modules.insert(md.ident.to_string());
+                }
                 syn::Item::Macro(mc) if mc.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") => {
+                    known_attrs("`declare_id!`", &mc.attrs, &[])?;
                     let lit: syn::LitStr = mc.mac.parse_body()?;
+                    if !m.program_id.is_empty() && m.program_id != lit.value() {
+                        anyhow::bail!("several `declare_id!`");
+                    }
                     m.program_id = lit.value();
                 }
                 _ => {}
@@ -159,6 +186,8 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
     }
     for st in ctx.structs() {
         if derives(&st.attrs, "Accounts") {
+            known_attrs(&format!("accounts struct `{}`", st.ident), &st.attrs, known::ACCOUNTS)?;
+            known_fields(&st.ident.to_string(), &st.fields, known::ACCOUNTS_FIELD)?;
             let acc = a::parser::accounts::parse(st).map_err(|e| anyhow::anyhow!("{}: {e}", st.ident))?;
             let ix_args = st.attrs.iter().find(|x| x.path.is_ident("instruction")).map(|x| {
                 x.parse_args_with(syn::punctuated::Punctuated::<syn::FnArg, syn::Token![,]>::parse_terminated)
@@ -168,12 +197,18 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
         } else {
             let attr = ["account", "event", "associated", "state"].iter().find(|n| has_attr(&st.attrs, n)).map(|x| x.to_string());
             if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {
+                known_attrs(&format!("type `{}`", st.ident), &st.attrs, known::TYPE)?;
+                known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
                 m.types.push(TypeDef { namespace: None, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None });
             }
         }
     }
     for en in ctx.enums() {
         if has_attr(&en.attrs, "error") {
+            known_attrs(&format!("error enum `{}`", en.ident), &en.attrs, known::ERROR_ENUM)?;
+            if m.errors.is_some() || en.attrs.iter().any(|x| x.path.is_ident("error") && !x.tokens.is_empty()) {
+                anyhow::bail!("error enum `{}`: a second #[error] enum, or one with arguments, is not supported", en.ident);
+            }
             let mut e = en.clone();
             let offset = 300; // 0.14: `#[error]` codes start at ERROR_CODE_OFFSET = 300
             let err = a::parser::error::parse(&mut e, None);

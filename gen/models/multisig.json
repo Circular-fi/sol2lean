@@ -387,5 +387,8 @@
   },
   "consts": {},
   "fns": {},
+  "modules": [
+    "multisig"
+  ],
   "logs": []
 }
