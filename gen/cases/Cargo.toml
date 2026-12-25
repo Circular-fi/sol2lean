@@ -9,6 +9,7 @@ members = [
     "cfg_instruction",
     "checked_arith",
     "custom_interface",
+    "double_realloc",
     "error_enums",
     "error_offset",
     "event_cpi",

@@ -1219,6 +1219,10 @@ class Gen:
             if any(c["kind"] == "seeds" or (c["kind"] == "init" and c.get("seeds")) for c in f["constraints"]):
                 lay["bump_" + f["name"]] = off
                 off += 8
+        resized = [f["name"] for f in acc["fields"] if any(c["kind"] == "realloc" for c in f["constraints"])]
+        for name in resized if len(resized) > 1 else []:  # 1 once this field's `realloc` changed the size
+            lay["resized_" + name] = off
+            off += 8
         return lay, off
 
     def record_type(self, f):
@@ -1801,6 +1805,8 @@ class Gen:
         if k in ("mut", "signer") and c.get("error"):  # `mut @ MyError::Variant`: the same test, the program's error
             test = {"mut": "isWritable", "signer": "isSigner"}[k]
             return self.check(ixn, name, k, "custom", f"  SolanaM.require (← AccountView.{test} {a}) {self.user_err(c['error'])}")
+        if k == "dup":  # leaves the field out of the duplicate-mutable check (`validate_ix`)
+            return []
         if k == "zeroed":
             rt = self.record_type(f)
             if P["zero"] == "0.14":
@@ -1927,7 +1933,17 @@ class Gen:
             pre = []
             sp, _ = self.lower(Parser(self.rust_sizes(c["space"])).parse(), env, pre)
             payer = env["accounts"][c["payer"]]
-            return self.check(ixn, name, "realloc", "accountReallocExceedsLimit/…", pre + [f"  {self.p['realloc_fn']} {env['system']} {payer} {a} ({sp})"])
+            run = f"  {self.p['realloc_fn']} {env['system']} {payer} {a}"
+            cells = env["resized"]
+            if name not in cells:
+                return self.check(ixn, name, "realloc", "accountReallocExceedsLimit/…", pre + [f"{run} ({sp})"])
+            # several `realloc` fields: not again the account an earlier one resized
+            once = []
+            for o in list(cells)[:list(cells).index(name)]:
+                once += [f"  if (← loadU64 ctx {cells[o]}) == 1 then",
+                         f"    requireA (!(← pubkeyEq (AccountView.keyPtr {a}) (AccountView.keyPtr {env['accounts'][o]}))) {self.err('accountDuplicateReallocs')}"]
+            return self.check(ixn, name, "realloc", "accountDuplicateReallocs/accountReallocExceedsLimit/…", once + pre + [
+                f"  let space := {sp}", f"  storeU64 ctx {cells[name]} (if (← AccountView.dataLen {a}) == space then 0 else 1)", f"{run} space"])
         if k == "seeds":
             pre = []
             seeds = c["list"]
@@ -2266,7 +2282,7 @@ class Gen:
         n = camel(ix["name"])
         acc = self.m["accounts"][ix["accounts"]]
         lay, _ = self.ctx_layout(ix)
-        env = {"accounts": {}, "records": {}, "args": {}, "bumps": {}, "fields": acc["fields"]}
+        env = {"accounts": {}, "records": {}, "args": {}, "bumps": {}, "resized": {}, "fields": acc["fields"]}
         for i, f in enumerate(acc["fields"]):
             env["accounts"][f["name"]] = f"a{i}"
             rt = self.record_type(f)
@@ -2274,6 +2290,8 @@ class Gen:
                 env["records"][f["name"]] = (rt, lay[f["name"] + "Rec"])
             if "bump_" + f["name"] in lay:
                 env["bumps"][f["name"]] = lay["bump_" + f["name"]]
+            if "resized_" + f["name"] in lay:
+                env["resized"][f["name"]] = lay["resized_" + f["name"]]
         # `#[instruction(...)]` decodes the leading arguments by position, under names of its own: the
         # only ones the constraints see
         seen = acc.get("ix_args") or []
