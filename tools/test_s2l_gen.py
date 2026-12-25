@@ -99,6 +99,16 @@ class Refusals(unittest.TestCase):
             self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": ty}))
         self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": "Vec < S >"}))
 
+    def test_vectors(self):
+        s = lambda ty: {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "v", "ty": ty}], "variants": None}
+        inner = [{"name": "E", "attr": None, "init_space": False, "fields": [], "variants": [["A", []], ["B", []]]},
+                 {"name": "Flag", "attr": None, "init_space": False, "fields": [{"name": "b", "ty": "bool"}], "variants": None},
+                 {"name": "Bytes", "attr": None, "init_space": False, "fields": [{"name": "b", "ty": "Vec < u8 >"}], "variants": None}]
+        lean = lambda ty: program([("a", "Account", "S")], types=[s(ty), *inner]).types_lean()
+        self.assertIn("Flag.skipN r err n", lean("Vec < Flag >"))
+        for ty in ("Vec < E >", "Vec < Bytes >", "Vec < Option < u8 > >"):  # no `skipN` to read them
+            self.refused("vector", lean, ty)
+
     def test_anchor_syn(self):
         with_features("0.32.1", anchor_lock="0.32.1", anchor_syn="0.32.3")  # the same code
         for lang, syn in (("1.0.0", "1.2.2"), ("1.1.2", "1.2.0"), ("0.30.1", "0.31.0")):

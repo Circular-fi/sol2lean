@@ -1310,7 +1310,7 @@ class Gen:
             if f is not None and not self.T.validates(el):
                 return [f"  let n ← rdU32 {r} err", f"  let p ← rdBytes {r} ({f} * n) err",
                         f"  storeU64 ({dst}) 0 p", f"  storeU64 ({dst}) 8 n", f"  storeU64 ({dst}) 16 ({f} * n)"]
-            if el[0] == "named":
+            if el[0] == "named" and self.T.named(el[1])["variants"] is None and self.T.validates(el):  # what has a `skipN`
                 return [f"  let n ← rdU32 {r} err", f"  let p ← loadU64 {r} 0", f"  {el[1]}.skipN {r} err n",
                         f"  storeU64 ({dst}) 0 p", f"  storeU64 ({dst}) 8 n",
                         f"  storeU64 ({dst}) 16 ((← loadU64 {r} 0) - p)"]
