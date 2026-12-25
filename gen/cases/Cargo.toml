@@ -33,6 +33,7 @@ members = [
     "tuple_field",
     "wide_ints",
     "wrapping_arith",
+    "zero_copy",
 ]
 
 [profile.release]

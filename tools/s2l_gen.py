@@ -1368,7 +1368,9 @@ class Gen:
         return lay, off
 
     def record_type(self, f):
-        if f["kind"] in ("Account", "ProgramAccount", "AccountLoader") and f["inner"] in {t["name"] for t in self.acct_types()}:
+        if f["kind"] == "AccountLoader":
+            raise Unsupported(f"AccountLoader<{f['inner']}> (a zero-copy account has Rust's memory layout, not Borsh's)")
+        if f["kind"] in ("Account", "ProgramAccount") and f["inner"] in {t["name"] for t in self.acct_types()}:
             return f["inner"]
         if f["kind"] == "Account" and self.T.defs.get(f["inner"], {}).get("attr") == "builtin":
             return f["inner"]
@@ -2526,8 +2528,7 @@ class Gen:
         L.append("")
         L = pre_defs + L
         # exit: re-serialize every `mut` / `init` record, in field order. From Anchor 0.27,
-        # `Account::exit` / `AccountLoader::exit` skip an account the handler closed (`is_closed`:
-        # System-owned, no data); 0.14's `ProgramAccount::exit` always serializes.
+        # `Account::exit` skips an account the handler closed (`is_closed`: System-owned, no data); 0.14's `ProgramAccount::exit` always serializes.
         L.append(f"/-- `{ix['accounts']}::exit`: serialize every mutable account record, in field order. -/")
         L.append(f"@[noinline] def exit{n} (ctx : Ptr) : SolanaM Unit := do")
         ex = []
