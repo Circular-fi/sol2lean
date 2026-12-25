@@ -129,7 +129,7 @@ fn cases() -> Vec<Case> {
         c("module_consts", "go", "500 > a::FEE", ix("go", &[]), Acc::State(n(500)), "accepted", Refused("declared several times with different values")),
         c("module_consts", "go", "50 > a::FEE (100), b::FEE = 1", ix("go", &[]), Acc::State(n(50)), "Custom(2003)", Refused("declared several times with different values")),
         c("error_enums", "go", "ErrA::Small, not ErrB::Small", ix("go", &[]), Acc::State(n(0)), "Custom(6000)", Refused("two #[error_code] enums")),
-        c("error_offset", "go", "offset 500", ix("go", &[]), Acc::State(n(0)), "Custom(501)", Refused("#[error_code (offset = 500)]")),
+        c("error_offset", "go", "offset 500", ix("go", &[]), Acc::State(n(0)), "Custom(501)", Equal),
         c("float_order", "go", "-1.0 > 1.0", ix("go", &[]), Acc::State(s(&[&(-1f64).to_le_bytes(), &1f64.to_le_bytes()])), "Custom(2003)", Refused("a value of type f64")),
         c("tuple_field", "go", "((1, 2), 3): n == 3", ix("go", &[]), Acc::State(s(&[&one, &2u64.to_le_bytes(), &3u64.to_le_bytes()])), "accepted", Refused("type (u64 , u64)")),
         c("mut_error", "go", "writable", ix("go", &[]), Acc::State(n(5)), "accepted", Equal),

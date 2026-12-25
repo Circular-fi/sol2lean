@@ -464,15 +464,17 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
     for en in ctx.enums().filter(|en| !test_only(&en.attrs)) {
         if has_attr(&en.attrs, "error_code") {
             known_attrs(&format!("error enum `{}`", en.ident), &en.attrs, known::ERROR_ENUM)?;
-            if let Some(x) = en.attrs.iter().find(|x| x.path().is_ident("error_code") && !matches!(x.meta, syn::Meta::Path(_))) {
-                anyhow::bail!("error enum `{}`: #[{}] is not supported", en.ident, s(&x.meta));
-            }
             if let Some(first) = &m.errors {
                 anyhow::bail!("two #[error_code] enums, `{}` and `{}`: only one is supported", first.name, en.ident);
             }
             let mut e = en.clone();
-            let offset = 6000;
+            // `#[error_code(offset = N)]`, or Anchor's ERROR_CODE_OFFSET
+            let args = en.attrs.iter().find(|x| x.path().is_ident("error_code") && !matches!(x.meta, syn::Meta::Path(_)));
+            let offset = args.map(|x| x.parse_args::<a::ErrorArgs>()?.offset.base10_parse()).transpose()?.unwrap_or(6000u32);
             let err = a::parser::error::parse(&mut e, None)?;
+            if err.codes.iter().any(|c| offset.checked_add(c.id).is_none()) {
+                anyhow::bail!("error enum `{}`: a code above u32::MAX", en.ident);
+            }
             m.errors = Some(Errors {
                 name: en.ident.to_string(),
                 offset,
