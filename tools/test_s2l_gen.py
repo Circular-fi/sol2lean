@@ -66,9 +66,21 @@ class Refusals(unittest.TestCase):
     def test_types_a_uint64_does_not_model(self):
         for t in ("u128", "i128", "f32", "f64"):
             self.refused(t, num_cell, "x", t)
-        for e in ("s.big > 5", "s.big == s.big"):
-            self.refused("u128", lower, e)
         self.refused("f64", lower, "s.f > s.f")
+
+    def test_128_bits(self):
+        pre = lambda e, checks=True: (lambda p: [lower(e, "big: u128, net: i128, n: u64", pre=p, overflow_checks=checks), *p])([])
+        lo, hi = "(← loadU64 ctx (8 + 0 + 0))", "(← loadU64 ctx (8 + 0 + 8))"
+        self.assertEqual(pre("s.big > 5"), [f"(lt128 0 5 {hi} {lo})"])
+        self.assertEqual(pre(f"s.big != {3 * 2**64 + 7}"), [f"(!({lo} == 7 && {hi} == 3))"])
+        self.assertIn(f"lt128 ({2**64 - 1} ^^^ 0x8000000000000000) {2**64 - 5}", pre("s.net > -5")[0])
+        self.assertIn(f"== {2**64 - 1}", pre("s.big == u128::MAX", )[0])
+        for e, call in (("s.big + 1 > 5", "add128Chk"), ("s.big - s.big > 5", "sub128Chk"), ("2 * s.big > 5", "mul128Chk"), ("s.big / 2 > 5", "divRem128"), ("s.big % 2 > 5", "divRem128")):
+            self.assertIn(call, pre(e)[-1])
+        self.assertEqual(pre("s.big % 2 == 1")[0], "((← loadU64 w0 16) == 1 && (← loadU64 w0 24) == 0)")
+        self.assertIn("(16 == 16)", pre("s.big.to_le_bytes().len() == 16")[0])
+        for why, e, checks in (("u128 and u64", "s.big > s.n", True), ("without overflow checks", "s.big + 1 > 5", False), ("`+` on i128", "s.net + 1 > 5", True), ("literal above 64 bits", f"s.n == {2**64}", True)):
+            self.refused(why, pre, e, checks)
 
     def test_signed(self):
         pre = lambda e, checks=True: (lambda p: [lower(e, "d: i64, t: i32, v: i8", pre=p, overflow_checks=checks), *p])([])
@@ -95,7 +107,7 @@ class Refusals(unittest.TestCase):
         for lit, v in (("0xFF_ffu64", 65535), ("0b1_1", 3), ("0o17", 15), ("007", 7), ("1_000_000", 1000000)):
             self.assertTrue(lower(f"s.n == {lit}").endswith(f"== {v})"), lit)
         self.assertEqual(int_literal("0x1fi8"), (31, "i8"))
-        for lit in ("1e3", "1f64", str(2**64), "0b12", "0xg"):
+        for lit in ("1e3", "1f64", "0b12", "0xg"):
             self.refused("literal", lower, f"s.n == {lit}")
 
     def test_error_enums(self):

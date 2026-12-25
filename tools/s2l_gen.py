@@ -565,7 +565,32 @@ class Num(str):
 
 def int_num(v, ty=None):
     """An integer constant."""
+    if ty in WIDE or not -2**63 <= v < 2**64:
+        if ty not in (None, *WIDE) or not -2**127 <= v < 2**128:
+            raise Unsupported(f"literal {v}")
+        return Wide((str(v % 2**64), str((v >> 64) % 2**64)), ty)
     return Num(v % 2**64, ty, v, v)
+
+
+WIDE = ("u128", "i128")
+
+
+class Wide(tuple):
+    """A 128-bit integer (kind `wide`): the Lean texts of its low and high words."""
+
+    def __new__(cls, words, ty):
+        x = super().__new__(cls, words)
+        x.ty = ty
+        return x
+
+
+def widen(x, ty):
+    """An operand next to a 128-bit one: `ty`'s, or an unsuffixed constant."""
+    if isinstance(x, Wide) and x.ty in (None, ty):
+        return x
+    if isinstance(x, Num) and x.ty is None and x.lo == x.hi:
+        return Wide((str(x.lo % 2**64), str((x.lo >> 64) % 2**64)), ty)
+    raise Unsupported(f"operands of types {ty} and {getattr(x, 'ty', None)}")
 
 
 def num_cell(text, ty):
@@ -663,6 +688,9 @@ class Gen:
                 top = {**UNSIGNED, **SIGNED}[path[-2]]
                 v = {"MIN": 0 if path[-2] in UNSIGNED else -top - 1, "MAX": top, "BITS": 64 if path[-2] in ("usize", "isize") else 8 * PRIM[path[-2]]}[path[-1]]
                 return {"ty": "u32" if path[-1] == "BITS" else path[-2], "expr": str(v)}
+            if path[-2] in WIDE and path[-1] in ("MIN", "MAX"):
+                v = {"u128": (0, 2**128 - 1), "i128": (-2**127, 2**127 - 1)}[path[-2]][path[-1] == "MAX"]
+                return {"ty": path[-2], "expr": str(v)}
             if path[-2] in INTS or path[-2] in ("f32", "f64", "bool"):
                 raise Unsupported(f"{name} (a constant of a primitive type)")
             if not path[-2][:1].isupper() and (mods is None or path[-2] in mods):
@@ -1205,9 +1233,7 @@ class Gen:
         bytes (pointer, length), acct (AccountView). `pre` collects statements."""
         k = e[0]
         if k == "int":
-            if e[1] >= 2**64:
-                raise Unsupported(f"literal {e[1]}")
-            return int_num(e[1], e[2]), "u64"
+            return self.int_value(e[1], e[2])
         if k == "bytes":
             b = e[1]
             v = fresh("lit", pre)
@@ -1226,7 +1252,7 @@ class Gen:
             return f"(!{x})", "bool"
         if k == "un" and e[1] == "-":
             if e[2][0] == "int":  # `-5`, and `-128i8`, whose `128` alone does not fit
-                return int_num(-e[2][1], e[2][2]), "u64"
+                return self.int_value(-e[2][1], e[2][2])
             x, kd = self.lower(e[2], env, pre)
             if kd != "u64" or getattr(x, "ty", None) not in SIGNED:
                 raise Unsupported(f"`-` on {getattr(x, 'ty', None) or kd}")
@@ -1264,9 +1290,11 @@ class Gen:
                     # an associated constant (`GlobalConfig::SIZE`): `Self` is its type
                     expr = re.sub(r"\bSelf\b", p[-2], expr)
                 x, kd = self.lower(Parser(self.rust_sizes(expr)).parse(), env, pre, want)
-                if kd == "u64":
+                if kd in ("u64", "wide"):
                     ty = c.get("ty", "").replace(" ", "")
-                    if ty not in {**UNSIGNED, **SIGNED} or not isinstance(x, Num) or x.ty not in (None, ty):
+                    if ty in WIDE:
+                        return widen(x, ty), "wide"
+                    if ty not in INTS or not isinstance(x, Num) or x.ty not in (None, ty):
                         raise Unsupported(f"constant {name} of type {ty}")
                     x = Num(x, ty, x.lo, x.hi)
                 return x, kd
@@ -1316,6 +1344,8 @@ class Gen:
                         if ty[0] == "prim":
                             if ty[1] == "bool" and want == "bool":
                                 return f"({cell} != 0)", "bool"  # a `bool` cell holds 0 or 1
+                            if ty[1] in WIDE:
+                                return self.cell_value(f"{off} + {o}", ty)
                             return num_cell(cell, ty[1]), "u64"
                         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
                             return (cell, str(ty[2])), "bytes"  # `[u8; N]`: a pointer to its bytes
@@ -1337,6 +1367,10 @@ class Gen:
                 # as many bytes as the integer's Rust type has (`u8` → 1, …); the first bytes of
                 # a little-endian u64 are those of the narrower value
                 x, kd = self.lower(base, env, pre)
+                if kd == "wide":
+                    v = fresh("le", pre)
+                    pre += [f"  let {v} ← stackAlloc 16", f"  storeU64 {v} 0 {x[0]}", f"  storeU64 {v} 8 {x[1]}"]
+                    return (v, "16"), "bytes"
                 ty = getattr(x, "ty", None)
                 if ty not in UNSIGNED and ty not in SIGNED:
                     raise Unsupported(f"to_le_bytes of a value of type {ty or kd}")
@@ -1437,6 +1471,8 @@ class Gen:
                 return (eq if op == "==" else f"(!{eq})"), "bool"
             if op in ("==", "!=") and ka == kb == "bool":
                 return f"({a} {op} {b})", "bool"
+            if "wide" in (ka, kb) and {ka, kb} <= {"wide", "u64"}:
+                return self.wide(op, a, b, pre)
             if ka != "u64" or kb != "u64":
                 raise Unsupported(f"`{op}` on {ka} and {kb}")
             if op in ("==", "!=", "<", "<=", ">", ">="):
@@ -1506,6 +1542,37 @@ class Gen:
             return Num(bind(f"fitChkI {bits} {plain}"), ty)
         return Num(bind(f"{ {'+': 'addChkI64', '-': 'subChkI64', '*': 'mulChkI64'}[op]} ({a}) ({b})"), ty)
 
+    def int_value(self, v, ty):
+        x = int_num(v, ty)
+        return x, "wide" if isinstance(x, Wide) else "u64"
+
+    def wide(self, op, a, b, pre):
+        """`a op b` on 128-bit integers."""
+        ty = a.ty or b.ty
+        if ty not in WIDE:
+            raise Unsupported(f"`{op}` on {ty or 'integers'} and a literal above 64 bits")
+        a, b = widen(a, ty), widen(b, ty)
+        if op in ("==", "!="):
+            eq = f"({a[0]} == {b[0]} && {a[1]} == {b[1]})"
+            return (eq if op == "==" else f"(!{eq})"), "bool"
+        if op in ("<", "<=", ">", ">="):
+            sign = lambda hi: f"({hi} ^^^ 0x8000000000000000)" if ty == "i128" else hi
+            lt = lambda x, y: f"(lt128 {sign(x[1])} {x[0]} {sign(y[1])} {y[0]})"
+            return {"<": lt(a, b), ">": lt(b, a), "<=": f"(!{lt(b, a)})", ">=": f"(!{lt(a, b)})"}[op], "bool"
+        if ty != "u128" or op not in "+-*/%":
+            raise Unsupported(f"`{op}` on {ty}")
+        if op in "+-*" and not self.m.get("overflow_checks"):
+            raise Unsupported(f"`{op}` on u128 can overflow, in a build without overflow checks")
+        v = fresh("w", pre)
+        if op in "/%":  # a zero divisor panics
+            pre += [f"  let {v} ← stackAlloc 32", f"  divRem128 {a[1]} {a[0]} {b[1]} {b[0]} {v} ({v} + 16)"]
+            out = {"/": 0, "%": 16}[op]
+        else:
+            pre += [f"  let {v} ← stackAlloc 48"] + [f"  storeU64 {v} {8 * i} {x}" for i, x in enumerate((*a, *b))]
+            pre.append(f"  { {'+': 'add128Chk', '-': 'sub128Chk', '*': 'mul128Chk'}[op]} {v} ({v} + 16) ({v} + 32)")
+            out = 32
+        return Wide((f"(← loadU64 {v} {out})", f"(← loadU64 {v} {out + 8})"), ty), "wide"
+
     def struct_at(self, e, env):
         """(struct type, context offset) when `e` names a struct value held in context cells: an
         account record, a struct argument, or a struct field of either."""
@@ -1538,6 +1605,8 @@ class Gen:
         if ty[0] == "prim":
             if ty[1] == "bool" and want == "bool":
                 return f"({cell(0)} != 0)", "bool"  # a `bool` cell holds 0 or 1
+            if ty[1] in WIDE:
+                return Wide((cell(0), cell(8)), ty[1]), "wide"
             return num_cell(cell(0), ty[1]), "u64"
         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
             return (cell(0), str(ty[2])), "bytes"
@@ -1561,6 +1630,8 @@ class Gen:
             # `[u8; N]`: one cell, a pointer to its N bytes
             return (f"(← loadU64 ctx {off})", str(ty[2])), "bytes"
         if ty[0] == "prim":
+            if ty[1] in WIDE:
+                return Wide((f"(← loadU64 ctx {off})", f"(← loadU64 ctx {off + 8})"), ty[1]), "wide"
             return num_cell(f"(← loadU64 ctx {off})", ty[1]), "u64"
         raise Unsupported(f"argument {name}")
 
