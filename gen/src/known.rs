@@ -16,7 +16,7 @@ pub const ACCOUNTS: &[&str] = &["derive", "instruction"];
 pub const ACCOUNTS_FIELD: &[&str] = &["account"];
 /// `access_control` runs after the validation, before the body: it belongs to the handler, which
 /// is written from the Rust source.
-pub const HANDLER: &[&str] = &["inline", "cold", "track_caller", "access_control"];
+pub const HANDLER: &[&str] = &["instruction", "inline", "cold", "track_caller", "access_control"];
 
 pub fn attr(what: &str, name: &str, text: &str, known: &[&str]) -> anyhow::Result<()> {
     if name == "cfg" {

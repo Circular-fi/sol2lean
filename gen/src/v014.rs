@@ -162,6 +162,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                     for ix in &p.ixs {
                         known_attrs(&format!("instruction `{}`", ix.ident), &ix.raw_method.attrs, known::HANDLER)?;
                         m.instructions.push(Instruction {
+                            discriminator: None,
                             name: ix.ident.to_string(),
                             args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None, max_len_src: None }).collect(),
                             accounts: ix.anchor_ident.to_string(),
@@ -199,7 +200,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {
                 known_attrs(&format!("type `{}`", st.ident), &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
-                m.types.push(TypeDef { namespace: None, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None });
+                m.types.push(TypeDef { namespace: None, discriminator: None, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None });
             }
         }
     }
@@ -220,6 +221,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
         } else if derives(&en.attrs, "AnchorSerialize") || derives(&en.attrs, "AnchorDeserialize") {
             m.types.push(TypeDef {
                 namespace: None,
+                discriminator: None,
                 name: en.ident.to_string(),
                 init_space: false,
                 attr: None,

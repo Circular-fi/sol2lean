@@ -378,19 +378,26 @@ fn single_expr_fn(sig: &syn::Signature, block: &syn::Block) -> Option<Fn> {
     }
 }
 
-/// The discriminator namespace of `#[account("ns")]` (Anchor's own `IdlAccount`: "internal"). Any
-/// other argument than `zero_copy` changes what the model says (`discriminator = ..`).
-fn namespace(what: &str, attrs: &[syn::Attribute]) -> anyhow::Result<Option<String>> {
+/// What the arguments of `#[account(..)]` and `#[event(..)]` change of the discriminator: the namespace
+/// (`#[account("ns")]`; Anchor's own `IdlAccount`: "internal"), or the whole of it (`discriminator = ..`).
+fn discriminator(what: &str, attrs: &[syn::Attribute]) -> anyhow::Result<(Option<String>, Option<String>)> {
+    let (mut namespace, mut disc) = (None, None);
     for x in attrs.iter().filter(|x| ["account", "event"].iter().any(|n| x.path().is_ident(n)) && !matches!(x.meta, syn::Meta::Path(_))) {
-        if let (true, Ok(l)) = (x.path().is_ident("account"), x.parse_args::<syn::LitStr>()) {
-            return Ok(Some(l.value()));
+        let unsupported = || anyhow::anyhow!("{what}: #[{}] is not supported", s(&x.meta));
+        if s(&x.meta).replace(' ', "") == "account(zero_copy(unsafe))" {
+            continue;
         }
-        let args = x.meta.require_list().map(|l| l.tokens.to_string().replace(' ', "")).unwrap_or_default();
-        if !["", "zero_copy", "zero_copy(unsafe)"].contains(&args.as_str()) {
-            anyhow::bail!("{what}: #[{}] is not supported", s(&x.meta));
+        let args = x.parse_args_with(syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated).map_err(|_| unsupported())?;
+        for arg in args {
+            match &arg {
+                syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(ns), .. }) if x.path().is_ident("account") => namespace = Some(ns.value()),
+                syn::Expr::Path(p) if p.path.is_ident("zero_copy") => {}
+                syn::Expr::Assign(_) => disc = syn::parse2::<a::Overrides>(arg.to_token_stream()).map_err(|_| unsupported())?.discriminator.map(|e| s(&e)),
+                _ => return Err(unsupported()),
+            }
         }
     }
-    Ok(None)
+    Ok((namespace, disc))
 }
 
 /// Every module of the crate but the test ones: its path (`a::b`; `crate` for the root) and items.
@@ -453,12 +460,10 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                     }
                     for ix in &p.ixs {
                         let a::Ix { raw_method, ident, docs: _, cfgs: _, args: _, returns: _, anchor_ident: _, overrides } = ix;
-                        if overrides.is_some() {
-                            anyhow::bail!("instruction `{ident}`: #[instruction(discriminator = ..)] is not supported");
-                        }
                         known_attrs(&format!("instruction `{ident}`"), &raw_method.attrs, known::HANDLER)?;
                         m.instructions.push(Instruction {
-                            name: ix.ident.to_string(),
+                            name: ident.to_string(),
+                            discriminator: overrides.as_ref().and_then(|o| o.discriminator.as_ref()).map(s),
                             args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None, max_len_src: None }).collect(),
                             accounts: ix.anchor_ident.to_string(),
                         });
@@ -541,8 +546,8 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 let what = format!("type `{}`", st.ident);
                 known_attrs(&what, &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
-                let namespace = namespace(&what, &st.attrs)?;
-                m.types.push(TypeDef { namespace, name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None });
+                let (namespace, discriminator) = discriminator(&what, &st.attrs)?;
+                m.types.push(TypeDef { namespace, discriminator, name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None });
             }
         }
     }
@@ -578,6 +583,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             }
             m.types.push(TypeDef {
                 namespace: None,
+                discriminator: None,
                 name: en.ident.to_string(),
                 init_space: derives(&en.attrs, "InitSpace"),
                 attr: None,

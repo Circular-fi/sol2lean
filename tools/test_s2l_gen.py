@@ -6,7 +6,7 @@ import os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import byte_string, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, num_cell, parse_ty, profile_of
+from s2l_gen import byte_string, bytes_at, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -124,6 +124,18 @@ class Refusals(unittest.TestCase):
             self.assertEqual(g.user_err(x), f"(aerr {code})")
         for x in ("Small", "ErrorCode::ConstraintMut", "D::Small", "A::Y"):
             self.refused(f"error {x}", g.user_err, x)
+
+    def test_discriminators(self):
+        consts = {"TAG": {"ty": "& [u8]", "expr": '& [1 , 2]'}, "EIGHT": {"ty": "[u8 ; 8]", "expr": "[8 ; 8]"}, "N": {"ty": "u8", "expr": "7"}}
+        ev = {"name": "Ev", "attr": "event", "init_space": False, "variants": None, "fields": [], "discriminator": "& [1 , 2 , 3 , 4 , 5]"}
+        g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": consts, "modules": ["tags"], "fns": {}, "types": [ev]}, "T")
+        of = lambda x: g.disc({"name": "go", "discriminator": x}, "global")
+        for x, b in ((None, b"\xc8\x02"), ("& [7]", b"\x07"), ("TAG", b"\x01\x02"), ("& tags :: EIGHT", b"\x08" * 8), (r'b"a\n"', b"a\n"), ("& [0x0b , 2u8]", b"\x0b\x02")):
+            self.assertTrue(of(x).startswith(b) and len(of(x)) == (len(b) if x else 8), x)
+        for x in ("& [256]", "& [1u16]", "disc ()", "OTHER", "N", "& [N]", "TAG . as_slice ()"):
+            self.refused("", of, x)
+        self.assertIn("  wrU32 w 0x4030201\n  wrU8 w 0x5\n  Ev.store w rec", "\n".join(g.layouts()))
+        self.assertEqual(bytes_at("p", b"\x01\0\0\0\x02\0\x03"), "(← loadU32 p 0) == 0x1 && (← loadU16 p 4) == 0x2 && (← loadU8 p 6) == 0x3")
 
     def test_mint_init_bump(self):
         g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")

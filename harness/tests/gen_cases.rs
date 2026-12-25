@@ -1,6 +1,7 @@
 //! What the generator does with each construct of `gen/cases`: the same transaction on the ELF
-//! Anchor builds (A, `gen/cases/elf`) and on the generated skeleton (B). Build side B first:
+//! Anchor builds (A, `gen/cases/elf`) and on the generated program (B). Build side B first:
 //!   scripts/gen-cases.sh
+//! Compared: the result, the instruction the dispatch logs, and the accounts afterwards.
 //! A construct is translated (`Equal`), or refused: by an `Unsupported` or as a hole (`Refused`).
 //! `Gap` is a construct the generator still gets wrong without saying so. Any change of a case,
 //! for better or worse, fails the test until its expectation here is updated.
@@ -30,7 +31,7 @@ enum Expect {
 }
 use Expect::*;
 
-/// The instruction's accounts: one, but for `Twice`.
+/// The instruction's accounts: one, but for `Twice` and `Init`.
 enum Acc {
     /// owned by the program, at any address
     State(Vec<u8>),
@@ -42,6 +43,8 @@ enum Acc {
     Key(&'static str),
     /// the same state account twice, then the payer and the System program
     Twice(Vec<u8>),
+    /// the PDA of one seed, not created without data, then the payer and the System program
+    Init(&'static [u8], Option<Vec<u8>>),
 }
 
 struct Case {
@@ -60,7 +63,8 @@ fn disc(ns: &str, name: &str) -> Vec<u8> {
     Sha256::digest(format!("{ns}:{name}"))[..8].to_vec()
 }
 
-fn run(elf: &[u8], c: &Case) -> String {
+/// The result, and what else must not differ: the `Instruction: …` log, the accounts afterwards.
+fn run(elf: &[u8], c: &Case) -> (String, Value) {
     let pid = Address::from_str(PID).unwrap();
     let mut svm = LiteSVM::new();
     svm.add_program(pid, elf).unwrap();
@@ -82,18 +86,27 @@ fn run(elf: &[u8], c: &Case) -> String {
             let s = AccountMeta::new(state(k, d), false);
             vec![s.clone(), s, AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::default(), false)]
         }
+        Acc::Init(seed, d) => {
+            let pda = Address::find_program_address(&[seed], &pid).0;
+            if let Some(d) = d {
+                state(pda, d);
+            }
+            vec![AccountMeta::new(pda, false), AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::default(), false)]
+        }
     };
+    let keys: Vec<_> = accounts.iter().map(|m| m.pubkey).collect();
     let ix = Instruction { program_id: pid, accounts, data: c.data.clone() };
     let tx = Transaction::new_signed_with_payer(&[ix], Some(&payer.pubkey()), &[&payer], svm.latest_blockhash());
-    match svm.send_transaction(tx) {
-        Ok(_) => "accepted".into(),
+    let (result, logs) = match svm.send_transaction(tx) {
+        Ok(m) => ("accepted".into(), m.logs),
         Err(f) => {
             let e = format!("{:?}", f.err);
-            let e = e.strip_prefix("InstructionError(0, ").and_then(|x| x.strip_suffix(')')).unwrap_or(&e).to_string();
-            // the skeleton's sentinel: validation passed, the handler was reached
-            if e == "Custom(999999)" { "accepted".into() } else { e }
+            (e.strip_prefix("InstructionError(0, ").and_then(|x| x.strip_suffix(')')).unwrap_or(&e).to_string(), f.meta.logs)
         }
-    }
+    };
+    let ran = logs.iter().find(|l| l.starts_with("Program log: Instruction: "));
+    let after: Vec<_> = keys.iter().map(|k| svm.get_account(k).map(|a| (a.lamports, a.owner.to_string(), a.data))).collect();
+    (result, serde_json::json!([ran, after]))
 }
 
 fn camel(s: &str) -> String {
@@ -240,8 +253,6 @@ fn cases() -> Vec<Case> {
         c("mut_error", "go", "read-only", ix("go", &[]), Acc::ReadOnly(n(5)), "Custom(6000)", Equal),
         c("signer_error", "go", "a signer", ix("go", &[]), Acc::Payer, "accepted", Equal),
         c("signer_error", "go", "not a signer", ix("go", &[]), Acc::Unsigned, "Custom(6000)", Equal),
-        c("instruction_discriminator", "go", "discriminator [7]", vec![7], Acc::State(n(5)), "accepted", Refused("#[instruction(discriminator = ..)]")),
-        c("account_discriminator", "go", "discriminator [1]", ix("go", &[]), Acc::State([vec![1], one.to_vec()].concat()), "accepted", Refused("#[account (discriminator = [1])]")),
         c("event_cpi", "go", "event accounts missing", ix("go", &[]), Acc::Payer, "Custom(3005)", Refused("attribute #[event_cpi]")),
         c("cfg_const", "go", "500 > FEE", ix("go", &[]), Acc::State(n(500)), "accepted", Refused(r#"declared under #[cfg (feature = "devnet")]"#)),
         c("cfg_const", "go", "50 > FEE (100), 1 under devnet", ix("go", &[]), Acc::State(n(50)), "Custom(2003)", Refused(r#"declared under #[cfg (feature = "devnet")]"#)),
@@ -251,6 +262,40 @@ fn cases() -> Vec<Case> {
         c("imported_names", "go", "3 < 10240, and a::MAX_… = 1", ix("go", &[]), Acc::State(s(&[&3u32.to_le_bytes(), b"abc"])), "accepted", Refused("also imported from another crate")),
         c("legacy_idl", "go", "an IDL instruction", [&0x0a69e9a778bcf440u64.to_le_bytes()[..], &[0]].concat(), Acc::Payer, "Custom(102)", Refused("#[program (legacy_idl)]")),
         c("helper_args", "go", "KEY1 == KEY2 in a helper", ix("go", &[]), Acc::State(n(1)), "Custom(2003)", Equal),
+        c("instruction_discriminator", "go", "[7]", vec![7], Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "hidden", "[7, 1], after [7]", vec![7, 1], Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "go", "no data", vec![], Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "single", "0x0b and a u64", [&[11][..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "single", "0x0b and 7 bytes", vec![11, 5, 0, 0, 0, 0, 0, 0], Acc::State(n(5)), "Custom(102)", Equal),
+        c("instruction_discriminator", "pair", "[9]", vec![9], Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "pair", "[9, 1]", vec![9, 1], Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "eight", "[8; 8] and a u64", [&[8; 8][..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "eight", "[8; 7]", vec![8; 7], Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "long", "10 bytes and a u64", [&b"settle\n\0it"[..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "long", "another last byte", [&b"settle\n\0is"[..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "long", "9 of 10 bytes", b"settle\n\0i".to_vec(), Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "plain", "the hash", ix("plain", &5u64.to_le_bytes()), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "plain", "another argument", ix("plain", &6u64.to_le_bytes()), Acc::State(n(5)), "Custom(2003)", Equal),
+        c("instruction_discriminator", "plain", "the event tag", 0x1d9acb512ea545e4u64.to_le_bytes().to_vec(), Acc::State(n(5)), "Custom(1500)", Equal),
+        c("account_discriminator", "go", "[1] and a u64", ix("go", &[]), Acc::State([&[1][..], &5u64.to_le_bytes()].concat()), "accepted", Equal),
+        c("account_discriminator", "go", "[2] and a u64", ix("go", &[]), Acc::State([&[2][..], &5u64.to_le_bytes()].concat()), "Custom(3002)", Equal),
+        c("account_discriminator", "go", "no data", ix("go", &[]), Acc::State(vec![]), "Custom(3001)", Equal),
+        c("account_discriminator", "go", "[1] and 7 bytes", ix("go", &[]), Acc::State(vec![1; 8]), "Custom(3003)", Equal),
+        c("account_discriminator", "long", "12 bytes and a u64", ix("long", &[]), Acc::State([&b"a longer tag"[..], &5u64.to_le_bytes()].concat()), "accepted", Equal),
+        c("account_discriminator", "long", "another last byte", ix("long", &[]), Acc::State([&b"a longer tax"[..], &5u64.to_le_bytes()].concat()), "Custom(3002)", Equal),
+        c("account_discriminator", "long", "11 bytes", ix("long", &[]), Acc::State(b"a longer ta".to_vec()), "Custom(3001)", Equal),
+        c("account_discriminator", "fresh", "zero, 9 bytes", ix("fresh", &[]), Acc::State(vec![0; 9]), "accepted", Equal),
+        c("account_discriminator", "fresh", "0 and a u64", ix("fresh", &[]), Acc::State([&[0][..], &5u64.to_le_bytes()].concat()), "accepted", Equal),
+        c("account_discriminator", "fresh", "[1] and a u64", ix("fresh", &[]), Acc::State([&[1][..], &5u64.to_le_bytes()].concat()), "Custom(2013)", Equal),
+        c("account_discriminator", "fresh", "no data", ix("fresh", &[]), Acc::State(vec![]), "Custom(3003)", Equal),
+        c("account_discriminator", "fresh", "zero, 8 bytes", ix("fresh", &[]), Acc::State(vec![0; 8]), "Custom(3003)", Equal),
+        c("account_discriminator", "fresh_long", "zero, 20 bytes", ix("fresh_long", &[]), Acc::State(vec![0; 20]), "accepted", Equal),
+        c("account_discriminator", "fresh_long", "the 12th byte set", ix("fresh_long", &[]), Acc::State([vec![0; 11], vec![1; 9]].concat()), "Custom(2013)", Equal),
+        c("account_discriminator", "fresh_long", "zero, 11 bytes", ix("fresh_long", &[]), Acc::State(vec![0; 11]), "Custom(3003)", Equal),
+        c("account_discriminator", "create", "init, 20 bytes", ix("create", &[]), Acc::Init(b"new", None), "accepted", Equal),
+        c("account_discriminator", "ensure", "init_if_needed, new", ix("ensure", &[]), Acc::Init(b"new", None), "accepted", Equal),
+        c("account_discriminator", "ensure", "init_if_needed, there", ix("ensure", &[]), Acc::Init(b"new", Some([&[1][..], &5u64.to_le_bytes()].concat())), "accepted", Equal),
+        c("account_discriminator", "ensure", "init_if_needed, another type", ix("ensure", &[]), Acc::Init(b"new", Some([&[2][..], &5u64.to_le_bytes()].concat())), "Custom(3002)", Equal),
         c("byte_escapes", "go", "seed [0, 49, 50, 1, 97]", ix("go", &[]), Acc::Pda(vec![0, b'1', b'2', 1, b'a'], n(1)), "accepted", Equal),
         c("double_realloc", "go", "one account resized twice", ix("go", &[]), Acc::Twice(n(1)), "Custom(3017)", Equal),
         c("double_realloc", "go", "the first realloc changes nothing", ix("go", &[]), Acc::Twice([n(1), vec![0; 8]].concat()), "accepted", Equal),
@@ -267,7 +312,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps, cases) = (vec![], 0, cases());
     for c in &cases {
-        let a = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
+        let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {
             let r: Value = serde_json::from_slice(&std::fs::read(lean.join(format!("{}.json", c.krate))).expect("run scripts/gen-cases.sh first")).unwrap();
             let hole = r["holes"].as_array().unwrap().iter().find(|h| h["instruction"] == camel(c.ix).as_str())?;
@@ -276,7 +321,10 @@ fn every_construct_is_translated_or_refused_as_expected() {
         let (got, b) = match &refusal {
             Some(why) => (matches!(c.expect, Refused(x) if why.contains(x)), format!("refused: {}", why.trim())),
             None => {
-                let b = run(&std::fs::read(lean.join(format!("{}.so", c.krate))).unwrap(), c);
+                let (mut b, b_rest) = run(&std::fs::read(lean.join(format!("{}.so", c.krate))).unwrap(), c);
+                if a == b && a_rest != b_rest {
+                    b = format!("{b}, but {b_rest} instead of {a_rest}");
+                }
                 (c.expect == if a == b { Equal } else { Gap }, b)
             }
         };

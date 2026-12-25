@@ -44,8 +44,19 @@ def key_words(pk):
     return [u64le(b[i:i + 8]) for i in (0, 8, 16, 24)]
 
 
-def sighash(ns, name):
-    return u64le(hashlib.sha256(f"{ns}:{name}".encode()).digest()[:8])
+def words(b):
+    """`b` cut into little-endian words, one load or store each: (offset, bits, value)."""
+    out, p = [], 0
+    for w in (8, 4, 2, 1):
+        while p + w <= len(b):
+            out.append((p, 8 * w, int.from_bytes(b[p:p + w], "little")))
+            p += w
+    return out
+
+
+def bytes_at(p, b):
+    """The Lean test that the bytes `b` are at `p`."""
+    return " && ".join(f"(← loadU{bits} {p} {o}) == {v:#x}" for o, bits, v in words(b)) or "true"
 
 
 def camel(s):
@@ -507,6 +518,13 @@ class Parser:
             items = []
             while self.peek() != "]":
                 items.append(self.expr())
+                if self.peek() == ";" and len(items) == 1:  # `[0; 8]`
+                    self.take()
+                    n = self.expr()
+                    if n[0] != "int" or n[1] > 1024:
+                        raise Unsupported(f"expression {self.src!r}")
+                    items *= n[1]
+                    break
                 if self.peek() == ",":
                     self.take()
             self.take("]")
@@ -832,6 +850,33 @@ class Gen:
     def acct_types(self):
         return [t for t in self.m["types"] if t["attr"] == "account"]
 
+    def disc(self, item, ns):
+        """The discriminator of an instruction, an account or an event: `discriminator = ..`, any
+        number of bytes, or the first 8 of a hash of its name."""
+        if item.get("discriminator"):
+            return self.const_bytes(Parser(item["discriminator"]).parse())
+        return hashlib.sha256(f"{item.get('namespace') or ns}:{item['name']}".encode()).digest()[:8]
+
+    def const_bytes(self, e):
+        """The bytes of a constant expression: `[1, 2]`, `b".."`, `&..`, a constant's name."""
+        if e[0] == "bytes":
+            return e[1]
+        if e[0] == "un" and e[1] == "&":
+            return self.const_bytes(e[2])
+        if e[0] == "arr" and all(x[0] == "int" and x[1] < 256 and x[2] in (None, "u8") for x in e[1]):
+            return bytes(x[1] for x in e[1])
+        c = self.const(e[1]) if e[0] == "path" else None
+        if not c:
+            raise Unsupported(f"discriminator {'::'.join(e[1]) if e[0] == 'path' else e}")
+        return self.const_bytes(Parser(c["expr"]).parse())
+
+    def chk_account(self, a, rt, checked):
+        """`Account::try_from` (`checked`) or `try_from_unchecked` of a `#[account]`, up to its body."""
+        flag = str(checked).lower()
+        if len(self.disc(self.T.defs[rt], "account")) != 8:
+            return f"{rt}.chkAcc {a} progId {flag}"
+        return f"chkProgramAccount {a} progId acct{rt} 0 {flag}"
+
     def check(self, ix, field, what, err, line):
         """Register a check; return its lines (or a comment if dropped)."""
         cid = f"{ix}.{field}.{what}"
@@ -854,12 +899,13 @@ class Gen:
             L.append(f"abbrev programW{i} : UInt64 := {hx(w[i])}")
         L.append("")
         for ix in self.m["instructions"]:
-            L.append(f"abbrev ix{camel(ix['name'])} : UInt64 := {hx(sighash('global', ix['name']))}")
-        for t in self.acct_types():
-            L.append(f"abbrev acct{t['name']} : UInt64 := {hx(sighash(t.get('namespace') or 'account', t['name']))}")
-        for t in self.m["types"]:
-            if t["attr"] == "event":
-                L.append(f"abbrev event{t['name']} : UInt64 := {hx(sighash('event', t['name']))}")
+            d = self.disc(ix, "global")
+            if len(d) == 8:
+                L.append(f"abbrev ix{camel(ix['name'])} : UInt64 := {hx(u64le(d))}")
+        for t in [*self.acct_types(), *(t for t in self.m["types"] if t["attr"] == "event")]:
+            d = self.disc(t, t["attr"])
+            if len(d) == 8:
+                L.append(f"abbrev {'acct' if t['attr'] == 'account' else 'event'}{t['name']} : UInt64 := {hx(u64le(d))}")
         if self.m.get("errors"):
             L.append("")
             for c in self.m["errors"]["codes"]:
@@ -944,28 +990,30 @@ class Gen:
                       "  let w ← stackAlloc 16",
                       "  storeU64 w 0 heapScratch",
                       "  storeU64 w 8 (heapScratch + scratchSize)",
-                      f"  wrU64 w event{name}",
+                      *self.write_disc(t, "  "),
                       f"  {name}.store w rec",
                       "  emitEvent heapScratch ((← loadU64 w 0) - heapScratch)", ""]
             if t["attr"] == "account":
+                d = self.disc(t, "account")
+                L += self.disc_lines(name, d) if len(d) != 8 else []
                 L += [f"/-- Decode the account's body (after the discriminator) into a `{name}` record. -/",
                       f"@[noinline] def {name}.loadAcc (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
                       "  let r ← stackAlloc 24",
                       "  let dp := AccountView.dataPtr acc",
-                      "  rdInit r (dp + 8) (dp + (← AccountView.dataLen acc))",
+                      f"  rdInit r (dp + {len(d)}) (dp + (← AccountView.dataLen acc))",
                       f"  {name}.load r rec (aerr {self.err('accountDidNotDeserialize')})", "",
-                      f"/-- `{name}::try_deserialize`: fewer than 8 bytes is `AccountDiscriminatorNotFound`, another",
+                      f"/-- `{name}::try_deserialize`: fewer than {len(d)} bytes is `AccountDiscriminatorNotFound`, another",
                       "    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).",
                       "    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/",
                       f"@[noinline] def {name}.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
-                      f"  requireA ((← AccountView.dataLen acc) >= 8) {self.err('accountDiscriminatorNotFound')}",
-                      f"  requireA ((← AccountView.readDataU64 acc 0) == acct{name}) {self.err('accountDiscriminatorMismatch')}",
+                      f"  requireA ((← AccountView.dataLen acc) >= {len(d)}) {self.err('accountDiscriminatorNotFound')}",
+                      f"  requireA ({f'(← AccountView.readDataU64 acc 0) == acct{name}' if len(d) == 8 else f'← {name}.hasDisc (AccountView.dataPtr acc)'}) {self.err('accountDiscriminatorMismatch')}",
                       f"  {name}.loadAcc acc rec", "",
-                      ] + self.inplace_lines(name, lay) + [
+                      ] + self.inplace_lines(name, lay, len(d)) + [
                       f"/-- `exit`: serialize the record (discriminator first) into the account; it must fit.",
                       f"    In place when every borrowed field is already where it goes, else through the scratch. -/",
                       f"@[noinline] def {name}.exit (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
-                      f"  let total := 8 + (← {name}.size rec)",
+                      f"  let total := {len(d)} + (← {name}.size rec)",
                       "  let dp := AccountView.dataPtr acc",
                       "  let len ← AccountView.dataLen acc",
                       f"  requireA (total <= len) {self.err('accountDidNotSerialize')}",
@@ -973,13 +1021,13 @@ class Gen:
                       f"  if ← {name}.inPlace rec dp len then",
                       "    storeU64 w 0 dp",
                       "    storeU64 w 8 (dp + len)",
-                      f"    wrU64 w acct{name}",
+                      *self.write_disc(t, "    "),
                       f"    {name}.store w rec",
                       "  else",
                       f"    requireA (total <= scratchSize) {self.err('accountDidNotSerialize')}",
                       "    storeU64 w 0 heapScratch",
                       "    storeU64 w 8 (heapScratch + scratchSize)",
-                      f"    wrU64 w acct{name}",
+                      *self.write_disc(t, "    "),
                       f"    {name}.store w rec",
                       "    memcpy dp heapScratch total", ""]
             done.add(name)
@@ -1018,12 +1066,42 @@ class Gen:
             visit(t)
         return out
 
-    def inplace_lines(self, name, lay):
+    def write_disc(self, t, indent):
+        """The lines that write the discriminator of an account or event type at the writer `w`."""
+        d = self.disc(t, t["attr"])
+        if len(d) == 8:
+            return [f"{indent}wrU64 w {'acct' if t['attr'] == 'account' else 'event'}{t['name']}"]
+        return [f"{indent}wrU{bits} w {v:#x}" for _, bits, v in words(d)]
+
+    def disc_lines(self, name, d):
+        """The checks of a discriminator `d` that has not 8 bytes, in place of `chkProgramAccount`
+        and `chkZeroDisc`."""
+        n = len(d)
+        short = "rustPanic" if self.p["zero"] == "panic" else f"SolanaM.fail (aerr {self.err('accountDidNotDeserialize')})"
+        return [f"/-- `{name}::DISCRIMINATOR` ({n} bytes) is at `p`. -/",
+                f"@[noinline] def {name}.hasDisc (p : Ptr) : SolanaM Bool := do",
+                f"  return {bytes_at('p', d)}", "",
+                f"/-- `Account::<{name}>::try_from` (`checked`) or `try_from_unchecked`, up to the body. -/",
+                f"@[noinline] def {name}.chkAcc (acc : AccountView) (progId : Ptr) (checked : Bool) : SolanaM Unit := do",
+                "  chkInitialized acc",
+                f"  requireA (← pubkeyEq (AccountView.ownerPtr acc) progId) {self.err('accountOwnedByWrongProgram')}",
+                "  let len ← AccountView.dataLen acc",
+                "  if checked then",
+                f"    requireA (len >= {n}) {self.err('accountDiscriminatorNotFound')}",
+                f"    requireA (← {name}.hasDisc (AccountView.dataPtr acc)) {self.err('accountDiscriminatorMismatch')}",
+                f"  else if len < {n} then", "    rustPanic", "",
+                f"/-- `#[account(zero)]`: the {n} bytes of the discriminator are there, and zero. -/",
+                f"@[noinline] def {name}.chkZero (acc : AccountView) : SolanaM Unit := do",
+                f"  if (← AccountView.dataLen acc) < {n} then", f"    {short}",
+                "  let p := AccountView.dataPtr acc",
+                f"  requireA ({bytes_at('p', bytes(n))}) {self.err('constraintZero')}", ""]
+
+    def inplace_lines(self, name, lay, disc):
         """`T.inPlace rec dp len`: every pointer cell that points into the account data, at any
         depth (fields of nested structs, the value of a `Some`), sits exactly where the encoding
         puts it (so writing in order never clobbers a later source)."""
         L = [f"@[noinline] def {name}.inPlace (rec dp len : Ptr) : SolanaM Bool := do",
-             "  let c0 := dp + 8"]
+             f"  let c0 := dp + {disc}"]
         n = [0]
 
         def fresh(pfx):
@@ -1409,6 +1487,10 @@ class Gen:
                     v = fresh("pda", pre)
                     pre += [f"  let {v} ← stackAlloc 16", f"  programDataAddress {x} {v}"]
                     return (v, "0", ("pubkey",)), "opt"
+            if meth == "len" and base[0] == "path" and base[1][-1:] == ["DISCRIMINATOR"] and self.T.defs.get("::".join(base[1][-2:-1]), {}).get("attr") in ("account", "event"):
+                t = self.T.defs[base[1][-2]]
+                n = len(self.disc(t, t["attr"]))
+                return Num(n, "usize", n, n), "u64"
             if meth == "len":
                 x, kd = self.lower(base, env, pre)
                 # a length is far below 2^32: the data comes from an instruction or an account
@@ -1752,7 +1834,7 @@ class Gen:
                                       f"  A014.chkProgramAccount {a} progId acct{rt} true")
                 else:
                     out += self.check(ixn, name, "account", "accountNotInitialized/OwnedByWrongProgram/Discriminator",
-                                      f"  chkProgramAccount {a} progId acct{rt} 0 true")
+                                      f"  {self.chk_account(a, rt, True)}")
                 out += [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
             elif inner == "Mint":
                 out += self.check(ixn, name, "spl-mint", "accountOwnedByWrongProgram/DidNotDeserialize", f"  chkSplMint {a}")
@@ -1809,21 +1891,22 @@ class Gen:
             return []
         if k == "zeroed":
             rt = self.record_type(f)
+            own = len(self.disc(self.T.defs[rt], "account")) != 8
             if P["zero"] == "0.14":
                 lines = self.check(ixn, name, "zero", "constraintZero", f"  A014.chkZeroDisc {a}")
                 lines += [f"  A014.chkProgramAccount {a} progId acct{rt} false"]
             elif P["zero"] == "panic":
                 # 0.27–0.32 and 1.0–1.1: `&__data[..8]` panics under 8 bytes; 0.32 and 1.x then
                 # refuse the key of an earlier `zero` / `init` field (`ConstraintZero`)
-                lines = self.check(ixn, name, "zero", "constraintZero", f"  chkZeroDiscPanic {a}")
+                lines = self.check(ixn, name, "zero", "constraintZero", f"  {f'{rt}.chkZero' if own else 'chkZeroDiscPanic'} {a}")
             else:
-                lines = self.check(ixn, name, "zero", "accountDidNotDeserialize/constraintZero", f"  chkZeroDisc {a}")
+                lines = self.check(ixn, name, "zero", "accountDidNotDeserialize/constraintZero", f"  {f'{rt}.chkZero' if own else 'chkZeroDisc'} {a}")
             if P["zero"] != "0.14":
                 if P.get("zero_unique"):
                     for o in env["fields"][:[x["name"] for x in env["fields"]].index(name)]:
                         if any(x["kind"] in ("zeroed", "init") for x in o["constraints"]):
                             lines += [f"  requireA (!(← pubkeyEq (AccountView.keyPtr {a}) (AccountView.keyPtr {env['accounts'][o['name']]}))) {self.err('constraintZero')}"]
-                lines += [f"  chkProgramAccount {a} progId acct{rt} 0 false"]
+                lines += [f"  {self.chk_account(a, rt, False)}"]
             lines += [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
             return lines
         if k == "mut":
@@ -2034,9 +2117,9 @@ class Gen:
             out += self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram / discriminator", [
                 f"  if ← isSystemKey (AccountView.ownerPtr {a}) then",
                 f"    {init_fn} {env['system']} {payer} {a} space progId {signer}",
-                f"    chkProgramAccount {a} progId acct{rt} 0 false",
+                f"    {self.chk_account(a, rt, False)}",
                 "  else",
-                f"    chkProgramAccount {a} progId acct{rt} 0 true"])
+                f"    {self.chk_account(a, rt, True)}"])
             out += [f"  {rt}.loadAcc {a} {rec}"]
             out += self.check(ixn, name, "init-space", "constraintSpace",
                               f"  requireA ((← AccountView.dataLen {a}) == space) {self.err('constraintSpace')}")
@@ -2047,7 +2130,7 @@ class Gen:
         else:
             out += self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram", [
                 f"  {init_fn} {env['system']} {payer} {a} space progId {signer}",
-                f"  chkProgramAccount {a} progId acct{rt} 0 false"])
+                f"  {self.chk_account(a, rt, False)}"])
             out += [f"  {rt}.loadAcc {a} {rec}"]
         return out
 
@@ -2315,7 +2398,7 @@ class Gen:
              f"@[noinline] def validate{n} (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do"]
         # arguments
         if ix["args"]:
-            L += ["  let r ← stackAlloc 24", "  rdInit r (ixPtr + 8) (ixPtr + ixLen)",
+            L += ["  let r ← stackAlloc 24", f"  rdInit r (ixPtr + {len(self.disc(ix, 'global'))}) (ixPtr + ixLen)",
                   f"  let err := aerr {self.err('instructionDidNotDeserialize')}"]
             for a in ix["args"]:
                 L += self.read_lines(parse_ty(a["ty"]), "r", f"ctx + {lay['arg_' + a['name']]}", a["name"])
@@ -2444,7 +2527,12 @@ class Gen:
         L += ["def entrypoint (input : Ptr) : SolanaM Unit := do", "  let (ix, progId) ← Input.parse0 input"]
         if P["declared_id"]:
             L.append(f"  requireA (← keyIs progId programW0 programW1 programW2 programW3) {self.err('declaredProgramIdMismatch')}")
-        L += [f"  requireA (ix.len >= 8) {self.err(P['short_ix'])}", "  let d ← ixDisc ix"]
+        discs = {ix["name"]: self.disc(ix, "global") for ix in self.m["instructions"] if "idl_variant" not in ix}
+        fixed = all(len(d) == 8 for d in discs.values())
+        if fixed:
+            L += [f"  requireA (ix.len >= 8) {self.err(P['short_ix'])}", "  let d ← ixDisc ix"]
+        tag = lambda x: f"d == {x}" if fixed else f"← ixStartsWith ix {x}"
+        starts = []
         idl_ixs = [ix for ix in self.m["instructions"] if "idl_variant" in ix]
         if idl_ixs:
             # `IdlInstruction::deserialize(&data[8..])`: the variant byte, then its fields (the
@@ -2464,14 +2552,23 @@ class Gen:
             if "idl_variant" in ix:
                 continue
             n = camel(ix["name"])
-            L += [f"  {'if' if first else 'else if'} d == ix{n} then", f"    run{n} input progId ix.ptr ix.len"]
+            test = tag(f"ix{n}")
+            if len(discs[ix["name"]]) != 8:
+                d = discs[ix["name"]]
+                starts += [f"/-- The data starts with `{ix['name']}`'s discriminator ({len(d)} bytes). -/",
+                           f"@[noinline] def starts{n} (ix : LeanSVM.ByteSlice) : SolanaM Bool := do",
+                           f"  if ix.len < {len(d)} then return false", f"  return {bytes_at('ix.ptr', d)}", ""]
+                test = f"← starts{n} ix"
+            L += [f"  {'if' if first else 'else if'} {test} then", f"    run{n} input progId ix.ptr ix.len"]
             first = False
+        at = L.index("def entrypoint (input : Ptr) : SolanaM Unit := do")
+        L[at:at] = starts
         if P["idl"] == "generated":
-            L += ["  else if d == idlIxTag then", "    runIdl input progId ix.ptr ix.len"]
+            L += [f"  else if {tag('idlIxTag')} then", "    runIdl input progId ix.ptr ix.len"]
         elif P["idl"]:
-            L += ["  else if d == idlIxTag then", f"    {P['idl']}"]
+            L += [f"  else if {tag('idlIxTag')} then", f"    {P['idl']}"]
         if P["event_tag"]:
-            L += ["  else if d == eventIxTag then", f"    {P['event_tag']}"]
+            L += [f"  else if {tag('eventIxTag')} then", f"    {P['event_tag']}"]
         L += ["  else", f"    SolanaM.fail (aerr {self.err('instructionFallbackNotFound')})", "",
               f"end {self.ns}.{name}", ""]
         return "\n".join(L)

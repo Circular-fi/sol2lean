@@ -128,6 +128,11 @@ abbrev walkBytes : UInt64 := 32 + 8 * 24
 /-- Little-endian `u64` of the first 8 bytes of instruction data (callers check `len ≥ 8`). -/
 @[inline] def ixDisc (ix : LeanSVM.ByteSlice) : SolanaM UInt64 := loadU64 ix.ptr 0
 
+/-- `data.starts_with(tag)`, for a tag of 8 bytes. -/
+@[noinline] def ixStartsWith (ix : LeanSVM.ByteSlice) (tag : UInt64) : SolanaM Bool := do
+  if ix.len < 8 then return false
+  return (← ixDisc ix) == tag
+
 /-- Anchor's IDL instruction tag (`anchor_lang::idl::IDL_IX_TAG`, LE). -/
 abbrev idlIxTag : UInt64 := 0x0a69e9a778bcf440
 /-- Anchor's event-CPI instruction tag (`anchor_lang::event::EVENT_IX_TAG`, LE). -/

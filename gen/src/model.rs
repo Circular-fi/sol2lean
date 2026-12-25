@@ -51,6 +51,9 @@ pub struct Fn {
 #[derive(Serialize)]
 pub struct Instruction {
     pub name: String,
+    /// `#[instruction(discriminator = ..)]`, as an expression of type `&[u8]`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discriminator: Option<String>,
     pub args: Vec<Arg>,
     pub accounts: String,
 }
@@ -143,6 +146,9 @@ pub struct TypeDef {
     /// `#[account("ns")]`: the discriminator is `sha256("ns:Name")` instead of `"account:Name"`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
+    /// `#[account(discriminator = ..)]`, `#[event(discriminator = ..)]`: an expression of type `&[u8]`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discriminator: Option<String>,
     /// struct fields, in order (empty for an enum)
     pub fields: Vec<Arg>,
     /// enum variants: name and fields (unit variants: empty)
