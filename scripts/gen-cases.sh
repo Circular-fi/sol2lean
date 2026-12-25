@@ -11,7 +11,11 @@ source "$(dirname "$0")/env.sh"
 cd "$ROOT"
 
 if [ "${1:-}" = originals ]; then
-  (cd gen/cases && CARGO_TARGET_DIR="$S2L_SBF_TARGET" cargo-build-sbf --arch v0 --sbf-out-dir "$PWD/elf")
+  # one crate at a time: built together, they would share the features of anchor-lang
+  for dir in gen/cases/*/; do
+    [ -f "$dir/Cargo.toml" ] || continue
+    CARGO_TARGET_DIR="$S2L_SBF_TARGET" cargo-build-sbf --manifest-path "$dir/Cargo.toml" --arch v0 --sbf-out-dir "$PWD/gen/cases/elf"
+  done
   rm -f gen/cases/elf/*-keypair.json
   exit 0
 fi
