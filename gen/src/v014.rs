@@ -153,8 +153,16 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                     let p = a::parser::program::parse(md.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
                     m.name = p.name.to_string();
                     let a::Program { state, ixs: _, name: _, program_mod: _, fallback_fn } = &p;
-                    if state.is_some() || fallback_fn.is_some() {
-                        anyhow::bail!("`{}`: a `#[state]` or a `fallback` function is not supported", p.name);
+                    if state.is_some() {
+                        anyhow::bail!("`{}`: a `#[state]` is not supported", p.name);
+                    }
+                    if fallback_fn.is_some() {
+                        // its fields are private: the module's only function that is no instruction
+                        let fns = md.content.iter().flat_map(|c| &c.1).filter_map(|i| if let syn::Item::Fn(f) = i { Some(f) } else { None });
+                        let others = fns.filter(|f| p.ixs.iter().all(|ix| ix.ident != f.sig.ident)).collect::<Vec<_>>();
+                        let [f] = others[..] else { anyhow::bail!("`{}`: which function is the fallback?", p.name) };
+                        known_attrs(&format!("fallback `{}`", f.sig.ident), &f.attrs, &[])?;
+                        m.fallback = Some(f.sig.ident.to_string());
                     }
                     for ix in &p.ixs {
                         known_attrs(&format!("instruction `{}`", ix.ident), &ix.raw_method.attrs, known::HANDLER)?;

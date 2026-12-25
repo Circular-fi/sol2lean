@@ -449,7 +449,12 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                     }
                     let a::Program { ixs: _, name: _, docs: _, program_mod: _, fallback_fn, program_args: _ } = &p;
                     if fallback_fn.is_some() {
-                        anyhow::bail!("`{}`: a `fallback` function is not supported", p.name);
+                        // its fields are private: the module's only function that is no instruction
+                        let fns = md.content.iter().flat_map(|c| &c.1).filter_map(|i| if let syn::Item::Fn(f) = i { Some(f) } else { None });
+                        let others = fns.filter(|f| p.ixs.iter().all(|ix| ix.ident != f.sig.ident)).collect::<Vec<_>>();
+                        let [f] = others[..] else { anyhow::bail!("`{}`: which function is the fallback?", p.name) };
+                        known_attrs(&format!("fallback `{}`", f.sig.ident), &f.attrs, &[])?;
+                        m.fallback = Some(f.sig.ident.to_string());
                     }
                     for ix in &p.ixs {
                         let a::Ix { raw_method, ident, docs: _, cfgs: _, args: _, returns, anchor_ident: _, overrides } = ix;

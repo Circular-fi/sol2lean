@@ -2614,6 +2614,11 @@ class Gen:
                 L.append(f"/-- Writes its result, `{ix['returns']}`, in the cells at `ctx + Ctx{camel(ix['name'])}.returned`. -/")
             L += [f"@[noinline] def handle{camel(ix['name'])} (ctx progId : Ptr) : SolanaM Unit := do",
                   f"  SolanaM.fail (aerr {SENTINEL})  -- TODO", ""]
+        if self.m.get("fallback"):
+            L += [f"/-- `fn {self.m['fallback']}`: what no instruction takes, the data whole. `input` is the entrypoint's",
+                  "    (the accounts); nothing is checked yet, and no account is written back after it. -/",
+                  f"@[noinline] def handle{camel(self.m['fallback'])} (input progId ixPtr ixLen : Ptr) : SolanaM Unit := do",
+                  f"  SolanaM.fail (aerr {SENTINEL})  -- TODO", ""]
         L += [f"end {self.ns}", ""]
         return "\n".join(L)
 
@@ -2667,10 +2672,18 @@ class Gen:
         L += ["def entrypoint (input : Ptr) : SolanaM Unit := do", "  let (ix, progId) ← Input.parse0 input"]
         if P["declared_id"]:
             L.append(f"  requireA (← keyIs progId programW0 programW1 programW2 programW3) {self.err('declaredProgramIdMismatch')}")
+        fallback = self.m.get("fallback")
+        other = f"SolanaM.fail (aerr {self.err('instructionFallbackNotFound')})"
+        if fallback:
+            other = f"SolanaM.fail (aerr {SENTINEL})" if sentinel else f"handle{camel(fallback)} input progId ix.ptr ix.len"
         discs = {ix["name"]: self.disc(ix, "global") for ix in self.m["instructions"] if "idl_variant" not in ix}
         fixed = all(len(d) == 8 for d in discs.values())
         if fixed:
-            L += [f"  requireA (ix.len >= 8) {self.err(P['short_ix'])}", "  let d ← ixDisc ix"]
+            if fallback and P["short_ix"] == "instructionFallbackNotFound":
+                L += ["  if ix.len < 8 then", f"    {other}", "    return ()"]
+            else:
+                L += [f"  requireA (ix.len >= 8) {self.err(P['short_ix'])}"]
+            L += ["  let d ← ixDisc ix"]
         tag = lambda x: f"d == {x}" if fixed else f"← ixStartsWith ix {x}"
         starts = []
         idl_ixs = [ix for ix in self.m["instructions"] if "idl_variant" in ix]
@@ -2709,7 +2722,7 @@ class Gen:
             L += [f"  else if {tag('idlIxTag')} then", f"    {P['idl']}"]
         if P["event_tag"]:
             L += [f"  else if {tag('eventIxTag')} then", f"    {P['event_tag']}"]
-        L += ["  else", f"    SolanaM.fail (aerr {self.err('instructionFallbackNotFound')})", "",
+        L += ["  else", f"    {other}", "",
               f"end {self.ns}.{name}", ""]
         return "\n".join(L)
 

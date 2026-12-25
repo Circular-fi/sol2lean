@@ -27,6 +27,10 @@ pub struct Model {
     pub name: String,
     pub program_id: String,
     pub instructions: Vec<Instruction>,
+    /// The program's fallback function: `(&Pubkey, &[AccountInfo], &[u8])`, called with what no
+    /// instruction takes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
     pub accounts: BTreeMap<String, AccountsStruct>,
     /// Borsh structs and enums of the crate (`#[account]`, `#[event]`, argument types), in source order.
     pub types: Vec<TypeDef>,

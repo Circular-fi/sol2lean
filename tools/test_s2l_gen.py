@@ -27,10 +27,10 @@ def program(fields, anchor="1.2.2", said=False, option=None, types=()):
                 "accounts": {"Go": {"ix_args": None, "fields": fields}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}]}, "T", event_cpi=option)
 
 
-def with_features(anchor, *features):
+def with_features(anchor, *features, **model):
     """An empty program built with these features of its own."""
     return Gen({"anchor": anchor, "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": [], "event_cpi": False,
-                "features": features, "accounts": {"Go": {"ix_args": None, "fields": []}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}]}, "T")
+                "features": features, "accounts": {"Go": {"ix_args": None, "fields": []}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}], **model}, "T")
 
 
 def event_cpi(*a, **k):
@@ -80,6 +80,14 @@ class Refusals(unittest.TestCase):
         for name, logged in (("go", "Go"), ("swap_v2", "SwapV2"), ("createATA", "CreateAta"), ("swapV2_EXACT", "SwapV2Exact"),
                              ("ATAinit", "AtAinit"), ("NFTMint", "NftMint"), ("a1B", "A1B"), ("_x__y_", "XY")):
             self.assertEqual(log_name(name), logged)
+
+    def test_fallback(self):
+        # until 0.30, less than 8 bytes do not reach it
+        for anchor, calls in (("0.14.0", 1), ("0.30.1", 1), ("0.31.0", 2), ("1.2.2", 2)):
+            g = with_features(anchor, fallback="other_ix")
+            self.assertEqual(g.entry_lean(False).count("    handleOtherIx input progId ix.ptr ix.len\n"), calls, anchor)
+            self.assertNotIn("handleOtherIx", g.entry_lean(True))
+            self.assertIn("def handleOtherIx (input progId ixPtr ixLen : Ptr)", g.handlers_lean())
 
     def test_event_cpi(self):
         # the authority's check changed in 1.0: a PDA before, an address since
