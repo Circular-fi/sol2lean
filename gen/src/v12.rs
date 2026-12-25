@@ -5,7 +5,7 @@ use {
     crate::{known, model::*},
     anchor_syn_12 as a,
     quote::ToTokens,
-    std::{collections::BTreeMap, path::Path},
+    std::{collections::{BTreeMap, BTreeSet}, path::Path},
     syn2 as syn,
 };
 
@@ -239,11 +239,55 @@ fn use_renames(tree: &syn::UseTree, out: &mut std::collections::BTreeMap<String,
     }
 }
 
+/// The names the crate imports from other crates (globs left out), with their paths.
+fn external_imports(tree: &syn::UseTree, prefix: &str, modules: &BTreeSet<String>, out: &mut BTreeMap<String, String>) {
+    let mut put = |bound: &syn::Ident, name: &syn::Ident| {
+        let root = prefix.split("::").next().unwrap_or("");
+        if prefix.starts_with("::") || !["", "crate", "self", "super"].contains(&root) && !modules.contains(root) {
+            out.insert(bound.to_string(), format!("{prefix}{name}"));
+        }
+    };
+    match tree {
+        syn::UseTree::Path(p) => external_imports(&p.tree, &format!("{prefix}{}::", p.ident), modules, out),
+        syn::UseTree::Group(g) => g.items.iter().for_each(|t| external_imports(t, prefix, modules, out)),
+        syn::UseTree::Rename(x) => put(&x.rename, &x.ident),
+        syn::UseTree::Name(x) => put(&x.ident, &x.ident),
+        syn::UseTree::Glob(_) => {}
+    }
+}
+
+/// Refuse a type of another crate when this one declares a type of the same name: the model names
+/// types by their last segment.
+fn not_ours(tp: &syn::TypePath, own: &BTreeSet<String>, external: &BTreeMap<String, String>, modules: &BTreeSet<String>) -> anyhow::Result<()> {
+    let segs: Vec<String> = tp.path.segments.iter().map(|x| x.ident.to_string()).collect();
+    let path = match segs.as_slice() {
+        [name] => external.get(name).cloned(),
+        [root, ..] => (tp.path.leading_colon.is_some() || !["crate", "self", "super"].contains(&root.as_str()) && !modules.contains(root)).then(|| segs.join("::")),
+        [] => None,
+    };
+    if let Some(path) = path.filter(|p| p.rsplit("::").next().is_some_and(|n| own.contains(n))) {
+        anyhow::bail!("type `{path}` of another crate has the name of one of this crate's");
+    }
+    Ok(())
+}
+
 fn field(af: &a::AccountField, aliases: &std::collections::BTreeMap<String, Option<String>>) -> anyhow::Result<Field> {
     let field = field_raw(af)?;
     // `InterfaceAccount<'info, Token2022Mint>` with `use token_interface::Mint as Token2022Mint`
     let inner = field.inner.map(|i| aliases.get(&i).cloned().flatten().unwrap_or(i));
     Ok(Field { inner, ..field })
+}
+
+/// The account type of `Account<'info, T>` and the like.
+fn account_type(af: &a::AccountField) -> Option<&syn::TypePath> {
+    let a::AccountField::Field(f) = af else { return None };
+    match &f.ty {
+        a::Ty::Account(t) => Some(&t.account_type_path),
+        a::Ty::InterfaceAccount(t) => Some(&t.account_type_path),
+        a::Ty::AccountLoader(t) => Some(&t.account_type_path),
+        a::Ty::LazyAccount(t) => Some(&t.account_type_path),
+        _ => None,
+    }
 }
 
 fn field_raw(af: &a::AccountField) -> anyhow::Result<Field> {
@@ -399,6 +443,10 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 syn::Item::Mod(md) if has_attr(&md.attrs, "program") => {
                     let p = a::parser::program::parse(md.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
                     m.name = p.name.to_string();
+                    known_attrs(&format!("program `{}`", p.name), &md.attrs, &["program"])?;
+                    if let Some(x) = md.attrs.iter().find(|x| x.path().is_ident("program") && !matches!(x.meta, syn::Meta::Path(_))) {
+                        anyhow::bail!("program `{}`: #[{}] is not supported", p.name, s(&x.meta));
+                    }
                     let a::Program { ixs: _, name: _, docs: _, program_mod: _, fallback_fn, program_args: _ } = &p;
                     if fallback_fn.is_some() {
                         anyhow::bail!("`{}`: a `fallback` function is not supported", p.name);
@@ -459,11 +507,23 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
     if let [Some(id)] = found.as_slice() {
         m.program_id = id.clone();
     }
+    let mut external = BTreeMap::new();
+    for module in ctx.modules() {
+        for item in module.items() {
+            if let syn::Item::Use(u) = item {
+                external_imports(&u.tree, if u.leading_colon.is_some() { "::" } else { "" }, &m.modules, &mut external);
+            }
+        }
+    }
+    let own = ctx.structs().map(|x| x.ident.to_string()).chain(ctx.enums().map(|x| x.ident.to_string())).collect::<BTreeSet<_>>();
     for st in ctx.structs().filter(|st| !test_only(&st.attrs)) {
         if derives(&st.attrs, "Accounts") {
             known_attrs(&format!("accounts struct `{}`", st.ident), &st.attrs, known::ACCOUNTS)?;
             known_fields(&st.ident.to_string(), &st.fields, known::ACCOUNTS_FIELD)?;
             let acc = a::parser::accounts::parse(st).map_err(|e| anyhow::anyhow!("{}: {e}", st.ident))?;
+            for tp in acc.fields.iter().filter_map(account_type) {
+                not_ours(tp, &own, &external, &m.modules)?;
+            }
             let ix_args = st
                 .attrs
                 .iter()
@@ -538,6 +598,12 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             known::put(&mut m.consts, &mut m.ambiguous, format!("{path}::{}", c.ident), Const { ty: s(&c.ty), expr: s(&c.expr) }, cfg_of(&c.attrs));
         }
     }
+    // a name imported from another crate, that this one also declares
+    for (name, path) in &external {
+        if m.consts.remove(name).is_some() | m.fns.remove(name).is_some() || name == "ID" {
+            m.ambiguous.insert(name.clone(), format!("also imported from another crate (`{path}`)"));
+        }
+    }
     // `use x as a` next to a module `a`: `a::…` could be either
     m.modules.retain(|x| !aliases.contains_key(x));
     for (ty, c) in ctx.impl_consts() {
@@ -554,4 +620,44 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
         }
     }
     Ok(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The model of a one-file crate: a program whose accounts struct has the field `field`, and `extra`.
+    fn of(name: &str, field: &str, extra: &str) -> Result<Model, String> {
+        let dir = std::env::temp_dir().join(format!("s2l-model-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lib = dir.join("lib.rs");
+        let src = format!(
+            "#[program] pub mod p {{ pub fn go(ctx: Context<Go>) -> Result<()> {{ Ok(()) }} }}
+             #[derive(Accounts)] pub struct Go<'info> {{ {field} }}
+             pub mod state {{ #[account] pub struct Pool {{ pub n: u64 }} }}
+             {extra}"
+        );
+        std::fs::write(&lib, src).unwrap();
+        let m = model(&lib, "1.2.2").map_err(|e| e.to_string());
+        std::fs::remove_dir_all(&dir).unwrap();
+        m
+    }
+
+    #[test]
+    fn types_of_other_crates() {
+        let refused = |name, field, extra| of(name, field, extra).err().unwrap_or_default().contains("of another crate has the name of one of this crate's");
+        assert!(refused("path", "pub a: Account<'info, amm::state::Pool>", ""));
+        assert!(refused("import", "pub a: Account<'info, Pool>", "use amm::state::Pool;"));
+        assert!(refused("rename", "pub a: Box<Account<'info, AmmPool>>", "use amm::state::Pool as AmmPool;"));
+        assert!(refused("root", "pub a: Account<'info, Pool>", "use ::state::Pool;"));
+        assert!(refused("root_path", "pub a: Account<'info, ::state::Pool>", ""));
+        for (name, ty, extra) in [
+            ("ours", "Pool", "use state::Pool;"),
+            ("crate", "crate::state::Pool", ""),
+            ("ours_renamed", "OurPool", "use crate::state::Pool as OurPool;"),
+            ("other", "amm::state::Vault", "use amm::state::Config;"),
+        ] {
+            assert!(of(name, &format!("pub a: Account<'info, {ty}>"), extra).is_ok(), "{name}");
+        }
+    }
 }

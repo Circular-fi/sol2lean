@@ -222,34 +222,45 @@ def strip_paths(model):
     are unique by name. Only types are rewritten (arguments, record fields, account inners), never
     constraint or constant expressions."""
     m = json.loads(json.dumps(model))
+    own, ours = {t["name"] for t in m["types"]}, {"crate", "self", "super", *(m.get("modules") or [])}
+
+    def strip(ty):
+        for x in PATH_PREFIX.finditer(ty) if m.get("modules") is not None else ():
+            path, name = re.sub(r"\s", "", x.group(0)), re.match(r"\w+", ty[x.end():]).group(0)
+            if name in own and path.split("::")[0] not in ours:
+                raise Unsupported(f"type {path}{name} of another crate has the name of one of this crate's")
+        return PATH_PREFIX.sub("", ty)
+
     for ix in m["instructions"]:
         for a in ix["args"]:
-            a["ty"] = PATH_PREFIX.sub("", a["ty"])
+            a["ty"] = strip(a["ty"])
     for st in m["accounts"].values():
         for a in st.get("ix_args") or []:
-            a["ty"] = PATH_PREFIX.sub("", a["ty"])
+            a["ty"] = strip(a["ty"])
         for f in st["fields"]:
             if f.get("inner"):
-                f["inner"] = PATH_PREFIX.sub("", f["inner"])
+                f["inner"] = strip(f["inner"])
     for t in m["types"]:
         for f in t.get("fields") or []:
-            f["ty"] = PATH_PREFIX.sub("", f["ty"])
+            f["ty"] = strip(f["ty"])
         for _, fs in t.get("variants") or []:
             for f in fs:
-                f["ty"] = PATH_PREFIX.sub("", f["ty"])
+                f["ty"] = strip(f["ty"])
     return m
 
 
 def merge_idl(model):
     """The program's model plus Anchor's IDL instructions (`idl_variant`: the `IdlInstruction` tag),
     their accounts structs, `IdlAccount` and `ERASED_AUTHORITY`."""
-    idl = json.load(open(IDL_MODEL))
+    with open(IDL_MODEL) as f:
+        idl = json.load(f)
     m = dict(model)
-    names = {t["name"] for t in m["types"]}
-    m["types"] = m["types"] + [t for t in idl["types"] if t["name"] not in names]
-    clash = set(idl["accounts"]) & set(m["accounts"])
+    m["types"] = m["types"] + [t for t in idl["types"] if t not in m["types"]]
+    names = [t["name"] for t in m["types"]]
+    clash = (set(idl["accounts"]) & set(m["accounts"]) | {n for n in names if names.count(n) > 1}
+             | {n for n, c in idl["consts"].items() if (m.get("consts") or {}).get(n, c) != c})
     if clash:
-        raise Unsupported(f"accounts structs named like Anchor's IDL ones: {sorted(clash)}")
+        raise Unsupported(f"names of Anchor's IDL instructions the program uses too: {sorted(clash)}")
     m["accounts"] = {**m["accounts"], **idl["accounts"]}
     m["consts"] = {**idl["consts"], **(m.get("consts") or {})}
     by = {i["name"]: i for i in idl["instructions"]}

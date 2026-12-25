@@ -30,7 +30,7 @@ enum Expect {
 }
 use Expect::*;
 
-/// The instruction's only account.
+/// The instruction's accounts: one, but for `Twice`.
 enum Acc {
     /// owned by the program, at any address
     State(Vec<u8>),
@@ -40,6 +40,8 @@ enum Acc {
     Unsigned,
     Payer,
     Key(&'static str),
+    /// the same state account twice, then the payer and the System program
+    Twice(Vec<u8>),
 }
 
 struct Case {
@@ -69,15 +71,19 @@ fn run(elf: &[u8], c: &Case) -> String {
         svm.set_account(k, Account { lamports: 10_000_000, data: data.to_vec(), owner: pid, executable: false, rent_epoch: u64::MAX }).unwrap();
         k
     };
-    let meta = match &c.acc {
-        Acc::State(d) => AccountMeta::new(state(k, d), false),
-        Acc::ReadOnly(d) => AccountMeta::new_readonly(state(k, d), false),
-        Acc::Pda(seed, d) => AccountMeta::new(state(Address::find_program_address(&[seed], &pid).0, d), false),
-        Acc::Unsigned => AccountMeta::new_readonly(k, false),
-        Acc::Payer => AccountMeta::new(payer.pubkey(), true),
-        Acc::Key(s) => AccountMeta::new_readonly(Address::from_str(s).unwrap(), false),
+    let accounts = match &c.acc {
+        Acc::State(d) => vec![AccountMeta::new(state(k, d), false)],
+        Acc::ReadOnly(d) => vec![AccountMeta::new_readonly(state(k, d), false)],
+        Acc::Pda(seed, d) => vec![AccountMeta::new(state(Address::find_program_address(&[seed], &pid).0, d), false)],
+        Acc::Unsigned => vec![AccountMeta::new_readonly(k, false)],
+        Acc::Payer => vec![AccountMeta::new(payer.pubkey(), true)],
+        Acc::Key(s) => vec![AccountMeta::new_readonly(Address::from_str(s).unwrap(), false)],
+        Acc::Twice(d) => {
+            let s = AccountMeta::new(state(k, d), false);
+            vec![s.clone(), s, AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::default(), false)]
+        }
     };
-    let ix = Instruction { program_id: pid, accounts: vec![meta], data: c.data.clone() };
+    let ix = Instruction { program_id: pid, accounts, data: c.data.clone() };
     let tx = Transaction::new_signed_with_payer(&[ix], Some(&payer.pubkey()), &[&payer], svm.latest_blockhash());
     match svm.send_transaction(tx) {
         Ok(_) => "accepted".into(),
@@ -147,6 +153,8 @@ fn cases() -> Vec<Case> {
         c("cfg_instruction", "hidden", "instruction compiled out", ix("hidden", &[]), Acc::State(n(5)), "Custom(101)", Refused("instruction `hidden` is declared under #[cfg")),
         c("fallback", "go", "unknown instruction", vec![9; 8], Acc::State(n(5)), "Custom(6000)", Refused("a `fallback` function")),
         c("custom_interface", "go", "the Token program", ix("go", &[]), Acc::Key(TOKEN), "Custom(3008)", Refused("Interface<OracleInterface>")),
+        c("imported_names", "go", "3 < 10240, and a::MAX_… = 1", ix("go", &[]), Acc::State(s(&[&3u32.to_le_bytes(), b"abc"])), "accepted", Refused("also imported from another crate")),
+        c("legacy_idl", "go", "an IDL instruction", [&0x0a69e9a778bcf440u64.to_le_bytes()[..], &[0]].concat(), Acc::Payer, "Custom(102)", Refused("#[program (legacy_idl)]")),
     ]
 }
 

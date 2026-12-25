@@ -17,7 +17,7 @@ if [ "${1:-}" = originals ]; then
 fi
 
 python3 -I tools/test_s2l_gen.py
-(cd gen && CARGO_TARGET_DIR="$S2L_GEN_TARGET" cargo build -q --release)
+(cd gen && CARGO_TARGET_DIR="$S2L_GEN_TARGET" cargo build -q --release && CARGO_TARGET_DIR="$S2L_GEN_TARGET" cargo test -q --release)
 export OUT="$S2L_WORK/gen-cases"
 rm -rf "$OUT" && mkdir -p "$OUT"
 trap 'rm -rf "$ROOT"/ports/Gen/Case_*' EXIT

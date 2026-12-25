@@ -6,7 +6,7 @@ import os, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import Gen, Num, Parser, Unsupported, anchor_of, arith, int_literal, num_cell, parse_ty, profile_of
+from s2l_gen import Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith, int_literal, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -110,6 +110,19 @@ class Refusals(unittest.TestCase):
         self.assertEqual(validate([("a", "u64")], [("a", "u64"), ("b", "u64")]).holes[0]["why"], "name b")
         self.refused("reads 2 arguments", validate, [("a", "u64"), ("b", "u64")], [("a", "u64")])
         self.refused("a: u32", validate, [("b", "u64")], [("a", "u32")])
+
+    def test_types_of_other_crates(self):
+        m = {"types": [{"name": "Pool", "fields": [{"name": "x", "ty": "Vec < amm :: Config >"}]}], "modules": ["state"], "accounts": {},
+             "instructions": [{"args": [{"name": "a", "ty": "Option < state :: Pool >"}]}]}
+        self.assertEqual(strip_paths(m)["instructions"][0]["args"][0]["ty"], "Option < Pool >")
+        m["types"][0]["fields"][0]["ty"] = "Vec < amm :: state :: Pool >"
+        self.refused("amm::state::Pool of another crate", strip_paths, m)
+
+    def test_names_of_the_idl_instructions(self):
+        m = {"types": [], "accounts": {}, "instructions": [], "consts": {}}
+        self.assertEqual(len(merge_idl(m)["instructions"]), 7)
+        self.refused("IdlAccount", merge_idl, {**m, "types": [{"name": "IdlAccount", "fields": []}]})
+        self.refused("ERASED_AUTHORITY", merge_idl, {**m, "consts": {"ERASED_AUTHORITY": {"ty": "u8", "expr": "1"}}})
 
     def test_types(self):
         self.assertEqual(parse_ty("Option < [u8 ; 32] >"), ("opt", ("arr", ("prim", "u8"), 32)))
