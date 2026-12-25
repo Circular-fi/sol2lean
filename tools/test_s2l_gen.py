@@ -6,7 +6,7 @@ import os, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import Gen, Num, Parser, Unsupported, anchor_of, arith, num_cell, parse_ty, profile_of
+from s2l_gen import Gen, Num, Parser, Unsupported, anchor_of, arith, int_literal, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -55,9 +55,16 @@ class Refusals(unittest.TestCase):
         lower("s.d == s.d")
 
     def test_literals(self):
-        for lit in ("0xff", "0b11", "0o17", "1e3"):
+        for lit, v in (("0xFF_ffu64", 65535), ("0b1_1", 3), ("0o17", 15), ("007", 7), ("1_000_000", 1000000)):
+            self.assertTrue(lower(f"s.n == {lit}").endswith(f"== {v})"), lit)
+        self.assertEqual(int_literal("0x1fi8"), (31, "i8"))
+        for lit in ("1e3", "1f64", str(2**64), "0b12", "0xg"):
             self.refused("literal", lower, f"s.n == {lit}")
-        self.assertIn("1000", lower("s.n == 1_000u64"))
+
+    def test_key_literals(self):
+        g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")
+        for b in ("[0x11, 17u8, " + "0b10001," * 30 + "]", "[0x11u8; 32]"):
+            self.assertEqual(g.key_const(f"Pubkey::new_from_array({b})"), [0x1111111111111111] * 4)
 
     def test_names(self):
         fee = {"FEE": {"ty": "u64", "expr": "100"}, "MAX": {"ty": "u64", "expr": "5"}}

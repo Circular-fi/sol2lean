@@ -421,7 +421,16 @@ class Types:
 # --- Rust expression subset ------------------------------------------------------------------
 
 def tokenize(s):
-    return re.findall(r'b"(?:[^"\\]|\\.)*"|"(?:[^"\\]|\\.)*"|::|==|!=|<=|>=|&&|\|\||[A-Za-z_][A-Za-z0-9_]*|\d+(?:_?[a-z0-9]+)?|\S', s)
+    return re.findall(r'b"(?:[^"\\]|\\.)*"|"(?:[^"\\]|\\.)*"|::|==|!=|<=|>=|&&|\|\||[A-Za-z_][A-Za-z0-9_]*|\d\w*|\S', s)
+
+
+def int_literal(t):
+    """A Rust integer literal (`1_000`, `0xffu8`, `0b11`): (value, suffix or `None`)."""
+    m = re.fullmatch(r"(?:0x([0-9a-fA-F]+)|0o([0-7]+)|0b([01]+)|(\d+))([iu](?:8|16|32|64|128|size))?", t.replace("_", ""))
+    if not m:  # `1e3`, `1f64`, …
+        raise Unsupported(f"literal {t}")
+    v, base = next((x, b) for x, b in zip(m.groups(), (16, 8, 2, 10)) if x)
+    return int(v, base), m.group(5)
 
 
 class Parser:
@@ -480,11 +489,8 @@ class Parser:
             return ("arr", items)
         if t.startswith('b"'):
             return ("bytes", bytes(t[2:-1], "utf-8").decode("unicode_escape").encode("latin-1"))
-        if re.fullmatch(r"\d+(?:_?[a-z0-9]+)?", t):
-            m = re.fullmatch(r"(\d+)([iu](?:8|16|32|64|128|size))?", t.replace("_", ""))
-            if not m:  # `0xff`, `0b11`, `1e3`, …
-                raise Unsupported(f"literal {t}")
-            return ("int", int(m.group(1)), m.group(2))
+        if t[0].isdigit():
+            return ("int", *int_literal(t))
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", t):
             path = [t]
             while self.peek() == "::":
@@ -653,12 +659,12 @@ class Gen:
             if len(path) == 1 or path[-2] in ("crate", "self", "super") or path[-2].replace("_", "").lower() == own:
                 return key_words(self.pid)
             raise Unsupported(f"address {expr}")
-        m = re.search(r"new_from_array\(\[([0-9]+)(?:u8)?;32\]\)", e)
+        m = re.search(r"new_from_array\(\[(\d\w*);32\]\)", e)
         if m:
-            return [u64le(bytes([int(m.group(1))] * 32)[i:i + 8]) for i in (0, 8, 16, 24)]
-        m = re.search(r"new_from_array\(\[([0-9,]+)\]\)", e)
+            return [u64le(bytes([int_literal(m.group(1))[0]] * 32)[i:i + 8]) for i in (0, 8, 16, 24)]
+        m = re.search(r"new_from_array\(\[(\d[\w,]*)\]\)", e)
         if m:
-            b = bytes(int(x) for x in m.group(1).split(",") if x)
+            b = bytes(int_literal(x)[0] for x in m.group(1).split(",") if x)
             assert len(b) == 32, expr
             return [u64le(b[i:i + 8]) for i in (0, 8, 16, 24)]
         m = re.search(r'(?:pubkey!|from_str)\("([1-9A-HJ-NP-Za-km-z]+)"\)', e)
@@ -1148,6 +1154,8 @@ class Gen:
         bytes (pointer, length), acct (AccountView). `pre` collects statements."""
         k = e[0]
         if k == "int":
+            if e[1] >= 2**64:
+                raise Unsupported(f"literal {e[1]}")
             return Num(e[1], e[2], e[1], e[1]), "u64"
         if k == "bytes":
             b = e[1]
