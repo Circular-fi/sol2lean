@@ -188,14 +188,14 @@ def quirks_of(anchor):
     if anchor.startswith("0.27."):
         # no `EVENT_IX_TAG` arm in the dispatch (event CPI came in 0.28): the fallback answers
         q["event_tag"] = None
-    if anchor.startswith("0.28."):
-        # `associated_token::token_program` derives the address with the classic Token program
+    if anchor.startswith(("0.27.", "0.28.")):
+        # `associated_token::token_program` (not in 0.27) derives the address with the classic Token program
         # id (`get_associated_token_address`), whatever the token program (fixed in 0.29)
         q["ata_classic_derivation"] = True
     if anchor.startswith("0.30."):
         # the entry still returns `InstructionMissing` under 8 bytes (dropped in 0.31)
         q["short_ix"] = "instructionMissing"
-    if anchor.startswith("0.32."):
+    if anchor.startswith(("0.31.", "0.32.")):
         # `zero` also refuses the key of an earlier `zero` / `init` field (`ConstraintZero`)
         q["zero_unique"] = True
     if not anchor.startswith("1."):
@@ -1954,7 +1954,7 @@ class Gen:
                 lines = self.check(ixn, name, "zero", "constraintZero", f"  A014.chkZeroDisc {a}")
                 lines += [f"  A014.chkProgramAccount {a} progId acct{rt} false"]
             elif P["zero"] == "panic":
-                # 0.27–0.32 and 1.0–1.1: `&__data[..8]` panics under 8 bytes; 0.32 and 1.x then
+                # 0.27–0.32 and 1.0–1.1: `&__data[..8]` panics under 8 bytes; 0.31, 0.32 and 1.x then
                 # refuse the key of an earlier `zero` / `init` field (`ConstraintZero`)
                 lines = self.check(ixn, name, "zero", "constraintZero", f"  {f'{rt}.chkZero' if own else 'chkZeroDiscPanic'} {a}")
             else:
@@ -2219,6 +2219,11 @@ class Gen:
         tok = self.tok_program(c, env)
         create = f"ataCreate {env['ata_program']} {payer} {a} {wallet} {mint} {env['system']} {tok} 0 0 0"
         if c["if_needed"]:
+            program = next((x["kind"] for x in env["fields"] if x["name"] == "token_program"), None)
+            if self.p.get("ata_classic_derivation") and program != "Program":
+                # 0.27 does not compare the account's owner with the token program, 0.28 derives
+                # the address with the classic one
+                raise Unsupported("init_if_needed of an associated token account with an interface token program in 0.27–0.28")
             out = self.check(ixn, name, "init", "ATA Create / token account deserialization",
                              [f"  if ← isSystemKey (AccountView.ownerPtr {a}) then", f"    {create}", f"  {self.token_deser(f, a)}"])
             out += self.check(ixn, name, "init-associated", "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",

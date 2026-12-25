@@ -372,7 +372,8 @@ additions, all generic:
 - **`address = …` and `executable` constraints**, and constant `Pubkey`s in constraint
   expressions (`Pubkey::new_from_array([..])`, `pubkey!`, `ID`).
 - **`#[account(zero)]` in 0.30–0.32 panics under 8 bytes** (`&data[..8]`), where 1.x returns
-  `AccountDidNotDeserialize`; 0.32 also refuses the key of an earlier `zero` / `init` field.
+  `AccountDidNotDeserialize`; 0.31 and 0.32 also refuse the key of an earlier `zero` / `init`
+  field.
 - **`#[account("ns")]`** namespaces in the model (Anchor's own `IdlAccount` is `internal:`).
 - **`sol_keccak256`** in the lean-svm patch (`Sol2Lean.keccakHash`), checked against Rust's
   Keccak-256 by `harness/tests/keccak_probe.rs`.

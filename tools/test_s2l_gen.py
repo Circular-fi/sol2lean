@@ -20,12 +20,17 @@ def lower(expr, fields="n: u64, k: u8, w: u16, d: i64, big: u128, f: f64, v: Vec
     return g.lower(Parser(expr).parse(), env, [] if pre is None else pre, want="bool")[0]
 
 
-def event_cpi(anchor="1.2.2", said=True, option=None):
-    """A program whose only accounts struct is an empty one with `#[event_cpi]`."""
-    fields = [{"name": n, "kind": "UncheckedAccount", "inner": None, "boxed": False, "optional": False, "constraints": cs} for n, cs in (
-        ("event_authority", [{"kind": "address", "address": "crate :: EVENT_AUTHORITY_AND_BUMP . 0", "error": None}]), ("program", []))]
-    return Gen({"anchor": anchor, "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": [], "event_cpi": said,
+def program(fields, anchor="1.2.2", said=False, option=None, types=()):
+    """A program with one instruction, whose accounts are these: name, kind, inner type, constraints."""
+    fields = [{"name": n, "kind": k, "inner": i, "boxed": False, "optional": False, "constraints": cs} for n, k, i, *cs in fields]
+    return Gen({"anchor": anchor, "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": list(types), "event_cpi": said,
                 "accounts": {"Go": {"ix_args": None, "fields": fields}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}]}, "T", event_cpi=option)
+
+
+def event_cpi(*a, **k):
+    """`#[event_cpi]` on an empty accounts struct."""
+    address = {"kind": "address", "address": "crate :: EVENT_AUTHORITY_AND_BUMP . 0", "error": None}
+    return program([("event_authority", "UncheckedAccount", None, address), ("program", "UncheckedAccount", None)], *a, **k)
 
 
 class Refusals(unittest.TestCase):
@@ -42,10 +47,16 @@ class Refusals(unittest.TestCase):
             for lock in (None, v):
                 self.assertRaises(SystemExit, of, v, lock)
 
+    def test_version_quirks(self):
+        s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "n", "ty": "u64"}], "variants": None}
+        for anchor, unique in (("0.30.1", 0), ("0.31.0", 1), ("0.31.3", 1), ("0.32.1", 1), ("1.0.0", 1), ("1.2.2", 1)):
+            g = program([(x, "Account", "S", {"kind": "zeroed"}, {"kind": "mut", "error": None}) for x in "ab"], anchor, types=[s])
+            self.assertEqual(sum("requireA (!(← pubkeyEq" in x and "constraintZero" in x for x in g.validate_lean().split("\n")), unique, anchor)
+
     def test_event_cpi(self):
         # the authority's check changed in 1.0: a PDA before, an address since
         for anchor, code in (("0.32.1", "constraintSeeds"), ("1.0.0", "constraintAddress")):
-            g = event_cpi(anchor)
+            g = event_cpi(anchor, said=True)
             self.assertIn(f"AErr.{code}", g.validate_lean(), anchor)
             self.assertIn("then\n    runEvent input\n", g.entry_lean(False))
         self.assertIn("eventInstructionStub", event_cpi(said=False).entry_lean(False))
