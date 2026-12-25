@@ -81,6 +81,26 @@ def camel(s):
     return "".join(p[:1].upper() + p[1:] for p in s.split("_"))
 
 
+def log_name(s):
+    """The instruction's name in Anchor's log: the camel case of the crate `heck` (`createATA` →
+    `CreateAta`)."""
+    words = []
+    for w in s.split("_"):
+        start, case = 0, ""  # the case of the word's last letter so far
+        for i, c in enumerate(w[:-1]):
+            now = "l" if c.islower() else "u" if c.isupper() else case
+            if now == "l" and w[i + 1].isupper():
+                words.append(w[start:i + 1])
+                start, case = i + 1, ""
+            elif case == "u" and c.isupper() and w[i + 1].islower():
+                words.append(w[start:i])
+                start, case = i, ""
+            else:
+                case = now
+        words.append(w[start:])
+    return "".join(x[:1].upper() + x[1:].lower() for x in words)
+
+
 def hx(v):
     return f"0x{v:016x}"
 
@@ -2600,7 +2620,7 @@ class Gen:
                       f"  idlHandle{n} ctx progId", f"  exit{n} ctx", ""]
                 continue
             if self.p["ix_log"]:
-                L.append(f'  LeanSVM.log "Instruction: {n}"')
+                L.append(f'  LeanSVM.log "Instruction: {log_name(ix["name"])}"')
             L += [f"  let ctx ← stackAlloc Ctx{n}.size", f"  validate{n} input progId ixPtr ixLen ctx"]
             if sentinel:
                 L.append(f"  SolanaM.fail (aerr {SENTINEL})")

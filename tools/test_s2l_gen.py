@@ -6,7 +6,7 @@ import os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, least, num_cell, parse_ty, profile_of
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, least, log_name, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -74,6 +74,12 @@ class Refusals(unittest.TestCase):
             g = with_features("0.32.1", *features)
             self.assertEqual("Instruction: Go" in g.entry_lean(False), logs)
             self.assertEqual("Instruction: Idl" in idl_lean(g), logs)
+
+    def test_log_names(self):
+        # what heck 0.3.3 and 0.5.0 give
+        for name, logged in (("go", "Go"), ("swap_v2", "SwapV2"), ("createATA", "CreateAta"), ("swapV2_EXACT", "SwapV2Exact"),
+                             ("ATAinit", "AtAinit"), ("NFTMint", "NftMint"), ("a1B", "A1B"), ("_x__y_", "XY")):
+            self.assertEqual(log_name(name), logged)
 
     def test_event_cpi(self):
         # the authority's check changed in 1.0: a PDA before, an address since

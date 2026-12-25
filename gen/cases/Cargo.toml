@@ -21,6 +21,7 @@ members = [
     "init_space",
     "instruction_args",
     "instruction_discriminator",
+    "instruction_names",
     "legacy_idl",
     "module_consts",
     "mut_error",
