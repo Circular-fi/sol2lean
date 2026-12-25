@@ -2,7 +2,7 @@
 """Unit tests of tools/s2l_gen.py: what it refuses and what it still translates.
 Run: python3 -I tools/test_s2l_gen.py. The constructs themselves are compared with Anchor's
 ELFs by scripts/gen-cases.sh."""
-import os, sys, unittest
+import os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -11,13 +11,13 @@ from s2l_gen import Gen, Num, Parser, Unsupported, merge_idl, strip_paths, ancho
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
 
-def lower(expr, fields="n: u64, k: u8, w: u16, d: i64, big: u128, f: f64, v: Vec < u8 >", **model):
+def lower(expr, fields="n: u64, k: u8, w: u16, d: i64, big: u128, f: f64, v: Vec < u8 >", pre=None, **model):
     """`expr` as a constraint on an account record `s` with these fields."""
     fs = [dict(zip(("name", "ty"), x.strip().split(": "))) for x in fields.split(",")]
     g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {},
              "types": [{"name": "S", "attr": "account", "init_space": True, "fields": fs, "variants": None}], **model}, "T")
     env = {"accounts": {"s": "a0"}, "records": {"s": ("S", 8)}, "args": {}, "fields": []}
-    return g.lower(Parser(expr).parse(), env, [], want="bool")[0]
+    return g.lower(Parser(expr).parse(), env, [] if pre is None else pre, want="bool")[0]
 
 
 class Refusals(unittest.TestCase):
@@ -110,6 +110,17 @@ class Refusals(unittest.TestCase):
         self.assertEqual(validate([("a", "u64")], [("a", "u64"), ("b", "u64")]).holes[0]["why"], "name b")
         self.refused("reads 2 arguments", validate, [("a", "u64"), ("b", "u64")], [("a", "u64")])
         self.refused("a: u32", validate, [("b", "u64")], [("a", "u32")])
+
+    def test_bool_operands(self):
+        self.assertIn("!= 0) &&", lower("s.on && s.n > 1", fields="n: u64, on: bool"))
+        self.refused("`&&` on u64", lower, "s.n && s.n > 1")
+
+    def test_helper_arguments_keep_their_value(self):
+        key = lambda b: {"ty": "Pubkey", "expr": f"Pubkey::new_from_array([{b}; 32])"}
+        pre, m = [], dict(consts={"K1": key(1), "K2": key(2)}, fns={"same": {"params": ["k", "on"], "body": "on && k == K2 && k != K1"}})
+        lower("same(K1, s.n > 0)", pre=pre, **m)
+        names = re.findall(r"let (kc\d+) ←", "\n".join(pre))
+        self.assertEqual((len(names), len(set(names))), (3, 3))
 
     def test_types_of_other_crates(self):
         m = {"types": [{"name": "Pool", "fields": [{"name": "x", "ty": "Vec < amm :: Config >"}]}], "modules": ["state"], "accounts": {},

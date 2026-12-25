@@ -596,6 +596,20 @@ def arith(op, a, b):
 
 # --- Emission ---------------------------------------------------------------------------------
 
+class Pre(list):
+    """The statements of a nested block. Its names start after those of the enclosing block, which
+    a value lowered there (a helper's argument) may still use."""
+
+    def __init__(self, outer):
+        super().__init__()
+        self.base = getattr(outer, "base", 0) + len(outer) + 1
+
+
+def fresh(prefix, pre):
+    """A name for the next statement of `pre`."""
+    return f"{prefix}{getattr(pre, 'base', 0) + len(pre)}"
+
+
 class Gen:
     def __init__(self, model, module, program_id=None, drop=(), no_idl=False):
         self.m = model = strip_paths(model)
@@ -1185,7 +1199,7 @@ class Gen:
             return Num(e[1], e[2], e[1], e[1]), "u64"
         if k == "bytes":
             b = e[1]
-            v = f"lit{len(pre)}"
+            v = fresh("lit", pre)
             pre.append(f"  let {v} ← stackAlloc {max(8, (len(b) + 7) // 8 * 8)}")
             for i in range(0, len(b), 8):
                 pre.append(f"  storeU64 {v} {i} {hx(u64le(b[i:i + 8].ljust(8, b'\0')))}")
@@ -1217,13 +1231,13 @@ class Gen:
             if c and c.get("ty", "").replace(" ", "") == "Pubkey":
                 # a constant address: its 32 bytes on the stack
                 w = self.key_const(name)
-                v = f"kc{len(pre)}"
+                v = fresh("kc", pre)
                 pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(w)]
                 return v, "key"
             if not c and len(p) >= 2 and p[-1] == "ID":
                 # a known address (`spl_token::native_mint::ID`, `system_program::ID`, …)
                 w = self.key_const(name)
-                v = f"kc{len(pre)}"
+                v = fresh("kc", pre)
                 pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(w)]
                 return v, "key"
             if c:
@@ -1306,7 +1320,7 @@ class Gen:
                 # a little-endian u64 are those of the narrower value
                 x, kd = self.lower(base, env, pre)
                 w = self.int_width(base, env)
-                v = f"le{len(pre)}"
+                v = fresh("le", pre)
                 pre += [f"  let {v} ← stackAlloc 8", f"  storeU64 {v} 0 {x}"]
                 return (v, str(w)), "bytes"
             if meth in ("is_some", "is_none", "unwrap"):
@@ -1320,7 +1334,7 @@ class Gen:
             if meth == "programdata_address":
                 x, kd = self.lower(base, env, pre)
                 if kd == "acct":
-                    v = f"pda{len(pre)}"
+                    v = fresh("pda", pre)
                     pre += [f"  let {v} ← stackAlloc 16", f"  programDataAddress {x} {v}"]
                     return (v, "0", ("pubkey",)), "opt"
             if meth == "len":
@@ -1349,18 +1363,20 @@ class Gen:
         if k == "arr" and len(e[1]) == 1:
             x, kd = self.lower(e[1][0], env, pre)
             if kd == "u64" and getattr(x, "ty", None) in ("u8", None):
-                v = f"b{len(pre)}"
+                v = fresh("b", pre)
                 pre += [f"  let {v} ← stackAlloc 8", f"  storeU8 {v} 0 ({x}).toUInt8"]
                 return (v, "1"), "bytes"
         if k == "bin" and e[1] in ("&&", "||"):
-            a, ka = self.lower(e[2], env, pre)
-            pre_b = []
-            b, kb = self.lower(e[3], env, pre_b)
+            a, ka = self.lower(e[2], env, pre, want="bool")
+            pre_b = Pre(pre)
+            b, kb = self.lower(e[3], env, pre_b, want="bool")
+            if ka != "bool" or kb != "bool":
+                raise Unsupported(f"`{e[1]}` on {ka} and {kb}")
             if not pre_b:
                 return f"({a} {e[1]} {b})", "bool"
             # the right operand needs statements (an `unwrap`, an option comparison, …): run them
             # only when Rust would evaluate it
-            v = f"sc{len(pre)}"
+            v = fresh("sc", pre)
             body = ["    " + x for x in pre_b] + [f"      pure {b}"]
             if e[1] == "&&":
                 pre += [f"  let {v} ← if {a} then do"] + body + ["    else pure false"]
@@ -1381,7 +1397,7 @@ class Gen:
                     test = f"pure ((← loadU64 {ob} ({oo} + 8)) == {x})"
                 else:
                     raise Unsupported(f"option comparison {e}")
-                v = f"oe{len(pre)}"
+                v = fresh("oe", pre)
                 pre += [f"  let {v} ← if (← loadU64 {ob} ({oo})) == 1 then do", f"      {test}", "    else pure false"]
                 return (v if e[1] == "==" else f"(!{v})"), "bool"
             e = ("bin", e[1], ("lowered", a, ka), ("lowered", b, kb))

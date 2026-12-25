@@ -13,6 +13,7 @@ members = [
     "event_cpi",
     "fallback",
     "float_order",
+    "helper_args",
     "imported_names",
     "instruction_args",
     "instruction_discriminator",
