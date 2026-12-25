@@ -1311,7 +1311,10 @@ class Gen:
                 # as many bytes as the integer's Rust type has (`u8` → 1, …); the first bytes of
                 # a little-endian u64 are those of the narrower value
                 x, kd = self.lower(base, env, pre)
-                w = self.int_width(base, env)
+                ty = getattr(x, "ty", None)
+                if ty not in UNSIGNED and ty not in SIGNED:
+                    raise Unsupported(f"to_le_bytes of a value of type {ty or kd}")
+                w = PRIM.get(ty, 8)  # `usize`: 8 on the sBPF target
                 v = fresh("le", pre)
                 pre += [f"  let {v} ← stackAlloc 8", f"  storeU64 {v} 0 {x}"]
                 return (v, str(w)), "bytes"
@@ -1418,23 +1421,6 @@ class Gen:
             if op in ("+", "-", "*", "/", "%"):
                 return self.arith(op, a, b, pre), "u64"
         raise Unsupported(f"expression {e}")
-
-    INT_WIDTH = {"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8, "usize": 8, "isize": 8}
-
-    def int_width(self, e, env):
-        """Bytes of the integer type of `e`: an argument or a record field."""
-        ty = None
-        if e[0] == "path" and len(e[1]) == 1 and e[1][0] in env["args"]:
-            ty = env["args"][e[1][0]][1]
-        elif e[0] == "field":
-            rec = self.struct_at(e[1], env)
-            if rec:
-                for fn, t, _ in self.T.layout(rec[0])[0]:
-                    if fn == e[2]:
-                        ty = t
-        if ty and ty[0] == "prim" and ty[1] in self.INT_WIDTH:
-            return self.INT_WIDTH[ty[1]]
-        raise Unsupported("to_le_bytes of anything but an argument or a field")
 
     def arith(self, op, a, b, pre):
         """`a op b` as Rust computes it: in `UInt64` when no value can overflow the operands' type or

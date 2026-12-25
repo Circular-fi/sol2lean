@@ -93,6 +93,11 @@ class Refusals(unittest.TestCase):
         for b in ("[0x11, 17u8, " + "0b10001," * 30 + "]", "[0x11u8; 32]"):
             self.assertEqual(g.key_const(f"Pubkey::new_from_array({b})"), [0x1111111111111111] * 4)
 
+    def test_to_le_bytes_width(self):
+        for e, w in (("s.k", 1), ("s.w", 2), ("s.w / 2", 2), ("7u32", 4), ("s.d", 8), ("s.v.len()", 8), ("KIND", 2)):
+            self.assertEqual(f"({w} == 99)", lower(f"({e}).to_le_bytes().len() == 99", consts={"KIND": {"ty": "u16", "expr": "7"}}), e)
+        self.refused("to_le_bytes", lower, "(7).to_le_bytes().len() == 4")
+
     def test_names(self):
         fee = {"FEE": {"ty": "u64", "expr": "100"}, "MAX": {"ty": "u64", "expr": "5"}}
         self.assertIn("100", lower("s.n > a::FEE", consts=fee, modules=["a"]))
