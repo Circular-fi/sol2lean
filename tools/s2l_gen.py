@@ -619,7 +619,7 @@ class Gen:
         """The constant or function `path` (segments) names: its entry in `consts`, or `None`. A bare
         name or a path through the crate's modules is keyed by its last segment; `Type::NAME` by
         both. Never another item that happens to have the same last segment."""
-        path = [p for i, p in enumerate(path) if i == len(path) - 1 or p not in ("crate", "self", "super")]
+        full, path = path, [p for i, p in enumerate(path) if i == len(path) - 1 or p not in ("crate", "self", "super")]
         name = "::".join(path[-2:])
         if len(path) > 1:
             mods = self.m.get("modules")
@@ -631,9 +631,15 @@ class Gen:
                 raise Unsupported(f"{name} (a constant of a primitive type)")
             if not path[-2][:1].isupper() and (mods is None or path[-2] in mods):
                 name = path[-1]
+        ambiguous = self.m.get("ambiguous") or {}
         for n in (name, "::".join(path)):
-            if n in (self.m.get("ambiguous") or {}):
-                raise Unsupported(f"{n}: {self.m['ambiguous'][n]}")
+            if n in ambiguous:
+                # `a::FEE` with several `FEE`: the one of the only module whose path ends with `a`
+                key = "::".join(path) if len(path) > 1 else "::".join(full)
+                found = [k for k in {**self.m["consts"], **ambiguous} if k == key or full[0] != "crate" and k.endswith("::" + key)]
+                if len(full) > 1 and full[0] not in ("self", "super") and len(found) == 1 and found[0] in self.m["consts"]:
+                    return self.m["consts"][found[0]]
+                raise Unsupported(f"{n}: {ambiguous[n]}")
         return self.m["consts"].get(name)
 
     def key_const(self, expr):

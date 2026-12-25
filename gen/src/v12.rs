@@ -349,6 +349,31 @@ fn namespace(what: &str, attrs: &[syn::Attribute]) -> anyhow::Result<Option<Stri
     Ok(None)
 }
 
+/// Every module of the crate but the test ones: its path (`a::b`; `crate` for the root) and items.
+/// The files are the ones anchor-syn's `CrateContext` reads, which keeps the paths to itself.
+fn modules(file: &Path, path: &str, items: Vec<syn::Item>, out: &mut Vec<(String, Vec<syn::Item>)>) -> anyhow::Result<()> {
+    for item in &items {
+        let syn::Item::Mod(md) = item else { continue };
+        if test_only(&md.attrs) {
+            continue;
+        }
+        let name = md.ident.to_string();
+        let sub = if path == "crate" { name.clone() } else { format!("{path}::{name}") };
+        if let Some((_, items)) = &md.content {
+            modules(file, &sub, items.clone(), out)?;
+        } else {
+            let dir = file.parent().unwrap_or(Path::new(""));
+            let own = dir.join(file.file_stem().unwrap_or_default());
+            let found = [dir, own.as_path()].iter().flat_map(|d| [d.join(format!("{name}.rs")), d.join(&name).join("mod.rs")]).find(|f| f.exists());
+            let f = found.ok_or_else(|| anyhow::anyhow!("module `{sub}`: no file"))?;
+            let items = syn::parse_file(&std::fs::read_to_string(&f)?)?.items;
+            modules(&f, &sub, items, out)?;
+        }
+    }
+    out.push((path.into(), items));
+    Ok(())
+}
+
 pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
     let ctx = a::parser::context::CrateContext::parse(lib_rs)?;
     let mut m = Model { anchor: anchor.into(), parser: "anchor-syn 1.2.2".into(), ..Default::default() };
@@ -496,9 +521,20 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             });
         }
     }
-    for c in ctx.consts() {
+    let mut mods = vec![];
+    modules(lib_rs, "crate", syn::parse_file(&std::fs::read_to_string(lib_rs)?)?.items, &mut mods)?;
+    let consts = || mods.iter().flat_map(|(path, items)| items.iter().filter_map(move |i| if let syn::Item::Const(c) = i { Some((path, c)) } else { None }));
+    for (_, c) in consts() {
         known::put(&mut m.consts, &mut m.ambiguous, c.ident.to_string(), Const { ty: s(&c.ty), expr: s(&c.expr) }, cfg_of(&c.attrs));
     }
+    // a name that needs its module: `a::FEE` and `b::FEE`, `crate::FEE` for the root's
+    for (path, c) in consts() {
+        if m.ambiguous.contains_key(&c.ident.to_string()) {
+            known::put(&mut m.consts, &mut m.ambiguous, format!("{path}::{}", c.ident), Const { ty: s(&c.ty), expr: s(&c.expr) }, cfg_of(&c.attrs));
+        }
+    }
+    // `use x as a` next to a module `a`: `a::…` could be either
+    m.modules.retain(|x| !aliases.contains_key(x));
     for (ty, c) in ctx.impl_consts() {
         known::put(&mut m.consts, &mut m.ambiguous, format!("{ty}::{}", c.ident), Const { ty: s(&c.ty), expr: s(&c.expr) }, cfg_of(&c.attrs));
     }

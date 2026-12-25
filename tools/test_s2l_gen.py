@@ -76,7 +76,15 @@ class Refusals(unittest.TestCase):
             self.assertIn(f"== {v})", lower(f"{c} == {c}", consts=fee, modules=[]))
         self.assertIn("== 32)", lower("u32::BITS == 32", consts=fee, modules=[]))
         self.refused("primitive", lower, "s.d < i64::MAX", consts=fee, modules=[])
-        self.refused("several times", lower, "s.n > a::FEE", ambiguous={"FEE": "declared several times"}, modules=["a"])
+
+    def test_names_declared_several_times(self):
+        u = lambda v: {"ty": "u64", "expr": str(v)}
+        m = dict(consts={"crate::FEE": u(1), "a::FEE": u(2), "x::b::FEE": u(3), "y::b::FEE": u(4), "x::c::FEE": u(5)}, modules=["a", "b", "c", "x", "y"],
+                 ambiguous={"FEE": "declared several times", "y::c::FEE": "declared under #[cfg(..)]"})
+        for e, v in (("a::FEE", 2), ("crate::a::FEE", 2), ("crate::FEE", 1), ("x::b::FEE", 3), ("crate::x::c::FEE", 5)):
+            self.assertIn(f"> {v})", lower(f"s.n > {e}", **m), e)
+        for e in ("FEE", "self::FEE", "super::FEE", "b::FEE", "crate::b::FEE", "c::FEE", "y::c::FEE", "x::FEE"):
+            self.refused("several times", lower, f"s.n > {e}", **m)
 
     def test_instruction_attribute(self):
         def validate(seen, args):
