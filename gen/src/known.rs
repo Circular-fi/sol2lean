@@ -20,7 +20,7 @@ pub const HANDLER: &[&str] = &["instruction", "inline", "cold", "track_caller", 
 
 pub fn attr(what: &str, name: &str, text: &str, known: &[&str]) -> anyhow::Result<()> {
     if name == "cfg" {
-        anyhow::bail!("{what} is declared under #[{text}]: the model does not know the build's features");
+        anyhow::bail!("{what} is declared under #[{text}]: the features and the target do not decide it");
     }
     if !INERT.contains(&name) && !known.contains(&name) {
         anyhow::bail!("{what}: attribute #[{text}] is not supported");
@@ -33,7 +33,6 @@ pub fn attr(what: &str, name: &str, text: &str, known: &[&str]) -> anyhow::Resul
 /// uses it.
 pub fn put<T: PartialEq>(map: &mut BTreeMap<String, T>, ambiguous: &mut BTreeMap<String, String>, key: String, value: T, cfg: Option<String>) {
     let why = match (cfg, map.get(&key)) {
-        (Some(c), _) if c.replace(' ', "") == "cfg(test)" => return,
         (Some(c), _) => format!("declared under #[{c}]"),
         (None, Some(old)) if *old != value => "declared several times with different values".into(),
         _ if ambiguous.contains_key(&key) => return,

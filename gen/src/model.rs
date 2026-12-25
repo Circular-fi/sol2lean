@@ -15,6 +15,9 @@ pub struct Model {
     /// Whether `+ - *` panic on overflow in the release build (`overflow-checks` of the workspace's
     /// profile; they wrap otherwise). `None`: set in a way the model builder does not read.
     pub overflow_checks: Option<bool>,
+    /// The features of the build the model describes: what they leave out is not in it.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub features: BTreeSet<String>,
     /// Parser used (`anchor-syn` version).
     pub parser: String,
     pub name: String,

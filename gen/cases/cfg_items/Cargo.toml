@@ -1,0 +1,26 @@
+[package]
+name = "cfg_items"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+default = [
+    "mainnet",
+]
+mainnet = ["limits"]
+limits = []
+no-entrypoint = []
+cpi = ["no-entrypoint"]
+no-idl = []
+idl-build = ["anchor-lang/idl-build"]
+custom-heap = []
+custom-panic = []
+anchor-debug = []
+devnet = []
+
+[dependencies]
+anchor-lang = "=1.2.2"

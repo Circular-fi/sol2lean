@@ -29,9 +29,6 @@ fn derives(attrs: &[syn::Attribute], name: &str) -> bool {
 fn cfg_of(attrs: &[syn::Attribute]) -> Option<String> {
     attrs.iter().find(|a| a.path().is_ident("cfg")).map(|a| s(&a.meta))
 }
-fn test_only(attrs: &[syn::Attribute]) -> bool {
-    cfg_of(attrs).is_some_and(|c| c.replace(' ', "") == "cfg(test)")
-}
 /// Refuse the attributes of `what` that are neither inert nor in `known`.
 fn known_attrs(what: &str, attrs: &[syn::Attribute], known: &[&str]) -> anyhow::Result<()> {
     for a in attrs {
@@ -400,14 +397,11 @@ fn discriminator(what: &str, attrs: &[syn::Attribute]) -> anyhow::Result<(Option
     Ok((namespace, disc))
 }
 
-/// Every module of the crate but the test ones: its path (`a::b`; `crate` for the root) and items.
+/// Every module of the crate: its path (`a::b`; `crate` for the root) and items.
 /// The files are the ones anchor-syn's `CrateContext` reads, which keeps the paths to itself.
 fn modules(file: &Path, path: &str, items: Vec<syn::Item>, out: &mut Vec<(String, Vec<syn::Item>)>) -> anyhow::Result<()> {
     for item in &items {
         let syn::Item::Mod(md) = item else { continue };
-        if test_only(&md.attrs) {
-            continue;
-        }
         let name = md.ident.to_string();
         let sub = if path == "crate" { name.clone() } else { format!("{path}::{name}") };
         if let Some((_, items)) = &md.content {
@@ -433,10 +427,9 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
         for item in module.items() {
             match item {
                 syn::Item::Use(u) => use_renames(&u.tree, &mut aliases),
-                // the parser reads every module, whatever its `cfg`
-                syn::Item::Mod(md) if !test_only(&md.attrs) => {
+                syn::Item::Mod(md) => {
                     if let Some(c) = cfg_of(&md.attrs) {
-                        anyhow::bail!("module `{}` is declared under #[{c}]: the model does not know the build's features", md.ident);
+                        anyhow::bail!("module `{}` is declared under #[{c}]: the features and the target do not decide it", md.ident);
                     }
                     m.modules.insert(md.ident.to_string());
                 }
@@ -496,7 +489,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
         let mut out = vec![];
         for item in items {
             if let syn::Item::Macro(mc) = item {
-                if mc.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") && !test_only(&mc.attrs) {
+                if mc.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") {
                     out.push(cfg_of(&mc.attrs).is_none().then(|| mc.mac.parse_body::<syn::LitStr>().map(|l| l.value())).transpose()?);
                 }
             }
@@ -521,7 +514,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
         }
     }
     let own = ctx.structs().map(|x| x.ident.to_string()).chain(ctx.enums().map(|x| x.ident.to_string())).collect::<BTreeSet<_>>();
-    for st in ctx.structs().filter(|st| !test_only(&st.attrs)) {
+    for st in ctx.structs() {
         if derives(&st.attrs, "Accounts") {
             known_attrs(&format!("accounts struct `{}`", st.ident), &st.attrs, known::ACCOUNTS)?;
             known_fields(&st.ident.to_string(), &st.fields, known::ACCOUNTS_FIELD)?;
@@ -551,9 +544,12 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             }
         }
     }
-    for en in ctx.enums().filter(|en| !test_only(&en.attrs)) {
+    for en in ctx.enums() {
         if has_attr(&en.attrs, "error_code") {
             known_attrs(&format!("error enum `{}`", en.ident), &en.attrs, known::ERROR_ENUM)?;
+            for x in &en.variants {
+                known_attrs(&format!("variant `{}::{}`", en.ident, x.ident), &x.attrs, &["msg"])?;
+            }
             if m.errors.iter().chain(&m.more_errors).any(|e| en.ident == e.name) {
                 anyhow::bail!("error enum `{}` is declared several times", en.ident);
             }
@@ -665,5 +661,17 @@ mod tests {
         ] {
             assert!(of(name, &format!("pub a: Account<'info, {ty}>"), extra).is_ok(), "{name}");
         }
+    }
+
+    /// What `cfg.rs` leaves in the sources.
+    #[test]
+    fn undecided_cfg() {
+        let refused = |name, field, extra| of(name, field, extra).err().unwrap_or_default().contains("the features and the target do not decide it");
+        assert!(refused("cfg_field", "#[cfg(debug_assertions)] pub a: Signer<'info>", ""));
+        assert!(refused("cfg_type", "", "#[cfg(debug_assertions)] #[account] pub struct S { pub n: u64 }"));
+        assert!(refused("cfg_module", "", "#[cfg(debug_assertions)] pub mod b {}"));
+        assert!(refused("cfg_error", "", "#[error_code] pub enum E { #[cfg(feature = \"x\")] A, B }"));
+        let m = of("cfg_const", "", "#[cfg(debug_assertions)] pub const FEE: u64 = 1;").unwrap();
+        assert!(m.consts.is_empty() && m.ambiguous["FEE"].contains("debug_assertions"));
     }
 }

@@ -1,9 +1,11 @@
-//! `s2l-model <program crate dir> [--parser 1.2|0.14] [-o model.json]`
+//! `s2l-model <program crate dir> [--features a,b] [--no-default-features] [--parser 1.2|0.14] [-o model.json]`
 //!
 //! Reads an Anchor program with the parser of its Anchor version (`anchor-syn`) and writes a
 //! version-independent JSON model: instructions, accounts structs with their constraints in the
-//! order the version's codegen checks them, Borsh types, errors, constants.
+//! order the version's codegen checks them, Borsh types, errors, constants. `--features` and
+//! `--no-default-features` are those of the build (`cargo build-sbf`) the model is to describe.
 
+mod cfg;
 mod known;
 mod model;
 mod v014;
@@ -98,17 +100,22 @@ fn before_027(anchor: &str) -> bool {
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    let dir = PathBuf::from(args.get(1).ok_or_else(|| anyhow::anyhow!("usage: s2l-model <crate dir> [--parser 1.2|0.14] [-o out.json]"))?);
+    let dir = PathBuf::from(args.get(1).ok_or_else(|| anyhow::anyhow!("usage: s2l-model <crate dir> [--features a,b] [--no-default-features] [--parser 1.2|0.14] [-o out.json]"))?);
     let opt = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
     let anchor = anchor_version(&dir);
     let parser = opt("--parser").unwrap_or_else(|| if before_027(&anchor) { "0.14".into() } else { "1.2".into() });
-    let lib = dir.join("src/lib.rs");
+    let extra: Vec<_> = opt("--features").iter().flat_map(|x| x.split([',', ' '])).filter(|x| !x.is_empty()).map(String::from).collect();
+    let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
+    let features = cfg::features(&manifest, &extra, args.iter().any(|a| a == "--no-default-features"))?;
+    let sources = cfg::Sources::of(&dir.join("src"), &features)?;
+    let lib = sources.0.join("lib.rs");
     let m = match parser.as_str() {
         "0.14" => v014::model(&lib, &anchor)?,
         _ => v12::model(&lib, &anchor)?,
     };
     let mut m = m;
     known::unique_names(&m)?;
+    m.features = features;
     m.anchor_lock = anchor_lock(&dir, &anchor);
     m.overflow_checks = overflow_checks(&dir);
     m.logs = msg_formats(&dir.join("src"));

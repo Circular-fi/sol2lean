@@ -32,9 +32,6 @@ fn known_attrs(what: &str, attrs: &[syn::Attribute], known: &[&str]) -> anyhow::
 fn known_fields(what: &str, fields: &syn::Fields, known: &[&str]) -> anyhow::Result<()> {
     fields.iter().try_for_each(|f| known_attrs(&format!("field `{what}.{}`", f.ident.as_ref().map(|x| x.to_string()).unwrap_or_default()), &f.attrs, known))
 }
-fn test_only(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|a| a.path.is_ident("cfg") && a.tokens.to_string().replace(' ', "") == "(test)")
-}
 
 fn seeds(g: &a::ConstraintSeedsGroup) -> Seeds {
     // 0.14: the seeds are passed to `create_program_address` as written (the bump is one of them)
@@ -169,7 +166,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                         });
                     }
                 }
-                syn::Item::Mod(md) if !test_only(&md.attrs) => {
+                syn::Item::Mod(md) => {
                     known_attrs(&format!("module `{}`", md.ident), &md.attrs, &["macro_use", "path"])?;
                     m.modules.insert(md.ident.to_string());
                 }

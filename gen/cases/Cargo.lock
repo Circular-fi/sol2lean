@@ -403,6 +403,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cfg_items"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+]
+
+[[package]]
 name = "checked_arith"
 version = "0.1.0"
 dependencies = [

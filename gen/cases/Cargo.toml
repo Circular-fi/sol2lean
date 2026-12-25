@@ -7,6 +7,7 @@ members = [
     "byte_escapes",
     "cfg_const",
     "cfg_instruction",
+    "cfg_items",
     "checked_arith",
     "custom_interface",
     "double_realloc",

@@ -117,7 +117,9 @@ PY
 # model → generated Lean → sBPF: the skeleton (handlers replaced by a sentinel)
 build_skeleton() {
   (cd gen && CARGO_TARGET_DIR="$S2L_GEN_TARGET" cargo build -q --release)
-  "$S2L_GEN_TARGET/release/s2l-model" "$(cfg crate)" -o "gen/models/$name.json"
+  # `model_args`: the build's `--features`, when it has other ones than the crate's default
+  # shellcheck disable=SC2046
+  "$S2L_GEN_TARGET/release/s2l-model" "$(cfg crate)" -o "gen/models/$name.json" $(python3 -I -c "import json,sys; print(' '.join(json.load(open(sys.argv[1])).get('model_args', [])))" "$CFG")
   # shellcheck disable=SC2046
   python3 -I tools/s2l_gen.py "gen/models/$name.json" "$mod" $(python3 -I -c "import json,sys; print(' '.join(json.load(open(sys.argv[1]))['gen_args']))" "$CFG")
   (cd ports && lake build "Gen.$mod.Proofs" "Gen.$mod.Skeleton" 2>&1 | grep -E "error|warning: declaration uses 'sorry'" && exit 1 || true)
