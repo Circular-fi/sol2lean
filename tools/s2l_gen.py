@@ -444,6 +444,19 @@ def int_literal(t):
     return int(v, base), m.group(5)
 
 
+def byte_string(t):
+    """The bytes of a Rust `b"…"`: `\\0` is one byte whatever follows (Python reads octal digits)."""
+    def one(m):
+        e = m.group(1)
+        if e[0] != "x" and e not in BYTE_ESCAPES:
+            raise Unsupported(f"byte string {t}")
+        return chr(int(e[1:], 16)) if e[0] == "x" else BYTE_ESCAPES[e]
+    return re.sub(r"\\(x[0-9a-fA-F]{2}|.)", one, t[2:-1], flags=re.S).encode("latin-1")
+
+
+BYTE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", "'": "'", '"': '"'}
+
+
 class Parser:
     """`a.b`, `a.f()`, `T::C`, literals, `&x`, `[x]`, arithmetic, comparisons, `&&`/`||`/`!`."""
 
@@ -499,7 +512,7 @@ class Parser:
             self.take("]")
             return ("arr", items)
         if t.startswith('b"'):
-            return ("bytes", bytes(t[2:-1], "utf-8").decode("unicode_escape").encode("latin-1"))
+            return ("bytes", byte_string(t))
         if t[0].isdigit():
             return ("int", *int_literal(t))
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", t):

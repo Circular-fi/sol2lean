@@ -6,7 +6,7 @@ import os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, num_cell, parse_ty, profile_of
+from s2l_gen import byte_string, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -109,6 +109,12 @@ class Refusals(unittest.TestCase):
         self.assertEqual(int_literal("0x1fi8"), (31, "i8"))
         for lit in ("1e3", "1f64", "0b12", "0xg"):
             self.refused("literal", lower, f"s.n == {lit}")
+
+    def test_byte_strings(self):
+        for src, b in ((r"\012\x01a", b"\0" b"12\x01a"), (r"\n\r\t\\\'\"", b"\n\r\t\\'\""), ("plain", b"plain")):
+            self.assertEqual(byte_string(f'b"{src}"'), b)
+        for src in (r"\u{41}", r"\101", "a\\\n   b"):
+            self.refused("byte string", byte_string, f'b"{src}"')
 
     def test_error_enums(self):
         e = lambda n, off, *vs: {"name": n, "offset": off, "codes": [{"name": v, "code": off + i, "msg": None} for i, v in enumerate(vs)]}

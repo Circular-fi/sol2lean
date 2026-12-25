@@ -4,6 +4,7 @@
 resolver = "2"
 members = [
     "account_discriminator",
+    "byte_escapes",
     "cfg_const",
     "cfg_instruction",
     "checked_arith",
