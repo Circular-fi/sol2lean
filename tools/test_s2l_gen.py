@@ -89,6 +89,16 @@ class Refusals(unittest.TestCase):
             self.assertNotIn("handleOtherIx", g.entry_lean(True))
             self.assertIn("def handleOtherIx (input progId ixPtr ixLen : Ptr)", g.handlers_lean())
 
+    def test_nan(self):
+        s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "f", "ty": "f64"}], "variants": None}
+        for anchor, panics in (("0.32.1", True), ("1.2.2", False)):  # Borsh 0.x asserts, 1.x returns an error
+            lean = program([("a", "Account", "S")], anchor, types=[s]).types_lean()
+            self.assertEqual("<= 0x7ff0000000000000) then rustPanic" in lean, panics, anchor)
+        for ty in ("Vec < f64 >", "[f32 ; 2]"):
+            self.refused("", lambda: program([("a", "Account", "S")], types=[{**s, "fields": [{"name": "f", "ty": ty}]}]).types_lean())
+            self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": ty}))
+        self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": "Vec < S >"}))
+
     def test_anchor_syn(self):
         with_features("0.32.1", anchor_lock="0.32.1", anchor_syn="0.32.3")  # the same code
         for lang, syn in (("1.0.0", "1.2.2"), ("1.1.2", "1.2.0"), ("0.30.1", "0.31.0")):

@@ -338,6 +338,14 @@ PRIM = {"u8": 1, "i8": 1, "bool": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u6
         "u128": 16, "i128": 16, "f32": 4, "f64": 8}
 
 
+# Borsh reads and writes no NaN: the bits without the sign, and those of the infinity
+NAN = {"f32": (0x7fffffff, 0x7f800000), "f64": (0x7fffffffffffffff, 0x7ff0000000000000)}
+
+
+def not_nan(ty, cell):
+    return f"(← loadU64 ({cell}) 0) &&& {NAN[ty][0]:#x} <= {NAN[ty][1]:#x}"
+
+
 def parse_ty(s):
     toks = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|\d+|[<>\[\];,&']", s)
     pos = [0]
@@ -428,10 +436,10 @@ class Types:
         return None if None in sizes else sum(sizes)
 
     def validates(self, t):
-        """Decoding can fail beyond running out of bytes (bool, tags, UTF-8)."""
+        """Decoding can fail beyond running out of bytes (bool, tags, UTF-8, NaN)."""
         k = t[0]
         if k == "prim":
-            return t[1] == "bool"
+            return t[1] == "bool" or t[1] in NAN
         if k in ("pubkey",):
             return False
         if k in ("string", "opt"):
@@ -442,6 +450,12 @@ class Types:
         if d["variants"] is not None:
             return True
         return any(self.validates(parse_ty(f["ty"])) for f in d["fields"])
+
+    def floats(self, t):
+        if t[0] == "prim":
+            return t[1] in NAN
+        inner = [parse_ty(f["ty"]) for f in self.named(t[1])["fields"] or ()] if t[0] == "named" else [x for x in t[1:] if isinstance(x, tuple)]
+        return any(self.floats(x) for x in inner)
 
     def cells(self, t):
         k = t[0]
@@ -1058,7 +1072,7 @@ class Gen:
             L.append(f"@[noinline] def {name}.store (w rec : Ptr) : SolanaM Unit := do")
             body = []
             for f, ty, o in lay:
-                body += self.write_lines(ty, "w", f"rec + {o}")
+                body += self.write_lines(ty, "w", f"rec + {o}", t["attr"] == "event")
             L += body or ["  pure ()"]
             L.append("")
             # detach: copy every dynamic field out of the account (Anchor's cached copy)
@@ -1266,6 +1280,8 @@ class Gen:
             sz = PRIM[n]
             if n == "bool":
                 return [f"  storeU64 ({dst}) 0 (if (← rdBool {r} err) then 1 else 0)"]
+            if n in NAN:
+                return [f"  storeU64 ({dst}) 0 (← rdU{8 * sz} {r} err)", f"  SolanaM.require ({not_nan(n, dst)}) err"]
             if sz == 1:
                 return [f"  storeU64 ({dst}) 0 (← rdU8 {r} err).toUInt64"]
             if sz == 2:
@@ -1350,20 +1366,27 @@ class Gen:
             return a, d
         raise Unsupported(f"size of {ty}")
 
-    def write_lines(self, ty, w, src):
+    def write_lines(self, ty, w, src, unwrap=False):
+        """`unwrap`: a NaN is a panic (events, results), not `AccountDidNotSerialize`. Before Anchor 1.0 it
+        always is: Borsh 0.x asserts."""
         k = ty[0]
         if k == "prim":
             sz = PRIM[ty[1]]
             fn = {1: "wrU8", 2: "wrU16", 4: "wrU32", 8: "wrU64"}.get(sz)
+            if ty[1] in NAN:
+                ok = not_nan(ty[1], src)
+                return [f"  if !({ok}) then rustPanic" if unwrap or not self.anchor.startswith("1.") else f"  requireA ({ok}) {self.err('accountDidNotSerialize')}", f"  {fn} {w} (← loadU64 ({src}) 0)"]
             if fn:
                 return [f"  {fn} {w} (← loadU64 ({src}) 0)"]
             return [f"  wrU64 {w} (← loadU64 ({src}) 0)", f"  wrU64 {w} (← loadU64 ({src}) 8)"]
+        if k in ("arr", "vec") and unwrap and self.T.floats(ty):  # the handler's bytes, copied
+            raise Unsupported(f"floats in an array or a vector of an event or of a result, where a NaN panics: {ty}")
         if k in ("pubkey", "arr"):
             return [f"  wrBytesKeep {w} (← loadU64 ({src}) 0) {self.T.fixed(ty)}"]
         if k in ("vec", "string"):
             return [f"  wrU32 {w} (← loadU64 ({src}) 8)", f"  wrBytesKeep {w} (← loadU64 ({src}) 0) (← loadU64 ({src}) 16)"]
         if k == "opt":
-            inner = self.write_lines(ty[1], w, f"{src} + 8")
+            inner = self.write_lines(ty[1], w, f"{src} + 8", unwrap)
             return [f"  wrU8 {w} (← loadU64 ({src}) 0)", f"  if (← loadU64 ({src}) 0) == 1 then"] + ["  " + x for x in inner]
         if k == "named":
             d = self.T.named(ty[1])
@@ -1372,7 +1395,7 @@ class Gen:
             lay, _ = self.T.layout(ty[1])
             out = []
             for _, t2, o in lay:
-                out += self.write_lines(t2, w, f"{src} + {o}")
+                out += self.write_lines(t2, w, f"{src} + {o}", unwrap)
             return out
         raise Unsupported(f"write {ty}")
 
@@ -2634,7 +2657,7 @@ class Gen:
         if dyn or fixed > 1024:  # the syscall aborts above `MAX_RETURN_DATA`
             L += [f"  let size := {' + '.join([str(fixed)] + dyn)}", "  if size > 1024 then rustPanic"]
         return L + ["  let w ← stackAlloc 16", "  storeU64 w 0 heapScratch", "  storeU64 w 8 (heapScratch + scratchSize)",
-                    *self.write_lines(ty, "w", "rec + 0"),
+                    *self.write_lines(ty, "w", "rec + 0", True),
                     "  setReturnData heapScratch ((← loadU64 w 0) - heapScratch)", ""]
 
     def entry_lean(self, sentinel):

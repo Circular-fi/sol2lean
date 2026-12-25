@@ -15,6 +15,7 @@ members = [
     "error_offset",
     "event_cpi",
     "fallback",
+    "float_nan",
     "float_order",
     "helper_args",
     "imported_names",
