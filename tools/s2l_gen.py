@@ -2086,16 +2086,15 @@ class Gen:
                 env["records"][f["name"]] = (rt, lay[f["name"] + "Rec"])
             if "bump_" + f["name"] in lay:
                 env["bumps"][f["name"]] = lay["bump_" + f["name"]]
-        for a in ix["args"]:
-            env["args"][a["name"]] = (lay["arg_" + a["name"]], parse_ty(a["ty"]))
-        # `#[instruction(...)]` decodes the leading arguments by position, under names of its own
-        for a2, a in zip(acc.get("ix_args") or [], ix["args"]):
+        # `#[instruction(...)]` decodes the leading arguments by position, under names of its own: the
+        # only ones the constraints see
+        seen = acc.get("ix_args") or []
+        if len(seen) > len(ix["args"]):
+            raise Unsupported(f"#[instruction(..)] of `{ix['accounts']}` reads {len(seen)} arguments, `{ix['name']}` has {len(ix['args'])}")
+        for a2, a in zip(seen, ix["args"]):
             if a2["ty"].replace(" ", "") != a["ty"].replace(" ", ""):
                 raise Unsupported(f"#[instruction({a2['name']}: {a2['ty']})] of `{ix['accounts']}` reads `{ix['name']}`'s `{a['name']}: {a['ty']}`")
-            if a2["name"] != a["name"] and a2["name"] in env["args"]:
-                raise Unsupported(f"#[instruction({a2['name']})] of `{ix['accounts']}` reads `{ix['name']}`'s `{a['name']}`, not its `{a2['name']}`")
-        for a2, a in zip(acc.get("ix_args") or [], ix["args"]):
-            env["args"].setdefault(a2["name"], env["args"][a["name"]])
+            env["args"][a2["name"]] = (lay["arg_" + a["name"]], parse_ty(a["ty"]))
         env["system"] = next((env["accounts"][f["name"]] for f in acc["fields"] if f["kind"] == "Program" and f["inner"] == "System"), "0")
         if self.p.get("program_default_id_unchecked") and env["system"] != "0":
             # 1.0.0–1.0.1 accept any executable account as `Program<System>`, and the System CPIs

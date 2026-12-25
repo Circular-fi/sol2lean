@@ -75,6 +75,22 @@ class Refusals(unittest.TestCase):
         self.refused("primitive", lower, "s.n < u64::MAX", consts=fee, modules=[])
         self.refused("several times", lower, "s.n > a::FEE", ambiguous={"FEE": "declared several times"}, modules=["a"])
 
+    def test_instruction_attribute(self):
+        def validate(seen, args):
+            m = {"anchor": "0.30.1", "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": [],
+                 "instructions": [{"name": "go", "accounts": "Go", "args": [dict(name=n, ty=t) for n, t in args]}],
+                 "accounts": {"Go": {"ix_args": [dict(name=n, ty=t) for n, t in seen], "fields": [
+                     {"name": "u", "kind": "UncheckedAccount", "inner": None, "constraints": [{"kind": "raw", "expr": "b == 1", "error": None}]}]}}}
+            g = Gen(m, "T", no_idl=True)
+            g.validate_ix(m["instructions"][0])
+            return g
+        g = validate([("b", "u64")], [("a", "u64"), ("b", "u64")])
+        self.assertIn("(← loadU64 ctx 8) == 1", "\n".join(sum((b for _, b in g.field_fns), [])))
+        # an argument the attribute does not name is not in scope
+        self.assertEqual(validate([("a", "u64")], [("a", "u64"), ("b", "u64")]).holes[0]["why"], "name b")
+        self.refused("reads 2 arguments", validate, [("a", "u64"), ("b", "u64")], [("a", "u64")])
+        self.refused("a: u32", validate, [("b", "u64")], [("a", "u32")])
+
     def test_types(self):
         self.assertEqual(parse_ty("Option < [u8 ; 32] >"), ("opt", ("arr", ("prim", "u8"), 32)))
         for t in ("(u64 , u64)", "Wrapper < u64 >", "[u8 ; LEN]", "BTreeMap < u64 , u64 >"):
