@@ -477,7 +477,7 @@ class Parser:
         return e
 
     def unary(self):
-        if self.peek() in ("!", "&", "*"):
+        if self.peek() in ("!", "&", "*", "-"):
             op = self.take()
             if op == "&" and self.peek() == "mut":
                 self.take()
@@ -546,19 +546,26 @@ class Parser:
 # --- Numbers ---------------------------------------------------------------------------------
 
 UNSIGNED = {"u8": 2**8 - 1, "u16": 2**16 - 1, "u32": 2**32 - 1, "u64": 2**64 - 1, "usize": 2**64 - 1}
-SIGNED = ("i8", "i16", "i32", "i64", "isize")
+SIGNED = {"i8": 2**7 - 1, "i16": 2**15 - 1, "i32": 2**31 - 1, "i64": 2**63 - 1, "isize": 2**63 - 1}
 INTS = (*UNSIGNED, *SIGNED, "u128", "i128")
 
 
 class Num(str):
     """The Lean text of a number held in a `UInt64`, with what Rust knows of it: its type (`None`:
-    an unsuffixed literal, which takes the other operand's) and the values it can have. A plain
-    `str` of kind `u64` is a value nothing is known of."""
+    an unsuffixed literal, which takes the other operand's) and the values it can have. A signed
+    number is held as the 64 bits of its two's complement, sign-extended from its type's width. A
+    plain `str` of kind `u64` is a value nothing is known of."""
 
-    def __new__(cls, text, ty=None, lo=0, hi=None):
+    def __new__(cls, text, ty=None, lo=None, hi=None):
         x = super().__new__(cls, text)
-        x.ty, x.lo, x.hi = ty, lo, UNSIGNED.get(ty, 2**64 - 1) if hi is None else hi
+        low, high = (-SIGNED[ty] - 1, SIGNED[ty]) if ty in SIGNED else (0, UNSIGNED.get(ty, 2**64 - 1))
+        x.ty, x.lo, x.hi = ty, low if lo is None else lo, high if hi is None else hi
         return x
+
+
+def int_num(v, ty=None):
+    """An integer constant."""
+    return Num(v % 2**64, ty, v, v)
 
 
 def num_cell(text, ty):
@@ -566,6 +573,8 @@ def num_cell(text, ty):
     and the floating-point types."""
     if ty in ("u128", "i128", "f32", "f64"):
         raise Unsupported(f"a value of type {ty}")
+    if ty in SIGNED and SIGNED[ty] < 2**63 - 1:  # the cell holds the value's bytes, zero-extended
+        text = f"(signExt {8 * PRIM[ty]} {text})"
     return Num(text, ty, hi=1 if ty == "bool" else None)
 
 
@@ -581,9 +590,19 @@ def num_types(a, b, what):
 
 def arith_range(op, a, b):
     """The values `a op b` can have, before any overflow (a zero divisor left out)."""
-    div = max(b.lo, 1), max(b.hi, 1)
-    return {"+": (a.lo + b.lo, a.hi + b.hi), "-": (a.lo - b.hi, a.hi - b.lo), "*": (a.lo * b.lo, a.hi * b.hi),
-            "/": (a.lo // div[1], a.hi // div[0]), "%": (0, min(a.hi, div[1] - 1))}[op]
+    if op == "+":
+        return a.lo + b.lo, a.hi + b.hi
+    if op == "-":
+        return a.lo - b.hi, a.hi - b.lo
+    if op == "*":
+        v = [x * y for x in (a.lo, a.hi) for y in (b.lo, b.hi)]
+        return min(v), max(v)
+    size = max(abs(a.lo), abs(a.hi))  # `/` and `%` go toward zero
+    if op == "%":
+        size = min(size, max(abs(b.lo), abs(b.hi), 1) - 1)
+    elif b.lo > 0:
+        return min(a.lo // b.lo if a.lo >= 0 else -(-a.lo // b.lo), a.lo // b.hi if a.lo >= 0 else 0), max(a.hi // b.lo, 0)
+    return (-size if a.lo < 0 or b.lo < 0 and op == "/" else 0), size
 
 
 # --- Emission ---------------------------------------------------------------------------------
@@ -640,9 +659,9 @@ class Gen:
         name = "::".join(path[-2:])
         if len(path) > 1:
             mods = self.m.get("modules")
-            if path[-2] in UNSIGNED and path[-1] in ("MIN", "MAX", "BITS"):
-                top = UNSIGNED[path[-2]]
-                v = {"MIN": 0, "MAX": top, "BITS": top.bit_length()}[path[-1]]
+            if path[-2] in {**UNSIGNED, **SIGNED} and path[-1] in ("MIN", "MAX", "BITS"):
+                top = {**UNSIGNED, **SIGNED}[path[-2]]
+                v = {"MIN": 0 if path[-2] in UNSIGNED else -top - 1, "MAX": top, "BITS": 64 if path[-2] in ("usize", "isize") else 8 * PRIM[path[-2]]}[path[-1]]
                 return {"ty": "u32" if path[-1] == "BITS" else path[-2], "expr": str(v)}
             if path[-2] in INTS or path[-2] in ("f32", "f64", "bool"):
                 raise Unsupported(f"{name} (a constant of a primitive type)")
@@ -1188,7 +1207,7 @@ class Gen:
         if k == "int":
             if e[1] >= 2**64:
                 raise Unsupported(f"literal {e[1]}")
-            return Num(e[1], e[2], e[1], e[1]), "u64"
+            return int_num(e[1], e[2]), "u64"
         if k == "bytes":
             b = e[1]
             v = fresh("lit", pre)
@@ -1205,6 +1224,13 @@ class Gen:
             if kd != "bool":
                 raise Unsupported("`!` on an integer (bitwise not)")
             return f"(!{x})", "bool"
+        if k == "un" and e[1] == "-":
+            if e[2][0] == "int":  # `-5`, and `-128i8`, whose `128` alone does not fit
+                return int_num(-e[2][1], e[2][2]), "u64"
+            x, kd = self.lower(e[2], env, pre)
+            if kd != "u64" or getattr(x, "ty", None) not in SIGNED:
+                raise Unsupported(f"`-` on {getattr(x, 'ty', None) or kd}")
+            return self.arith("-", int_num(0, x.ty), x, pre), "u64"
         if k == "path":
             p = e[1]
             if len(p) == 1 and p[0] in env.get("subst", {}):
@@ -1240,7 +1266,7 @@ class Gen:
                 x, kd = self.lower(Parser(self.rust_sizes(expr)).parse(), env, pre, want)
                 if kd == "u64":
                     ty = c.get("ty", "").replace(" ", "")
-                    if ty not in UNSIGNED or not isinstance(x, Num) or x.hi > UNSIGNED[ty]:
+                    if ty not in {**UNSIGNED, **SIGNED} or not isinstance(x, Num) or x.ty not in (None, ty):
                         raise Unsupported(f"constant {name} of type {ty}")
                     x = Num(x, ty, x.lo, x.hi)
                 return x, kd
@@ -1389,7 +1415,7 @@ class Gen:
                     test = f"pubkeyEq (← loadU64 {ob} ({oo} + 8)) {x}"
                 elif inner[0] == "prim" and kx == "u64":
                     num_types(num_cell("", inner[1]), x, "option comparison")
-                    test = f"pure ((← loadU64 {ob} ({oo} + 8)) == {x})"
+                    test = f"pure ({num_cell(f'(← loadU64 {ob} ({oo} + 8))', inner[1])} == {x})"
                 else:
                     raise Unsupported(f"option comparison {e}")
                 v = fresh("oe", pre)
@@ -1416,7 +1442,8 @@ class Gen:
             if op in ("==", "!=", "<", "<=", ">", ">="):
                 ty = num_types(a, b, f"`{op}`")
                 if ty in SIGNED and op not in ("==", "!="):
-                    raise Unsupported(f"`{op}` on {ty}")
+                    fn = {"<": "sLt", "<=": "sLe", ">": "sGt", ">=": "sGe"}[op]
+                    return f"({fn} ({a}) ({b}))", "bool"
                 return f"({a} {op} {b})", "bool"
             if op in ("+", "-", "*", "/", "%"):
                 return self.arith(op, a, b, pre), "u64"
@@ -1428,7 +1455,7 @@ class Gen:
         overflow checks, `+ - *` wrap at the type's width."""
         ty = num_types(a, b, f"`{op}`")
         if ty in SIGNED:
-            raise Unsupported(f"`{op}` on {ty}")
+            return self.arith_signed(op, a, b, ty, pre)
         lo, hi = arith_range(op, a, b)
         top = UNSIGNED.get(ty, 2**64 - 1)
         if b.lo > 0 if op in "/%" else lo >= 0 and hi <= top:
@@ -1448,6 +1475,36 @@ class Gen:
         v = fresh("n", pre)
         pre.append(f"  let {v} ← {fn} {args}")
         return Num(v, ty, max(lo, 0), min(max(hi, 0), top))
+
+    def arith_signed(self, op, a, b, ty, pre):
+        """`arith` for the signed types. The narrower ones are computed on 64 bits, where they cannot
+        overflow, then checked or wrapped at their width; `MIN / -1` and `MIN % -1` always panic."""
+        lo, hi = arith_range(op, a, b)
+        top, bits = SIGNED[ty], 8 * PRIM.get(ty, 8)
+
+        def bind(call):
+            v = fresh("n", pre)
+            pre.append(f"  let {v} ← {call}")
+            return v
+        if op in "/%":
+            pure = {"/": "divTruncI64", "%": "remTruncI64"}[op]
+            if b.lo > 0:
+                return Num(f"({pure} ({a}) ({b}))", ty, lo, hi)
+            q = bind(f"divChkI64 ({a}) ({b})")
+            if bits < 64:
+                q = bind(f"fitChkI {bits} {q}")
+            return Num(q if op == "/" else f"({pure} ({a}) ({b}))", ty)
+        plain = f"({a} {op} {b})"
+        if -top - 1 <= lo and hi <= top:
+            return Num(plain, ty, lo, hi)
+        checks = self.m.get("overflow_checks")
+        if checks is None:
+            raise Unsupported(f"`{op}` on {ty} can overflow, and the model does not say if the build checks it")
+        if not checks:
+            return Num(plain if bits == 64 else f"(signExt {bits} {plain})", ty)
+        if bits < 64:
+            return Num(bind(f"fitChkI {bits} {plain}"), ty)
+        return Num(bind(f"{ {'+': 'addChkI64', '-': 'subChkI64', '*': 'mulChkI64'}[op]} ({a}) ({b})"), ty)
 
     def struct_at(self, e, env):
         """(struct type, context offset) when `e` names a struct value held in context cells: an

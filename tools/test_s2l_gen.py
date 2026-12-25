@@ -69,8 +69,27 @@ class Refusals(unittest.TestCase):
         for e in ("s.big > 5", "s.big == s.big"):
             self.refused("u128", lower, e)
         self.refused("f64", lower, "s.f > s.f")
-        self.refused("i64", lower, "s.d > 0")
-        lower("s.d == s.d")
+
+    def test_signed(self):
+        pre = lambda e, checks=True: (lambda p: [lower(e, "d: i64, t: i32, v: i8", pre=p, overflow_checks=checks), *p])([])
+        d, t = "(← loadU64 ctx (8 + 0))", "(signExt 32 (← loadU64 ctx (8 + 8)))"
+        self.assertEqual(pre("s.d > -5"), [f"(sGt ({d}) ({2**64 - 5}))"])
+        self.assertEqual(pre("s.t == -1"), [f"({t} == {2**64 - 1})"])
+        for e, calls in (("s.d + 1 > 0", ["addChkI64"]), ("s.d * s.d > 0", ["mulChkI64"]), ("-s.d > 0", ["subChkI64 (0)"]), ("s.d / s.d > 0", ["divChkI64"]),
+                         ("s.t - 1 > 0", ["fitChkI 32"]), ("s.t / s.t > 0", ["divChkI64", "fitChkI 32"]), ("s.t % s.t > 0", ["divChkI64", "fitChkI 32"]),
+                         ("s.d / 2 > 0", []), ("s.t % 7 > 0", []), ("s.t / 4 * 3 - 1 > 0", [])):
+            _, *lines = pre(e)
+            self.assertEqual([x.split(" ← ")[1].startswith(c) for x, c in zip(lines, calls)], [True] * len(lines), e)
+            self.assertEqual(len(lines), len(calls), e)
+        self.assertEqual(pre("s.t - 1 > 0", False), [f"(sGt ((signExt 32 ({t} - 1))) (0))"])
+        self.refused("operands of types i32 and i64", pre, "s.t > s.d")
+        self.refused("`-` on u64", lower, "-s.n == 0")
+        at = lambda a, b, c, e: (Num("a", "i64", a, b), Num("b", "i64", c, e))
+        for op, f in (("/", lambda x, y: int(x / y)), ("%", lambda x, y: x - y * int(x / y)), ("*", lambda x, y: x * y), ("-", lambda x, y: x - y), ("+", lambda x, y: x + y)):
+            for r in ((-9, 9, 2, 5), (-9, -4, 1, 3), (4, 9, 2, 5), (-9, 9, -5, -2), (4, 9, -5, 5), (-9, 2, -5, 5)):
+                lo, hi = arith_range(op, *at(*r))
+                got = [f(x, y) for x in range(r[0], r[1] + 1) for y in range(r[2], r[3] + 1) if y]
+                self.assertTrue(lo <= min(got) and max(got) <= hi, (op, r))
 
     def test_literals(self):
         for lit, v in (("0xFF_ffu64", 65535), ("0b1_1", 3), ("0o17", 15), ("007", 7), ("1_000_000", 1000000)):
@@ -107,7 +126,8 @@ class Refusals(unittest.TestCase):
         for c, v in (("u64::MAX", 2**64 - 1), ("u8::MAX", 255), ("std::u16::MAX", 65535), ("u32::MIN", 0)):
             self.assertIn(f"== {v})", lower(f"{c} == {c}", consts=fee, modules=[]))
         self.assertIn("== 32)", lower("u32::BITS == 32", consts=fee, modules=[]))
-        self.refused("primitive", lower, "s.d < i64::MAX", consts=fee, modules=[])
+        self.assertIn(str(2**63), lower("s.d > i64::MIN", consts=fee, modules=[]))
+        self.assertIn(str(2**64 - 7), lower("s.d > LOW", consts={"LOW": {"ty": "i64", "expr": "- 7"}}))
 
     def test_names_declared_several_times(self):
         u = lambda v: {"ty": "u64", "expr": str(v)}
