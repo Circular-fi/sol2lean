@@ -89,6 +89,11 @@ class Refusals(unittest.TestCase):
             self.assertNotIn("handleOtherIx", g.entry_lean(True))
             self.assertIn("def handleOtherIx (input progId ixPtr ixLen : Ptr)", g.handlers_lean())
 
+    def test_anchor_syn(self):
+        with_features("0.32.1", anchor_lock="0.32.1", anchor_syn="0.32.3")  # the same code
+        for lang, syn in (("1.0.0", "1.2.2"), ("1.1.2", "1.2.0"), ("0.30.1", "0.31.0")):
+            self.refused(f"anchor-syn {syn}", with_features, lang, anchor_lock=lang, anchor_syn=syn)
+
     def test_event_cpi(self):
         # the authority's check changed in 1.0: a PDA before, an address since
         for anchor, code in (("0.32.1", "constraintSeeds"), ("1.0.0", "constraintAddress")):

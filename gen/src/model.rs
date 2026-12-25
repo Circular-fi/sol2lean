@@ -12,6 +12,9 @@ pub struct Model {
     /// version that was compiled, which selects the codegen profile.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor_lock: Option<String>,
+    /// The version of `anchor-syn` in that lock, which writes the program's code, when it is another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_syn: Option<String>,
     /// Whether `+ - *` panic on overflow in the release build (`overflow-checks` of the workspace's
     /// profile; they wrap otherwise). `None`: set in a way the model builder does not read.
     pub overflow_checks: Option<bool>,

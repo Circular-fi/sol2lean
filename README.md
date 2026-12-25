@@ -118,7 +118,8 @@ export CIRCULAR_API_KEY=…            # keep it out of the repository and of sh
 Supported programs, today:
 
 - Anchor 0.14, 0.27–0.29, 0.30–0.32 and 1.0–1.2.2 (the version the `Cargo.lock` pins); 0.15–0.26
-  and later 1.x are refused until compared;
+  and later 1.x are refused until compared, and so is a lock that pairs `anchor-lang` with an
+  `anchor-syn` that generates other code;
 - with the history backend: programs whose state is their own accounts, wallets, and SPL Token /
   Token-2022 accounts and mints (rebuilt from the chain's token balances; Token-2022 extensions
   other than `ImmutableOwner` are not). The replay cannot know other programs' state (oracles,

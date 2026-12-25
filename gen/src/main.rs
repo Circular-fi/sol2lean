@@ -40,6 +40,21 @@ fn anchor_lock(lock: &str, manifest: &str) -> Option<String> {
     found.iter().find(|v| mm(v) == mm(manifest)).or(found.first()).cloned()
 }
 
+/// The `anchor-syn` this `anchor-lang` uses, through its derive macros: it writes the program's code,
+/// and `anchor-lang` 1.0.0 takes any 1.x.
+fn anchor_syn(lock: &str, lang: &str) -> Option<String> {
+    let field = |p: &str, k: &str| p.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(" = \"")?.strip_suffix('"')).unwrap_or("").to_string();
+    let packages: Vec<_> = lock.split("[[package]]").map(|p| (field(p, "name"), field(p, "version"), p)).collect();
+    let mut version = lang.to_string();
+    for (of, to) in [("anchor-lang", "anchor-derive-accounts"), ("anchor-derive-accounts", "anchor-syn")] {
+        let p = packages.iter().find(|p| p.0 == of && p.1 == version)?.2;
+        // `"anchor-syn"`, or `"anchor-syn 1.0.0"` when the lock has several
+        let dep = p.lines().map(|l| l.trim().trim_matches(['"', ','])).find(|l| l.split(' ').next() == Some(to))?;
+        version = dep.split(' ').nth(1).map(String::from).or_else(|| packages.iter().find(|p| p.0 == to).map(|p| p.1.clone()))?;
+    }
+    Some(version)
+}
+
 /// The `Cargo.lock` of the crate's workspace: the one in the crate's directory or the nearest one
 /// above it, up to the workspace root (the first `Cargo.toml` with a `[workspace]` table).
 fn lock_file(dir: &Path) -> Option<String> {
@@ -136,6 +151,7 @@ fn main() -> anyhow::Result<()> {
     m.features = features;
     let lock = lock_file(&dir);
     m.anchor_lock = lock.as_deref().and_then(|l| anchor_lock(l, &anchor));
+    m.anchor_syn = m.anchor_lock.as_ref().and_then(|v| anchor_syn(lock.as_deref()?, v).filter(|s| s != v));
     if m.event_cpi.is_none() {
         let root = std::fs::canonicalize(&dir).map(|d| read(workspace_root(&d).join("Cargo.toml"))).unwrap_or_default();
         m.event_cpi = event_cpi::event_cpi(package_name(&manifest), &manifest, &root, lock.as_deref(), &passed);
@@ -228,6 +244,17 @@ fn msg_formats(src: &std::path::Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_anchor_syn_of_the_lock() {
+        let p = |n: &str, v: &str, deps: &[&str]| format!("[[package]]\nname = \"{n}\"\nversion = \"{v}\"\ndependencies = [\n{}]\n\n", deps.iter().map(|d| format!(" \"{d}\",\n")).collect::<String>());
+        let one = [p("anchor-derive-accounts", "1.2.2", &["anchor-syn", "quote"]), p("anchor-lang", "1.0.0", &["anchor-derive-accounts"]), p("anchor-syn", "1.2.2", &[])].concat();
+        assert_eq!(anchor_syn(&one, "1.0.0").as_deref(), Some("1.2.2"));
+        let two = [p("anchor-derive-accounts", "0.29.0", &["anchor-syn 0.29.0"]), p("anchor-derive-accounts", "0.30.1", &["anchor-syn 0.30.3"]), p("anchor-lang", "0.29.0", &["anchor-derive-accounts 0.29.0"]),
+            p("anchor-lang", "0.30.1", &["anchor-derive-accounts 0.30.1"]), p("anchor-syn", "0.29.0", &[]), p("anchor-syn", "0.30.3", &[])].concat();
+        assert_eq!((anchor_syn(&two, "0.29.0").as_deref(), anchor_syn(&two, "0.30.1").as_deref()), (Some("0.29.0"), Some("0.30.3")));
+        assert_eq!(anchor_syn("", "1.0.0"), None);
+    }
 
     #[test]
     fn overflow_checks_of_the_release_build() {

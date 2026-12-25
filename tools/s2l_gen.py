@@ -744,6 +744,9 @@ class Gen:
         self.anchor = anchor_of(model)
         self.prof_name = profile_of(self.anchor)
         self.p = dict(PROFILES[self.prof_name], **quirks_of(self.anchor))
+        syn = model.get("anchor_syn")  # the lock may pair another anchor-syn with this anchor-lang
+        if syn and (profile_of(syn), quirks_of(syn)) != (self.prof_name, quirks_of(self.anchor)):
+            raise Unsupported(f"anchor-lang {self.anchor} with the macros of anchor-syn {syn}, which generate other code")
         # features of the crate that Anchor's generated code reads itself
         features = model.get("features") or ()
         for f, why in (("no-entrypoint", "the program has none"), ("anchor-debug", "Anchor logs every account it reads")):
