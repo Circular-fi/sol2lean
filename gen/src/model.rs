@@ -21,6 +21,9 @@ pub struct Model {
     /// Borsh structs and enums of the crate (`#[account]`, `#[event]`, argument types), in source order.
     pub types: Vec<TypeDef>,
     pub errors: Option<Errors>,
+    /// the crate's other `#[error_code]` enums
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more_errors: Vec<Errors>,
     /// `const NAME: T = expr;` at module level and in `impl` blocks (`Type::NAME`).
     pub consts: BTreeMap<String, Const>,
     /// functions whose body is a single expression (`Type::name` for `impl` methods)

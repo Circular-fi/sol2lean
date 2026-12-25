@@ -61,6 +61,15 @@ class Refusals(unittest.TestCase):
         for lit in ("1e3", "1f64", str(2**64), "0b12", "0xg"):
             self.refused("literal", lower, f"s.n == {lit}")
 
+    def test_error_enums(self):
+        e = lambda n, off, *vs: {"name": n, "offset": off, "codes": [{"name": v, "code": off + i, "msg": None} for i, v in enumerate(vs)]}
+        g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "consts": {}, "fns": {}, "types": [],
+                 "errors": e("A", 6000, "X", "Small"), "more_errors": [e("B", 6000, "Small", "Y"), e("C", 500, "Z")]}, "T")
+        for x, code in (("A::Small", 6001), ("crate::errors::B :: Small", 6000), ("C::Z", 500), ("Y", 6001)):
+            self.assertEqual(g.user_err(x), f"(aerr {code})")
+        for x in ("Small", "ErrorCode::ConstraintMut", "D::Small", "A::Y"):
+            self.refused(f"error {x}", g.user_err, x)
+
     def test_key_literals(self):
         g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")
         for b in ("[0x11, 17u8, " + "0b10001," * 30 + "]", "[0x11u8; 32]"):

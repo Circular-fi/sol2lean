@@ -741,14 +741,16 @@ class Gen:
     def user_err(self, expr):
         """`@ MyError::Variant` → the program's error code (as a `UInt64` program error)."""
         *enum, name = expr.replace(" ", "").split("::")
-        errors = self.m.get("errors") or {}
-        if enum and enum[-1] != errors.get("name"):
-            raise Unsupported(f"error {expr} (the program's errors: {errors.get('name')})")
-        for c in errors.get("codes", []):
-            if c["name"] == name:
-                self.validation_codes.add(c["code"])
-                return f"(aerr {c['code']})"
-        raise Unsupported(f"error {expr}")
+        # without the enum's name (`use MyError::*`), the variant must be of one enum only
+        codes = [c["code"] for e in self.errors() if not enum or enum[-1] == e["name"] for c in e["codes"] if c["name"] == name]
+        if len(codes) != 1:
+            raise Unsupported(f"error {expr} (the program's errors: {', '.join(e['name'] for e in self.errors()) or 'none'})")
+        self.validation_codes.add(codes[0])
+        return f"(aerr {codes[0]})"
+
+    def errors(self):
+        """The program's `#[error_code]` enums."""
+        return [e for e in [self.m.get("errors"), *(self.m.get("more_errors") or [])] if e]
 
     def acct_types(self):
         return [t for t in self.m["types"] if t["attr"] == "account"]
@@ -785,6 +787,9 @@ class Gen:
             L.append("")
             for c in self.m["errors"]["codes"]:
                 L.append(f"abbrev err{c['name']} : UInt32 := {c['code']}")
+            for e in self.m.get("more_errors") or []:  # `ErrB::Small` → `errErrB_Small`
+                for c in e["codes"]:
+                    L.append(f"abbrev err{e['name']}_{c['name']} : UInt32 := {c['code']}")
         L += ["", "/-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/", "",
               "abbrev walkCap : UInt64 := 256",
               "abbrev heapWalker : Ptr := heapBase",

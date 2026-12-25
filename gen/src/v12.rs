@@ -489,8 +489,8 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
     for en in ctx.enums().filter(|en| !test_only(&en.attrs)) {
         if has_attr(&en.attrs, "error_code") {
             known_attrs(&format!("error enum `{}`", en.ident), &en.attrs, known::ERROR_ENUM)?;
-            if let Some(first) = &m.errors {
-                anyhow::bail!("two #[error_code] enums, `{}` and `{}`: only one is supported", first.name, en.ident);
+            if m.errors.iter().chain(&m.more_errors).any(|e| en.ident == e.name) {
+                anyhow::bail!("error enum `{}` is declared several times", en.ident);
             }
             let mut e = en.clone();
             // `#[error_code(offset = N)]`, or Anchor's ERROR_CODE_OFFSET
@@ -500,11 +500,16 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             if err.codes.iter().any(|c| offset.checked_add(c.id).is_none()) {
                 anyhow::bail!("error enum `{}`: a code above u32::MAX", en.ident);
             }
-            m.errors = Some(Errors {
+            let errors = Errors {
                 name: en.ident.to_string(),
                 offset,
                 codes: err.codes.iter().map(|c| ErrorCode { name: c.ident.to_string(), code: offset + c.id, msg: c.msg.clone() }).collect(),
-            });
+            };
+            if m.errors.is_none() {
+                m.errors = Some(errors);
+            } else {
+                m.more_errors.push(errors);
+            }
         } else if derives(&en.attrs, "AnchorSerialize") || derives(&en.attrs, "AnchorDeserialize") {
             known_attrs(&format!("type `{}`", en.ident), &en.attrs, known::TYPE)?;
             for v in &en.variants {
