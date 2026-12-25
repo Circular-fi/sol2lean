@@ -722,6 +722,16 @@ class Gen:
         self.anchor = anchor_of(model)
         self.prof_name = profile_of(self.anchor)
         self.p = dict(PROFILES[self.prof_name], **quirks_of(self.anchor))
+        # features of the crate that Anchor's generated code reads itself
+        features = model.get("features") or ()
+        for f, why in (("no-entrypoint", "the program has none"), ("anchor-debug", "Anchor logs every account it reads")):
+            if f in features:
+                raise Unsupported(f"the feature `{f}`: {why}")
+        if "no-log-ix-name" in features:
+            self.p["ix_log"] = False
+        no_idl = no_idl or "no-idl" in features
+        if no_idl and self.p["idl"] and self.p["idl"] != "generated":  # 0.14
+            self.p["idl"] = f"SolanaM.fail (aerr {self.p['err']}.idlInstructionStub)"
         if self.p["idl"] == "generated":
             if no_idl:
                 self.p["idl"] = "SolanaM.fail (aerr AErr.idlInstructionStub)"
@@ -2696,7 +2706,8 @@ def idl_lean(g):
          "   validation and exit are in Validate.lean, like the program's. -/",
          f"import Gen.{g.mod}.Validate", "", "open LeanSVM", "open Sol2Lean", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {g.ns}", ""]
     for _, n in IDL_VARIANTS:
-        L += [f"@[noinline] def idlHandle{n} (ctx progId : Ptr) : SolanaM Unit := do"] + IDL_BODIES[n] + [""]
+        body = IDL_BODIES[n] if g.p["ix_log"] else IDL_BODIES[n][1:] or ["  pure ()"]
+        L += [f"@[noinline] def idlHandle{n} (ctx progId : Ptr) : SolanaM Unit := do"] + body + [""]
     L += [f"end {g.ns}", ""]
     return "\n".join(L)
 

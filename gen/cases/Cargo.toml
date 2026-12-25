@@ -24,6 +24,7 @@ members = [
     "legacy_idl",
     "module_consts",
     "mut_error",
+    "no_log_ix_name",
     "primitive_consts",
     "radix_literals",
     "seed_u128",

@@ -287,6 +287,7 @@ fn cases() -> Vec<Case> {
         c("custom_interface", "go", "the Token program", ix("go", &[]), Acc::Key(TOKEN), "Custom(3008)", Refused("Interface<OracleInterface>")),
         c("imported_names", "go", "3 < 10240, and a::MAX_… = 1", ix("go", &[]), Acc::State(s(&[&3u32.to_le_bytes(), b"abc"])), "accepted", Refused("also imported from another crate")),
         c("zero_copy", "zeroed", "an AccountLoader", ix("zeroed", &[]), Acc::State(vec![0; 24]), "accepted", Refused("AccountLoader<Z>")),
+        c("no_log_ix_name", "go", "no log of the instruction", ix("go", &[]), Acc::State(n(5)), "accepted", Equal),
         c("legacy_idl", "go", "an IDL instruction", [&0x0a69e9a778bcf440u64.to_le_bytes()[..], &[0]].concat(), Acc::Payer, "Custom(102)", Refused("#[program (legacy_idl)]")),
         c("helper_args", "go", "KEY1 == KEY2 in a helper", ix("go", &[]), Acc::State(n(1)), "Custom(2003)", Equal),
         c("instruction_discriminator", "go", "[7]", vec![7], Acc::State(n(5)), "accepted", Equal),

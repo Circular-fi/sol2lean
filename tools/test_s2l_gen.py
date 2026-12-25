@@ -6,7 +6,7 @@ import os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, least, num_cell, parse_ty, profile_of
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, least, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -25,6 +25,12 @@ def program(fields, anchor="1.2.2", said=False, option=None, types=()):
     fields = [{"name": n, "kind": k, "inner": i, "boxed": False, "optional": False, "constraints": cs} for n, k, i, *cs in fields]
     return Gen({"anchor": anchor, "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": list(types), "event_cpi": said,
                 "accounts": {"Go": {"ix_args": None, "fields": fields}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}]}, "T", event_cpi=option)
+
+
+def with_features(anchor, *features):
+    """An empty program built with these features of its own."""
+    return Gen({"anchor": anchor, "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": [], "event_cpi": False,
+                "features": features, "accounts": {"Go": {"ix_args": None, "fields": []}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}]}, "T")
 
 
 def event_cpi(*a, **k):
@@ -57,6 +63,17 @@ class Refusals(unittest.TestCase):
         for x, n in (("7", 7), ("(8 + 73)", 81), ("((8 + 4) + (← loadU64 ctx 64))", 12), ("(8 + (32 * (← loadU64 ctx (8 + 16))))", 8),
                      ("((8 + 4) * (← loadU64 ctx 64))", 0), ("n0", 0), ("(8 - (← loadU64 ctx 64))", 0)):
             self.assertEqual(least(x), n, x)
+
+    def test_crate_features(self):
+        for f in ("no-entrypoint", "anchor-debug"):
+            self.refused(f, with_features, "1.2.2", f)
+        for anchor in ("0.14.0", "0.27.0", "0.32.1"):
+            self.assertNotIn("idlInstructionStub", with_features(anchor).entry_lean(False))
+            self.assertIn("idlInstructionStub", with_features(anchor, "no-idl").entry_lean(False))
+        for features, logs in (((), True), (("no-log-ix-name",), False)):
+            g = with_features("0.32.1", *features)
+            self.assertEqual("Instruction: Go" in g.entry_lean(False), logs)
+            self.assertEqual("Instruction: Idl" in idl_lean(g), logs)
 
     def test_event_cpi(self):
         # the authority's check changed in 1.0: a PDA before, an address since
