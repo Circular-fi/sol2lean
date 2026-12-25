@@ -2141,8 +2141,11 @@ class Gen:
             n = self.seeds_buffer(sd["list"], env, lines)
             pda = f"(sd + {16 * (n + 1)})"
             out += lines + [f"  let bump ← findPda sd {n} progId {pda}", f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
-            out += self.check(ixn, name, "init-seeds", "constraintSeeds",
-                              f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}")
+            cmp = [f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}"]
+            if sd.get("bump"):
+                bx, _ = self.lower(Parser(sd["bump"]).parse(), env, cmp)
+                cmp.append(f"  requireA (bump.toUInt64 == ({bx})) {self.err('constraintSeeds')}")
+            out += self.check(ixn, name, "init-seeds", "constraintSeeds", cmp)
             out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
                     "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
             signer = "signer"

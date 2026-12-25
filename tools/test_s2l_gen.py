@@ -125,6 +125,14 @@ class Refusals(unittest.TestCase):
         for x in ("Small", "ErrorCode::ConstraintMut", "D::Small", "A::Y"):
             self.refused(f"error {x}", g.user_err, x)
 
+    def test_mint_init_bump(self):
+        g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")
+        env = {"accounts": {"m": "a0", "payer": "a1"}, "records": {}, "args": {"x": (8, ("prim", "u8"))}, "bumps": {"m": 16}, "fields": [], "system": "a2", "token_program": "a3"}
+        for bump, checks in ((None, 0), ("x", 1)):
+            c = {"if_needed": False, "payer": "payer", "space": None, "args": {"decimals": "6", "authority": "payer"}, "seeds": {"list": ['b"m"'], "bump": bump}}
+            lines = g.init_mint("Go", {"name": "m", "kind": "Account", "inner": "Mint", "constraints": []}, c, "a0", env)
+            self.assertEqual(sum("requireA (bump.toUInt64 == ((← loadU64 ctx 8)))" in x for x in lines), checks)
+
     def test_key_literals(self):
         g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")
         for b in ("[0x11, 17u8, " + "0b10001," * 30 + "]", "[0x11u8; 32]"):
