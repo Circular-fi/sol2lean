@@ -22,6 +22,7 @@ members = [
     "instruction_args",
     "instruction_discriminator",
     "instruction_names",
+    "key_field",
     "legacy_idl",
     "module_consts",
     "mut_error",

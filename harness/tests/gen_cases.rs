@@ -136,6 +136,7 @@ fn cases() -> Vec<Case> {
     let space = |n: u32| [&n.to_le_bytes()[..], &vec![0; n as usize]].concat();
     let c = |krate, ix, what, data, acc, anchor, expect| Case { krate, ix, what, data, acc, anchor, expect };
     const PANIC: &str = "ProgramFailedToComplete";
+    let pid = Address::from_str(PID).unwrap();
     let event_tag = 0x1d9acb512ea545e4u64.to_le_bytes().to_vec();
     vec![
         c("checked_arith", "sub", "500 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), arith(500, 1, 1), "accepted", Equal),
@@ -290,6 +291,10 @@ fn cases() -> Vec<Case> {
         c("no_log_ix_name", "go", "no log of the instruction", ix("go", &[]), Acc::State(n(5)), "accepted", Equal),
         c("instruction_names", "createATA", "logged as CreateAta", ix("createATA", &[]), Acc::State(n(5)), "accepted", Equal),
         c("instruction_names", "swapV2_EXACT", "logged as SwapV2Exact", ix("swapV2_EXACT", &[]), Acc::State(n(5)), "accepted", Equal),
+        c("key_field", "field", "s.key: the field, this program's id", ix("field", &[]), Acc::State(s(&[pid.as_ref()])), "accepted", Equal),
+        c("key_field", "field", "s.key: another key", ix("field", &[]), Acc::State(s(&[&[1; 32]])), "Custom(2003)", Equal),
+        c("key_field", "seed", "the field as a seed", ix("seed", &[]), Acc::Pda(vec![1; 32], s(&[&[1; 32]])), "accepted", Equal),
+        c("key_field", "info", "to_account_info().key", ix("info", &[]), Acc::State(s(&[&[1; 32]])), "accepted", Equal),
         c("legacy_idl", "go", "an IDL instruction", [&0x0a69e9a778bcf440u64.to_le_bytes()[..], &[0]].concat(), Acc::Payer, "Custom(102)", Refused("#[program (legacy_idl)]")),
         c("helper_args", "go", "KEY1 == KEY2 in a helper", ix("go", &[]), Acc::State(n(1)), "Custom(2003)", Equal),
         c("instruction_discriminator", "go", "[7]", vec![7], Acc::State(n(5)), "accepted", Equal),

@@ -1498,6 +1498,9 @@ class Gen:
                     x, kd = self.lower(base, env, pre)
                     if kd == "acct":
                         return f"(AccountView.ownerPtr {x})", "key"
+                if f != "key":  # never a field of the account's record
+                    raise Unsupported(f"AccountInfo.{f}")
+                return self.lower(("call", base, "key", []), env, pre)
             # a field of an SPL token account or mint (`Account` / `InterfaceAccount` of
             # `TokenAccount` / `Mint`): its bytes in the account's data, spl's layout
             if base[0] == "path" and len(base[1]) == 1 and base[1][0] in env["accounts"]:
@@ -1510,10 +1513,6 @@ class Gen:
                     if ty == "u8":
                         return Num(f"(← loadU8 (AccountView.dataPtr {a}) {off}).toUInt64", "u8"), "u64"
                     return Num(f"(← loadU64 (AccountView.dataPtr {a}) {off})", "u64"), "u64"
-            if f == "key":  # 0.14 `AccountInfo.key`
-                x, kd = self.lower(base, env, pre)
-                if kd == "acct":
-                    return f"(AccountView.keyPtr {x})", "key"
             # a field of a struct argument (`#[instruction(payload: Payload)]`), or of a nested
             # struct field: cells at a known offset of the context
             rec = self.struct_at(base, env)
@@ -1543,6 +1542,10 @@ class Gen:
                         if ty[0] in ("string", "vec", "named", "opt"):
                             return self.cell_value(f"{off} + {o}", ty, want)
                         raise Unsupported(f"field {acc}.{f} of type {ty}")
+            if f == "key":  # `AccountInfo.key`, unless the account's record has a field `key`
+                x, kd = self.lower(base, env, pre)
+                if kd == "acct":
+                    return f"(AccountView.keyPtr {x})", "key"
             raise Unsupported(f"field {f}")
         if k == "call":
             base, meth = e[1], e[2]
