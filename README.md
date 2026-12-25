@@ -45,7 +45,7 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
 
 ## Requirements
 
-- Linux or macOS, `git`, Python ≥ 3.10.
+- Linux or macOS, `git`, Python ≥ 3.12, bash ≥ 4.4 (macOS ships 3.2: `brew install bash`).
 - [elan](https://github.com/leanprover/elan). The Lean toolchain pinned in `ports/lean-toolchain`
   is installed on first build.
 - Rust (stable) with `cargo`.
@@ -143,6 +143,7 @@ scripts/explore-mutants.sh   # the same, on bugs put into three blind-trial port
 scripts/phase2.sh            # generate the 7 skeletons, prove, compile, run every differential
 scripts/phase2.sh checks     # + check-removal mutants of every generated check (≈1 h)
 scripts/anchor029.sh         # the Anchor 0.29 profile on anchor-vault built with anchor-lang 0.29
+scripts/gen-cases.sh         # one small program per construct (gen/cases): translated, refused, or a known gap
 scripts/phase3.sh prepare    # agent workspaces; then `scripts/phase3.sh evaluate`
 # each blind trial's report (docs/blind/REPORT*.md) ends with the commands that reproduce it
 ```
@@ -157,7 +158,7 @@ versioned.
 
 | Path | What |
 |---|---|
-| `gen/` | `s2l-model`: Anchor crate → JSON model, with Anchor's own parsers (`anchor-syn` 1.2.2 for 0.27 and later; 0.14.0 vendored). `gen/anchor-idl/` holds Anchor's IDL instructions (0.27–0.32) as a model |
+| `gen/` | `s2l-model`: Anchor crate → JSON model, with Anchor's own parsers (`anchor-syn` 1.2.2 for 0.27 and later; 0.14.0 vendored). `gen/anchor-idl/` holds Anchor's IDL instructions (0.27–0.32) as a model; `gen/cases/`, one small Anchor program per construct, with its ELF |
 | `tools/s2l_gen.py` | model → Lean: types, validation, proofs, IDL instructions, skeleton, program; per-version profiles (0.14, 0.27–0.29, 0.30–0.32, 1.0–1.2.2; 0.15–0.26 are refused) |
 | `ports/Sol2Lean/` | the Lean library: Anchor checks and errors, Borsh, CPIs, PDAs, rent, checked and `i64` arithmetic, IEEE `f64`, `msg!` formatting |
 | `ports/Gen/` | generated ports, with their `Handlers.lean` |

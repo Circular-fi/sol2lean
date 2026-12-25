@@ -1,0 +1,29 @@
+# One small Anchor program per construct the generator must translate or refuse
+# (harness/tests/gen_cases.rs). ELFs in elf/, built by `scripts/gen-cases.sh originals`.
+[workspace]
+resolver = "2"
+members = [
+    "account_discriminator",
+    "cfg_const",
+    "cfg_instruction",
+    "checked_arith",
+    "custom_interface",
+    "error_enums",
+    "error_offset",
+    "event_cpi",
+    "fallback",
+    "instruction_args",
+    "instruction_discriminator",
+    "module_consts",
+    "mut_error",
+    "primitive_consts",
+    "radix_literals",
+    "seed_u128",
+    "seed_width",
+    "signed_ints",
+    "signer_error",
+    "wide_ints",
+]
+
+[profile.release]
+overflow-checks = true

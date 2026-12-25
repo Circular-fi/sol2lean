@@ -62,6 +62,9 @@ jobs:
       - name: Phase 2 (generated skeletons and programs)
         run: scripts/phase2.sh
 
+      - name: Generator cases (each construct translated, refused, or a known gap)
+        run: scripts/gen-cases.sh
+
       - name: Keccak syscall against Rust
         run: |
           mkdir -p programs/elf/probe
