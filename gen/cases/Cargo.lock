@@ -717,6 +717,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "init_space"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+]
+
+[[package]]
 name = "instruction_args"
 version = "0.1.0"
 dependencies = [

@@ -133,6 +133,7 @@ fn cases() -> Vec<Case> {
     let two64 = (1u128 << 64).to_le_bytes();
     let big = |v: u128| s(&[&v.to_le_bytes()]);
     let w = |v: u16| s(&[&v.to_le_bytes()]);
+    let space = |n: u32| [&n.to_le_bytes()[..], &vec![0; n as usize]].concat();
     let c = |krate, ix, what, data, acc, anchor, expect| Case { krate, ix, what, data, acc, anchor, expect };
     const PANIC: &str = "ProgramFailedToComplete";
     let event_tag = 0x1d9acb512ea545e4u64.to_le_bytes().to_vec();
@@ -321,6 +322,15 @@ fn cases() -> Vec<Case> {
         c("account_discriminator", "ensure", "init_if_needed, new", ix("ensure", &[]), Acc::Init(b"new", None), "accepted", Equal),
         c("account_discriminator", "ensure", "init_if_needed, there", ix("ensure", &[]), Acc::Init(b"new", Some([&[1][..], &5u64.to_le_bytes()].concat())), "accepted", Equal),
         c("account_discriminator", "ensure", "init_if_needed, another type", ix("ensure", &[]), Acc::Init(b"new", Some([&[2][..], &5u64.to_le_bytes()].concat())), "Custom(3002)", Equal),
+        c("init_space", "create", "space 16", ix("create", &space(16)), Acc::Init(b"new", None), "accepted", Equal),
+        c("init_space", "create", "space 15", ix("create", &space(15)), Acc::Init(b"new", None), "Custom(3003)", Equal),
+        c("init_space", "create", "space 8", ix("create", &space(8)), Acc::Init(b"new", None), "Custom(3003)", Equal),
+        c("init_space", "create", "space 7", ix("create", &space(7)), Acc::Init(b"new", None), PANIC, Equal),
+        c("init_space", "create", "space 0", ix("create", &space(0)), Acc::Init(b"new", None), PANIC, Equal),
+        c("init_space", "ensure", "init_if_needed, space 7", ix("ensure", &space(7)), Acc::Init(b"new", None), PANIC, Equal),
+        c("init_space", "ensure", "7 bytes there", ix("ensure", &space(7)), Acc::Init(b"new", Some(vec![0; 7])), "Custom(3001)", Equal),
+        c("init_space", "long", "12-byte tag, space 11", ix("long", &space(11)), Acc::Init(b"new", None), PANIC, Equal),
+        c("init_space", "long", "12-byte tag, space 12", ix("long", &space(12)), Acc::Init(b"new", None), "Custom(3003)", Equal),
         c("byte_escapes", "go", "seed [0, 49, 50, 1, 97]", ix("go", &[]), Acc::Pda(vec![0, b'1', b'2', 1, b'a'], n(1)), "accepted", Equal),
         c("double_realloc", "go", "one account resized twice", ix("go", &[]), Acc::Twice(n(1)), "Custom(3017)", Equal),
         c("double_realloc", "go", "the first realloc changes nothing", ix("go", &[]), Acc::Twice([n(1), vec![0; 8]].concat()), "accepted", Equal),

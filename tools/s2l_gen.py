@@ -703,6 +703,12 @@ class Pre(list):
         self.base = getattr(outer, "base", 0) + len(outer) + 1
 
 
+def least(x):
+    """A lower bound of a lowered unsigned expression: its literals, through `+` and `*`."""
+    x = re.sub(r"\(← loadU64 \w+ (\w+|\([^()]*\))\)", "0", x)
+    return eval(x) if re.fullmatch(r"[\d+*() ]+", x) else 0
+
+
 def fresh(prefix, pre):
     """A name for the next statement of `pre`."""
     return f"{prefix}{getattr(pre, 'base', 0) + len(pre)}"
@@ -2170,11 +2176,14 @@ class Gen:
         pre = []
         sp, _ = self.lower(Parser(self.rust_sizes(c["space"])).parse(), env, pre)
         out += pre + [f"  let space := {sp}"]
+        # `try_from_unchecked` of the new account: `&data[8..]` panics (`chkAcc` has its own test)
+        short = [] if least(sp) >= 8 or len(self.disc(self.T.defs[rt], "account")) != 8 else ["  if space < 8 then rustPanic"]
         rec = f"(ctx + {env['records'][name][1]})"
         if c["if_needed"]:
             out += self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram / discriminator", [
                 f"  if ← isSystemKey (AccountView.ownerPtr {a}) then",
                 f"    {init_fn} {env['system']} {payer} {a} space progId {signer}",
+                *("  " + x for x in short),
                 f"    {self.chk_account(a, rt, False)}",
                 "  else",
                 f"    {self.chk_account(a, rt, True)}"])
@@ -2188,6 +2197,7 @@ class Gen:
         else:
             out += self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram", [
                 f"  {init_fn} {env['system']} {payer} {a} space progId {signer}",
+                *short,
                 f"  {self.chk_account(a, rt, False)}"])
             out += [f"  {rt}.loadAcc {a} {rec}"]
         return out

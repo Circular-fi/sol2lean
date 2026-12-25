@@ -6,7 +6,7 @@ import os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, num_cell, parse_ty, profile_of
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, int_literal, least, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -52,6 +52,11 @@ class Refusals(unittest.TestCase):
         for anchor, unique in (("0.30.1", 0), ("0.31.0", 1), ("0.31.3", 1), ("0.32.1", 1), ("1.0.0", 1), ("1.2.2", 1)):
             g = program([(x, "Account", "S", {"kind": "zeroed"}, {"kind": "mut", "error": None}) for x in "ab"], anchor, types=[s])
             self.assertEqual(sum("requireA (!(← pubkeyEq" in x and "constraintZero" in x for x in g.validate_lean().split("\n")), unique, anchor)
+
+    def test_least(self):
+        for x, n in (("7", 7), ("(8 + 73)", 81), ("((8 + 4) + (← loadU64 ctx 64))", 12), ("(8 + (32 * (← loadU64 ctx (8 + 16))))", 8),
+                     ("((8 + 4) * (← loadU64 ctx 64))", 0), ("n0", 0), ("(8 - (← loadU64 ctx 64))", 0)):
+            self.assertEqual(least(x), n, x)
 
     def test_event_cpi(self):
         # the authority's check changed in 1.0: a PDA before, an address since
