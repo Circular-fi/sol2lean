@@ -623,6 +623,10 @@ class Gen:
         name = "::".join(path[-2:])
         if len(path) > 1:
             mods = self.m.get("modules")
+            if path[-2] in UNSIGNED and path[-1] in ("MIN", "MAX", "BITS"):
+                top = UNSIGNED[path[-2]]
+                v = {"MIN": 0, "MAX": top, "BITS": top.bit_length()}[path[-1]]
+                return {"ty": "u32" if path[-1] == "BITS" else path[-2], "expr": str(v)}
             if path[-2] in INTS or path[-2] in ("f32", "f64", "bool"):
                 raise Unsupported(f"{name} (a constant of a primitive type)")
             if not path[-2][:1].isupper() and (mods is None or path[-2] in mods):

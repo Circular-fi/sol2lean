@@ -72,7 +72,10 @@ class Refusals(unittest.TestCase):
         self.assertIn("100", lower("s.n > crate::a::FEE", consts=fee, modules=["a"]))
         self.refused("name other::FEE", lower, "s.n > other::FEE", consts=fee, modules=["a"])
         self.refused("name Pool::FEE", lower, "s.n > Pool::FEE", consts=fee, modules=["a"])
-        self.refused("primitive", lower, "s.n < u64::MAX", consts=fee, modules=[])
+        for c, v in (("u64::MAX", 2**64 - 1), ("u8::MAX", 255), ("std::u16::MAX", 65535), ("u32::MIN", 0)):
+            self.assertIn(f"== {v})", lower(f"{c} == {c}", consts=fee, modules=[]))
+        self.assertIn("== 32)", lower("u32::BITS == 32", consts=fee, modules=[]))
+        self.refused("primitive", lower, "s.d < i64::MAX", consts=fee, modules=[])
         self.refused("several times", lower, "s.n > a::FEE", ambiguous={"FEE": "declared several times"}, modules=["a"])
 
     def test_instruction_attribute(self):
