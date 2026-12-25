@@ -1,8 +1,8 @@
 //! What the generator does with each construct of `gen/cases`: the same transaction on the ELF
 //! Anchor builds (A, `gen/cases/elf`) and on the generated program (B). Build side B first:
 //!   scripts/gen-cases.sh
-//! Compared: the result, the instruction the dispatch logs, the data of the CPIs, and the accounts
-//! afterwards.
+//! Compared: the result, the instruction the dispatch logs, the data of the CPIs, the return data,
+//! and the accounts afterwards.
 //! A construct is translated (`Equal`), or refused: by an `Unsupported` or as a hole (`Refused`).
 //! `Gap` is a construct the generator still gets wrong without saying so. Any change of a case,
 //! for better or worse, fails the test until its expectation here is updated.
@@ -68,7 +68,7 @@ fn disc(ns: &str, name: &str) -> Vec<u8> {
 }
 
 /// The result, and what else must not differ: the `Instruction: …` log, the data of the CPIs, the
-/// accounts afterwards.
+/// return data, the accounts afterwards.
 fn run(elf: &[u8], c: &Case) -> (String, Value) {
     let pid = Address::from_str(PID).unwrap();
     let mut svm = LiteSVM::new();
@@ -117,7 +117,7 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
     let cpis: Vec<_> = meta.inner_instructions.iter().flatten().map(|i| i.instruction.data.clone()).collect();
     let ran = meta.logs.iter().find(|l| l.starts_with("Program log: Instruction: "));
     let after: Vec<_> = keys.iter().map(|k| svm.get_account(k).map(|a| (a.lamports, a.owner.to_string(), a.data))).collect();
-    (result, serde_json::json!([ran, cpis, after]))
+    (result, serde_json::json!([ran, cpis, meta.return_data.data, after]))
 }
 
 fn camel(s: &str) -> String {
@@ -298,6 +298,11 @@ fn cases() -> Vec<Case> {
         c("seed_length", "given", "33 bytes, bump = s.bump", ix("given", &space(33)), Acc::State(s(&[&[255]])), "Custom(2006)", Equal),
         c("seed_length", "given", "32 bytes, bump = s.bump", ix("given", &space(32)), Acc::State(s(&[&[255]])), "Custom(2006)", Equal),
         c("seed_length", "found", "33 bytes, bump", ix("found", &space(33)), Acc::State(s(&[&[255]])), PANIC, Equal),
+        c("return_data", "next", "Result<u64>", ix("next", &[]), Acc::State(n(5)), "accepted", Equal),
+        c("return_data", "echo", "a struct, None", ix("echo", &space(3)), Acc::State(n(0)), "accepted", Equal),
+        c("return_data", "echo", "a struct, Some(7), empty Vec", ix("echo", &space(0)), Acc::State(n(1)), "accepted", Equal),
+        c("return_data", "echo", "1024 bytes", ix("echo", &space(985)), Acc::State(n(1)), "accepted", Equal),
+        c("return_data", "echo", "1025 bytes: too many", ix("echo", &space(986)), Acc::State(n(1)), PANIC, Equal),
         c("legacy_idl", "go", "an IDL instruction", [&0x0a69e9a778bcf440u64.to_le_bytes()[..], &[0]].concat(), Acc::Payer, "Custom(102)", Refused("#[program (legacy_idl)]")),
         c("helper_args", "go", "KEY1 == KEY2 in a helper", ix("go", &[]), Acc::State(n(1)), "Custom(2003)", Equal),
         c("instruction_discriminator", "go", "[7]", vec![7], Acc::State(n(5)), "accepted", Equal),

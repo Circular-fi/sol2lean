@@ -296,6 +296,8 @@ def strip_paths(model):
     for ix in m["instructions"]:
         for a in ix["args"]:
             a["ty"] = strip(a["ty"])
+        if ix.get("returns"):
+            ix["returns"] = strip(ix["returns"])
     for st in m["accounts"].values():
         for a in st.get("ix_args") or []:
             a["ty"] = strip(a["ty"])
@@ -1373,7 +1375,7 @@ class Gen:
 
     # --- contexts ---
     def ctx_layout(self, ix):
-        """Cells of an instruction's context: accounts, decoded records, arguments, bumps."""
+        """Cells of an instruction's context: accounts, decoded records, arguments, bumps, result."""
         acc = self.m["accounts"][ix["accounts"]]
         lay, off = {}, 0
         for f in acc["fields"]:
@@ -1395,6 +1397,11 @@ class Gen:
         for name in resized if len(resized) > 1 else []:  # 1 once this field's `realloc` changed the size
             lay["resized_" + name] = off
             off += 8
+        if ix.get("returns"):  # `T` of `Result<T>`: the handler writes it
+            if "returned" in lay:
+                raise Unsupported(f"an account named `returned` in `{ix['accounts']}`, and a result of `{ix['name']}`")
+            lay["returned"] = off
+            off += 8 * self.T.cells(parse_ty(ix["returns"])) or 8
         return lay, off
 
     def record_type(self, f):
@@ -2603,10 +2610,24 @@ class Gen:
         for ix in self.m["instructions"]:
             if "idl_variant" in ix:
                 continue
+            if ix.get("returns"):
+                L.append(f"/-- Writes its result, `{ix['returns']}`, in the cells at `ctx + Ctx{camel(ix['name'])}.returned`. -/")
             L += [f"@[noinline] def handle{camel(ix['name'])} (ctx progId : Ptr) : SolanaM Unit := do",
                   f"  SolanaM.fail (aerr {SENTINEL})  -- TODO", ""]
         L += [f"end {self.ns}", ""]
         return "\n".join(L)
+
+    def return_lean(self, ix):
+        """`set_return_data` of the handler's result, in Borsh."""
+        n, ty = camel(ix["name"]), parse_ty(ix["returns"])
+        fixed, dyn = self.size_parts(ty, 0)
+        L = [f"/-- `{ix['name']}` returns `Result<{ix['returns']}>`: its value, in Borsh, is the return data. -/",
+             f"@[noinline] def return{n} (rec : Ptr) : SolanaM Unit := do"]
+        if dyn or fixed > 1024:  # the syscall aborts above `MAX_RETURN_DATA`
+            L += [f"  let size := {' + '.join([str(fixed)] + dyn)}", "  if size > 1024 then rustPanic"]
+        return L + ["  let w ← stackAlloc 16", "  storeU64 w 0 heapScratch", "  storeU64 w 8 (heapScratch + scratchSize)",
+                    *self.write_lines(ty, "w", "rec + 0"),
+                    "  setReturnData heapScratch ((← loadU64 w 0) - heapScratch)", ""]
 
     def entry_lean(self, sentinel):
         name = "Skeleton" if sentinel else "Program"
@@ -2618,6 +2639,8 @@ class Gen:
             ["", "open LeanSVM", "open Sol2Lean", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}.{name}", "", f"open {self.ns}", ""]
         for ix in self.m["instructions"]:
             n = camel(ix["name"])
+            if ix.get("returns") and not sentinel:
+                L += self.return_lean(ix)
             L.append(f"@[noinline] def run{n} (input progId ixPtr ixLen : Ptr) : SolanaM Unit := do")
             if "idl_variant" in ix:
                 # Anchor's own: no dispatch log (the body logs), run in full in the skeleton too
@@ -2630,7 +2653,7 @@ class Gen:
             if sentinel:
                 L.append(f"  SolanaM.fail (aerr {SENTINEL})")
             else:
-                L += [f"  handle{n} ctx progId", f"  exit{n} ctx"]
+                L += [f"  handle{n} ctx progId", *([f"  return{n} (ctx + Ctx{n}.returned)"] if ix.get("returns") else []), f"  exit{n} ctx"]
             L.append("")
         P = self.p
         if self.event_cpi:

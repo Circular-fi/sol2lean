@@ -452,13 +452,14 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                         anyhow::bail!("`{}`: a `fallback` function is not supported", p.name);
                     }
                     for ix in &p.ixs {
-                        let a::Ix { raw_method, ident, docs: _, cfgs: _, args: _, returns: _, anchor_ident: _, overrides } = ix;
+                        let a::Ix { raw_method, ident, docs: _, cfgs: _, args: _, returns, anchor_ident: _, overrides } = ix;
                         known_attrs(&format!("instruction `{ident}`"), &raw_method.attrs, known::HANDLER)?;
                         m.instructions.push(Instruction {
                             name: ident.to_string(),
                             discriminator: overrides.as_ref().and_then(|o| o.discriminator.as_ref()).map(s),
                             args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None, max_len_src: None }).collect(),
                             accounts: ix.anchor_ident.to_string(),
+                            returns: Some(s(&returns.ty)).filter(|t| t != "()"),
                         });
                     }
                 }

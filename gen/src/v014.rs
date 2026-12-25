@@ -163,6 +163,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                             name: ix.ident.to_string(),
                             args: ix.args.iter().map(|x| Arg { name: x.name.to_string(), ty: s(&x.raw_arg.ty), max_len: None, max_len_src: None }).collect(),
                             accounts: ix.anchor_ident.to_string(),
+                            returns: None,
                         });
                     }
                 }

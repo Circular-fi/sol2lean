@@ -29,6 +29,7 @@ members = [
     "no_log_ix_name",
     "primitive_consts",
     "radix_literals",
+    "return_data",
     "seed_length",
     "seed_u128",
     "seed_width",

@@ -67,6 +67,9 @@ pub struct Instruction {
     pub discriminator: Option<String>,
     pub args: Vec<Arg>,
     pub accounts: String,
+    /// `T` of a handler that returns `Result<T>` (left out for `()`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub returns: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
