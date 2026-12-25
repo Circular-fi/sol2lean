@@ -2147,6 +2147,8 @@ class Gen:
             pda = f"(sd + {16 * (n + 1)})"
             if bump is not None:
                 bx, _ = self.lower(Parser(bump).parse(), env, lines)
+                # `Pubkey::create_program_address` tests the lengths itself; the syscall would abort
+                lines += [f"  requireA ({ln} <= 32) {self.err('constraintSeeds')}" for _, ln in parts if not ln.isdigit() or int(ln) > 32]
                 lines += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 ({bx}).toUInt8",
                           f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
                           f"  requireA (← createPda sd {n + 1} {prog} {pda}) {self.err('constraintSeeds')}"]
