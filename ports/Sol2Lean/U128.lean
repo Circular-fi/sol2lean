@@ -178,4 +178,11 @@ where
     · omega
     · exact UInt64.le_iff_toNat_le.mpr (by rw [h1]; omega)
 
+/-- Write the decimal digits of `v`, the 64 bits of a signed integer, after a `-` when it is negative. -/
+@[noinline] def fmtI64 (buf off v : UInt64) : SolanaM UInt64 := do
+  if v < 0x8000000000000000 then fmtU64 buf off v
+  else
+    storeU8 buf off 45
+    fmtU64 buf (off + 1) (0 - v)
+
 end Sol2Lean

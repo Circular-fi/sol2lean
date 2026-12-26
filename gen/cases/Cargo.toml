@@ -16,6 +16,7 @@ members = [
     "control_flow",
     "custom_interface",
     "data_enums",
+    "decimal_text",
     "double_realloc",
     "empty_elements",
     "error_enums",

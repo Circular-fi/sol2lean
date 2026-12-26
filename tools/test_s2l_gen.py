@@ -320,6 +320,14 @@ class Refusals(unittest.TestCase):
         names = re.findall(r"let (kc\d+) ←", "\n".join(pre))
         self.assertEqual((len(names), len(set(names))), (3, 3))
 
+    def test_decimal_text(self):
+        for ty, fmt in [("u8", "fmtU64"), ("i32", "fmtI64")]:
+            pre = []
+            lower("s.n.to_string().as_bytes().len() == 3", pre=pre, fields=f"n: {ty}")
+            self.assertIn(f"← {fmt} text", "\n".join(pre))
+        self.refused("to_string of a value of type u128", lower, "s.n.to_string().len() == 3", fields="n: u128")
+        self.refused("to_string of a value of type key", lower, "s.k.to_string().len() == 3", fields="k: Pubkey")
+
     def test_size_of_extra_metas(self):
         call = "spl_tlv_account_resolution::state::ExtraAccountMetaList::size_of"
         for get in ("?", ".unwrap()"):

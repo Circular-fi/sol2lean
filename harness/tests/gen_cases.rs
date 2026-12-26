@@ -1892,6 +1892,31 @@ fn argument_cases() -> Vec<Case> {
     out
 }
 
+/// decimal_text: integers written in decimal.
+fn decimal_cases() -> Vec<Case> {
+    let pid = PID.parse::<Address>().unwrap();
+    let mut out = vec![];
+    let mut c = |ix: &'static str, what: String, args: Vec<u8>, at: Address, anchor: &'static str| {
+        out.push(Case { krate: "decimal_text", ix, what: what.leak(), data: [disc("global", ix), args].concat(), acc: Acc::Several(vec![One::At(at)]), anchor, expect: Equal })
+    };
+    for (tick, seed, index) in [(0, 0, 0), (-1, 9, 9), (10, 10, 10), (-443_636, 1_000_000_007, 99), (i32::MIN, u64::MAX, 100), (i32::MAX, 1 << 63, 255)] {
+        let args = [&i32::to_le_bytes(tick)[..], &u64::to_le_bytes(seed), &[index]].concat();
+        let at = |tick: i32| Address::find_program_address(&[b"tick", tick.to_string().as_bytes(), seed.to_string().as_bytes(), index.to_string().as_bytes()], &pid).0;
+        c("seeds", format!("{tick}, {seed}, {index}"), args.clone(), at(tick), "accepted");
+        c("seeds", format!("{tick}, {seed}, {index}: another tick"), args, at(tick ^ 1), "Custom(2006)");
+    }
+    for n in [0, 7, -7, 1_234_567_890, -1_000, i64::MAX, i64::MIN] {
+        let text = |x: &str| [&n.to_le_bytes()[..], &(x.len() as u32).to_le_bytes(), x.as_bytes()].concat();
+        c("text", format!("{n}"), text(&n.to_string()), pid, "accepted");
+        c("text", format!("{n}, with a zero before it"), text(&format!("0{n}")), pid, "Custom(2003)");
+        c("text", format!("{n}, with another sign"), text(&n.wrapping_neg().to_string()), pid, if n == 0 || n == i64::MIN { "accepted" } else { "Custom(2003)" });
+        for more in [0, 1] {
+            c("length", format!("{n}, {more} character more"), [&n.to_le_bytes()[..], &(n.to_string().len() as u16 + more).to_le_bytes()].concat(), pid, if more == 0 { "accepted" } else { "Custom(2003)" });
+        }
+    }
+    out
+}
+
 /// known_names: names of Solana's and SPL's crates, next to items of the program that have the same.
 fn known_cases() -> Vec<Case> {
     let hook = |name: &str| disc("spl-transfer-hook-interface", name);
@@ -1985,7 +2010,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).chain(known_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).chain(known_cases()).chain(decimal_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

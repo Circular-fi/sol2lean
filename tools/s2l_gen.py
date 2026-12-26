@@ -2624,7 +2624,7 @@ class Gen:
             if meth == "contains" and base[0] == "range" and len(e[3]) == 1:
                 x = ("lowered", *self.lower(e[3][0], env, pre))
                 return self.lower(("bin", "&&", ("bin", "<=", base[1], x), ("bin", "<=" if base[3] else "<", x, base[2])), env, pre)
-            if meth in ("to_account_info", "as_ref", "as_slice", "[..]", "as_bytes", "clone", "deref", "borrow"):
+            if meth in ("to_account_info", "as_ref", "as_slice", "[..]", "as_bytes", "into_bytes", "clone", "deref", "borrow"):
                 return self.lower(base, env, pre, want)
             if meth in ("key", "to_bytes"):
                 x, kd = self.lower(base, env, pre)
@@ -2636,6 +2636,16 @@ class Gen:
                     return (x, "32"), "bytes"
                 if kd == "bytes" and meth == "to_bytes" and x[1] == "32":  # a `Hash`
                     return x, kd
+            if meth == "to_string" and not e[3]:  # of an integer, in decimal
+                x, kd = self.lower(base, env, pre)
+                ty = getattr(x, "ty", None)
+                if ty not in UNSIGNED and ty not in SIGNED:
+                    raise Unsupported(f"to_string of a value of type {ty or kd}")
+                v = fresh("text", pre)
+                pre.append(f"  let {v} ← stackAlloc 24")
+                n = fresh("n", pre)
+                pre.append(f"  let {n} ← fmt{'I' if ty in SIGNED else 'U'}64 {v} 0 ({x})")
+                return (v, n), "bytes"
             if meth == "to_be_bytes":
                 x, kd = self.lower(base, env, pre)
                 ty = getattr(x, "ty", None)
