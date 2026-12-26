@@ -579,6 +579,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "error_zero"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+]
+
+[[package]]
 name = "event_cpi"
 version = "0.1.0"
 dependencies = [

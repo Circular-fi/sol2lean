@@ -13,6 +13,7 @@ members = [
     "double_realloc",
     "error_enums",
     "error_offset",
+    "error_zero",
     "event_cpi",
     "fallback",
     "float_nan",
