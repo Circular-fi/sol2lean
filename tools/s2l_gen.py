@@ -1274,6 +1274,11 @@ NOT_THROUGH = {"borrow", "clone", "cmp", "deref", "eq", "fmt", "hash", "into", "
 NAMES = {"sc": "Bool", "oe": "Bool", "is": "Bool", "ok": "Bool", "bump": "UInt8"}
 
 
+def unborrowed(e):
+    """`x` of `&x`."""
+    return unborrowed(e[2]) if e[:2] == ("un", "&") else e
+
+
 def hash_of(path):
     """The syscall of a hash of Solana's crates, by its whole path (`gen/src/link.rs` writes it), or `None`."""
     if path[-1] not in ("hash", "hashv") or not path[0].startswith(("solana_", "anchor_lang")):
@@ -2252,6 +2257,22 @@ class Gen:
         """The accounts with a `realloc`, in the order they are resized: those of a struct before its parent's."""
         return [f for x in scope["within"].values() for f in self.resized(x)] + [f for f in scope["own"] if any(c["kind"] == "realloc" for c in f["constraints"])]
 
+    def decodes(self, ix, scope, taken=0):
+        """The structs of accounts whose `#[instruction(..)]` are not the instruction's next arguments (`taken` are before):
+        they are decoded from the data again, as Anchor does for all."""
+        same = lambda a, b: re.sub(r"\s", "", a["ty"]) == re.sub(r"\s", "", b["ty"])
+        seen, left = scope["ix_args"], ix["args"][taken:]
+        own = len(seen) > len(left) or not all(map(same, seen, left))
+        if own and taken:
+            raise Unsupported(f"#[instruction({', '.join(a['name'] + ': ' + a['ty'] for a in seen)})] of `{scope['struct']}` after {taken} arguments of `{ix['name']}`, decoded by the struct around it")
+        inner = [y for x in scope["within"].values() if x["ix_args"] or x["within"] for y in self.decodes(ix, x, taken + len(seen))] if not own else []
+        if own and any(x["ix_args"] for x in self.inside(scope)):
+            raise Unsupported(f"#[instruction(..)] of a struct in `{scope['struct']}`, whose own are not the arguments of `{ix['name']}`")
+        return [scope["at"]] * own + inner
+
+    def inside(self, scope):
+        return [y for x in scope["within"].values() for y in (x, *self.inside(x))]
+
     def ctx_layout(self, ix):
         """Cells of an instruction's context: accounts, decoded records, arguments, bumps, result."""
         scope = self.scope(ix["accounts"])
@@ -2269,6 +2290,11 @@ class Gen:
         for a in ix["args"]:
             lay["arg_" + a["name"]] = off
             off += 8 * self.T.cells(parse_ty(a["ty"]))
+        own = self.decodes(ix, scope)
+        for x in (scope, *self.inside(scope)):
+            for a in x["ix_args"] if x["at"] in own else ():
+                lay[f"again_{x['at']}{a['name']}"] = off
+                off += 8 * self.T.cells(parse_ty(a["ty"]))
         for f in scope["accounts"]:
             if any(c["kind"] == "seeds" or (c["kind"] == "init" and c.get("seeds")) for c in f["constraints"]):
                 lay["bump_" + f["cell"]] = off
@@ -3346,6 +3372,9 @@ class Gen:
         if this is not None:
             by["self"] = self.loaded(this, calm, pre)
         for p, a, ty in zip(f["params"], args, f.get("types") or [""] * len(args)):
+            if re.fullmatch(r"&?\[&(?:'\w+)?\[u8\](?:;\w+)?\]", ty.replace(" ", "")) and unborrowed(a)[0] == "arr":  # each slice is computed once
+                by[p] = ("arr", [("lowered", self.slice(x, calm, pre), "bytes") for x in unborrowed(a)[1]])
+                continue
             by |= self.let(p, ty.replace(" ", "").lstrip("&"), self.loaded(a, calm, pre), calm, pre)
         tried = env.get("tried", False)
         x, kd = self.lower(replaced(body, by), {**env, "exits": tried, "tried": tried, "depth": env.get("depth", 0) + 1}, pre, want)
@@ -3670,8 +3699,7 @@ class Gen:
 
     def find_address(self, seeds, program, env, pre):
         """`Pubkey::find_program_address(&[..], &program)`: a pointer to the address, and the bump."""
-        while seeds[0] == "un" and seeds[1] == "&":
-            seeds = seeds[2]
+        seeds = unborrowed(seeds)
         if seeds[0] != "arr":
             raise Unsupported("find_program_address of seeds that are not in a list")
         parts, (prog, kd) = [self.seed_of(x, env, pre) for x in seeds[1]], self.lower(program, env, pre)
@@ -3682,12 +3710,15 @@ class Gen:
                 f"  let {b} ← findPda {sd} {len(parts)} {prog} ({sd} + {n})"]
         return f"({sd} + {n})", Num(f"{b}.toUInt64", "u8")
 
+    def slice(self, e, env, pre):
+        """The bytes `e` stands for: a pointer, a length."""
+        return ("0", "0") if unborrowed(e) == ("arr", []) else self.seed_of(e, env, pre)
+
     def hashed(self, algorithm, many, data, env, pre):
         """`hash(data)`, `hashv(&[a, b])`: a pointer to the 32 bytes of the hash."""
-        bare = lambda x: bare(x[2]) if x[:2] == ("un", "&") else x
-        if many and bare(data)[0] != "arr":
+        if many and unborrowed(data)[0] != "arr":
             raise Unsupported("hashv of something else than a list")
-        parts = [("0", "0") if bare(x) == ("arr", []) else self.seed_of(x, env, pre) for x in (bare(data)[1] if many else [data])]
+        parts = [self.slice(x, env, pre) for x in (unborrowed(data)[1] if many else [data])]
         v, n = fresh("hash", pre), 16 * len(parts)
         pre += [f"  let {v} ← stackAlloc {32 + n}", *(f"  seedAt ({v} + 32) {i} {p} {ln}" for i, (p, ln) in enumerate(parts)),
                 f"  let _ ← {algorithm} ({v} + 32) {len(parts)} {v}"]
@@ -4442,15 +4473,11 @@ class Gen:
                 env["records"][f["name"]] = (rt, lay[f["cell"] + "Rec"])
             if "bump_" + f["cell"] in lay:
                 env["bumps"][f["name"]] = lay["bump_" + f["cell"]]
-        # `#[instruction(...)]` decodes the leading arguments by position, under names of its own: the
+        # `#[instruction(...)]` decodes the leading arguments by position, under names and types of its own: the
         # only ones the constraints see. A struct in another goes on where that one's stop (solana-foundation/anchor#2942)
-        seen, left = scope["ix_args"], ix["args"][taken:]
-        if len(seen) > len(left):
-            raise Unsupported(f"#[instruction(..)] of `{scope['struct']}` reads {len(seen)} arguments, `{ix['name']}` has {len(left)}" + (" after those of the struct around it" if taken else ""))
-        for a2, a in zip(seen, left):
-            if a2["ty"].replace(" ", "") != a["ty"].replace(" ", ""):
-                raise Unsupported(f"#[instruction({a2['name']}: {a2['ty']})] of `{scope['struct']}` reads `{ix['name']}`'s `{a['name']}: {a['ty']}`")
-            env["args"][a2["name"]] = (lay["arg_" + a["name"]], parse_ty(a["ty"]))
+        for i, a in enumerate(scope["ix_args"]):
+            again = f"again_{scope['at']}{a['name']}"
+            env["args"][a["name"]] = (lay[again] if again in lay else lay["arg_" + ix["args"][taken + i]["name"]], parse_ty(a["ty"]))
         env["system"] = next((f["view"] for f in scope["own"] if f["kind"] == "Program" and f["inner"] == "System"), "0")
         if self.p.get("program_default_id_unchecked") and env["system"] != "0":
             # 1.0.0–1.0.1 accept any executable account as `Program<System>`, and the System CPIs
@@ -4481,7 +4508,9 @@ class Gen:
                 return lines
             return [f"  if {f['view']} != 0 then", *("  " + x for x in lines), *none]
 
-        # 1. deserialization, in field order
+        # 0. its `#[instruction(..)]`, unless they are the instruction's arguments, 1. deserialization, in field order
+        if any(f"again_{scope['at']}{a['name']}" in lay for a in scope["ix_args"]):
+            L += self.decoded(ix, [(a, lay[f"again_{scope['at']}{a['name']}"]) for a in scope["ix_args"]])
         own = {f["name"]: f for f in scope["own"]}
         for f in scope["fields"]:
             if f["name"] in scope["within"]:
@@ -4536,6 +4565,12 @@ class Gen:
                 L += field_constraints(own.get(f["name"], f))
         return L
 
+    def decoded(self, ix, args):
+        """The instruction's data after its discriminator, in these cells."""
+        L = ["  let r ← stackAlloc 24", f"  rdInit r (ixPtr + {len(self.disc(ix, 'global'))}) (ixPtr + ixLen)",
+             f"  let err := aerr {self.err('instructionDidNotDeserialize')}"]
+        return L + [x for a, cell in args for x in self.read_lines(parse_ty(a["ty"]), "r", f"ctx + {cell}", a["name"])]
+
     def validate_ix(self, ix):
         n = camel(ix["name"])
         lay, _ = self.ctx_layout(ix)
@@ -4544,10 +4579,7 @@ class Gen:
              f"@[noinline] def validate{n} (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do"]
         # arguments
         if ix["args"]:
-            L += ["  let r ← stackAlloc 24", f"  rdInit r (ixPtr + {len(self.disc(ix, 'global'))}) (ixPtr + ixLen)",
-                  f"  let err := aerr {self.err('instructionDidNotDeserialize')}"]
-            for a in ix["args"]:
-                L += self.read_lines(parse_ty(a["ty"]), "r", f"ctx + {lay['arg_' + a['name']]}", a["name"])
+            L += self.decoded(ix, [(a, lay["arg_" + a["name"]]) for a in ix["args"]])
         L += ["  let w := heapWalker", "  walkInitCap w input walkCap"]
         pre_defs = []
         L += self.try_accounts(ix, scope, lay, {f["view"]: lay["resized_" + f["cell"]] for f in self.resized(scope) if "resized_" + f["cell"] in lay}, pre_defs)

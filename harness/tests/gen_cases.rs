@@ -1858,6 +1858,40 @@ fn nested_cases() -> Vec<Case> {
     out
 }
 
+/// instruction_args_032, helper_args: the data decoded again as other types; lists of slices.
+fn argument_cases() -> Vec<Case> {
+    let mut out = vec![];
+    let mut c = |krate: &'static str, ix: &'static str, what: &'static str, args: &[u8], acc: Vec<One>, anchor: &'static str| {
+        out.push(Case { krate, ix, what, data: [&disc("global", ix)[..], args].concat(), acc: Acc::Several(acc), anchor, expect: Equal })
+    };
+    let state = |n: u64| [&disc("account", "S")[..], &n.to_le_bytes()].concat();
+    let (one, two) = (1u64.to_le_bytes(), 2u64.to_le_bytes());
+    for (ix, what, args, anchor) in [
+        ("go", "b, the first", [&one[..], &two].concat(), "accepted"), ("go", "b, not the second", [&two[..], &one].concat(), "Custom(2003)"),
+        ("twin", "a pair as its twin", [&one[..], &[2, 0, 3]].concat(), "accepted"), ("twin", "a pair as another twin", [&one[..], &[2, 1, 3]].concat(), "Custom(2003)"),
+        ("twin", "a pair without the number", [&one[..], &[2]].concat(), "Custom(102)"),
+        ("longer", "less than the struct reads", one.to_vec(), "Custom(102)"), ("longer", "as much as the struct reads", [&one[..], &[2, 0, 0, 0]].concat(), "accepted"),
+        ("longer", "another number", [&one[..], &[3, 0, 0, 0]].concat(), "Custom(2003)"), ("longer", "one byte less than the struct reads", [&one[..], &[2, 0, 0]].concat(), "Custom(102)"),
+        ("text", "bytes as a text", [&[2, 0, 0, 0][..], b"ab", &[0]].concat(), "accepted"), ("text", "bytes as another text", [&[2, 0, 0, 0][..], b"ac", &[0]].concat(), "Custom(2003)"),
+        ("text", "bytes that are not a text", [&[2, 0, 0, 0][..], &[0xff, 0xfe, 0]].concat(), "Custom(102)"),
+    ] {
+        c("instruction_args_032", ix, what, &args, vec![One::State(state(0))], anchor);
+    }
+    c("instruction_args_032", "longer", "less than the struct reads, and no account", &one, vec![], "Custom(102)");
+    c("instruction_args_032", "longer", "as much as the struct reads, and no account", &[&one[..], &[2, 0, 0, 0]].concat(), vec![], "Custom(3005)");
+
+    let (pid, key) = (PID.parse::<Address>().unwrap(), Address::new_from_array([8; 32]));
+    let a = |n: u64| Address::find_program_address(&[b"one", key.as_ref(), &n.to_le_bytes()], &Address::new_from_array([1; 32])).0;
+    let b = |n: u8, a: Address| Address::find_program_address(&[b"two", &[n], a.as_ref()], &pid).0;
+    for (what, x, y, anchor) in [
+        ("two addresses", a(7), b(5, a(7)), "accepted"), ("another number in the first", a(6), b(5, a(6)), "Custom(2012)"), ("another number in the second", a(7), b(6, a(7)), "Custom(2003)"),
+        ("another address in the second", a(7), b(5, a(6)), "Custom(2003)"),
+    ] {
+        c("helper_args", "lists", what, &[5], vec![One::Owned(pid, key, state(7)), One::At(x), One::At(y)], anchor);
+    }
+    out
+}
+
 /// hashes, hashes_032: SHA-256 and Keccak-256 of Solana's crates.
 fn hash_cases() -> Vec<Case> {
     let sha = |x: &[&[u8]]| -> [u8; 32] { Sha256::digest(x.concat()).into() };
@@ -1914,7 +1948,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

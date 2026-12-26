@@ -305,8 +305,9 @@ class Refusals(unittest.TestCase):
         self.assertIn("(← loadU64 ctx 8) == 1", "\n".join(sum((b for _, b in g.field_fns), [])))
         # an argument the attribute does not name is not in scope
         self.assertEqual(validate([("a", "u64")], [("a", "u64"), ("b", "u64")]).holes[0]["why"], "name b")
-        self.refused("reads 2 arguments", validate, [("a", "u64"), ("b", "u64")], [("a", "u64")])
-        self.refused("a: u32", validate, [("b", "u64")], [("a", "u32")])
+        # more, or of other types: decoded again, in cells of their own
+        for seen, args, cell in (([("a", "u64"), ("b", "u64")], [("a", "u64")], 24), ([("b", "u64")], [("b", "u32")], 16)):
+            self.assertIn(f"(← loadU64 ctx {cell}) == 1", "\n".join(sum((b for _, b in validate(seen, args).field_fns), [])))
 
     def test_bool_operands(self):
         self.assertIn("!= 0) &&", lower("s.on && s.n > 1", fields="n: u64, on: bool"))
@@ -835,8 +836,11 @@ class Refusals(unittest.TestCase):
         test = (f("s", "Account", "S", raw("s.n == x as u64")),)
         for outer, inner, cell in (([], ["x: u64"], 16), (["n: u64"], ["x: u8"], 24), (["n: u64", "m: u8"], ["x: u16"], 32)):
             self.assertIn(f"== (← loadU64 ctx {cell})", of([], test, (some, outer, inner)))
-        self.refused("reads `go`'s `b: u8`", of, [], test, (some, ["n: u64"], ["x: u64"]))
-        self.refused("has 0 after those of the struct around it", of, [], test, (some, some, ["x: u64"]))
+        for outer in (["n: u64"], some):
+            self.refused("after", of, [], test, (some, outer, ["x: u64"]))
+        self.refused("whose own are not the arguments of `go`", of, [], test, (some, ["n: u32"], ["x: u64"]))
+        lean = of([f("last", "Signer")], test, (some, [], ["x: u32"]))  # decoded where the struct starts
+        self.assertEqual((lean.count("rdInit"), lean.index("rdU32 r err") < lean.index("nextAcc w")), (2, True))
         # what is not one of its accounts, or is hidden
         hidden = of([f("x", "Signer", None, raw("s.n == 2")), f("y", "Signer", None, raw("Some(1u64).map_or(true, |pay| pay.s == 1)"))])
         self.assertEqual(hidden.count("(← holeGo"), 2)

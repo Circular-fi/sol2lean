@@ -34,6 +34,7 @@ members = [
     "imported_names",
     "init_space",
     "instruction_args",
+    "instruction_args_032",
     "instruction_discriminator",
     "instruction_names",
     "key_field",

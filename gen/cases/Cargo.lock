@@ -1719,6 +1719,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "instruction_args_032"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 0.32.1",
+]
+
+[[package]]
 name = "instruction_discriminator"
 version = "0.1.0"
 dependencies = [
