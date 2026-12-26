@@ -1157,18 +1157,24 @@ impl Skeleton {
 }
 
 impl Skeleton {
+    /// The errors Anchor's generated code raises without naming an account (0.27 to 1.2.2): the entry
+    /// and the dispatch, the arguments, the IDL and event stubs; the `token::` (named in 1.2.2) and
+    /// `mint::` constraints and the token program's; `init` of the payer.
+    const UNNAMED: [(u32, u32); 7] = [(100, 102), (1000, 1002), (1500, 1500), (2014, 2018), (2021, 2039), (2043, 2044), (4100, 4101)];
+
     /// An account error the handler itself raised (e.g. `T::try_deserialize` on a remaining
     /// account), not the generated validation. Anchor's account validation names the *field* of
     /// every error (`AnchorError caused by account: lending_user_account`), `AccountNotEnoughKeys`
-    /// excepted. An error from the handler names no account (`AnchorError occurred`, `thrown in
-    /// <file>`), or the account *type* (`#[account]`'s `try_deserialize`: `… account: TokenReserve`).
-    /// Without such a log line (Anchor 0.14), the error counts as validation.
+    /// and `UNNAMED` excepted. An error from the handler names no account (`AnchorError occurred`,
+    /// `thrown in <file>`), or the account *type* (`#[account]`'s `try_deserialize`: `… account:
+    /// TokenReserve`). Without such a log line (Anchor 0.14), the error counts as validation.
     fn raised_by_handler(code: u32, la: &[String]) -> bool {
         if code == 3005 {
             return false;
         }
         la.iter().rev().find(|l| l.contains("AnchorError ")).is_some_and(|l| match l.split_once("caused by account: ") {
             Some((_, rest)) => rest.chars().next().is_some_and(|c| c.is_ascii_uppercase()),
+            None if Self::UNNAMED.iter().any(|&(lo, hi)| (lo..=hi).contains(&code)) => l.contains("AnchorError thrown in "),
             None => l.contains("AnchorError occurred.") || l.contains("AnchorError thrown in "),
         })
     }
@@ -1231,4 +1237,27 @@ pub fn load_corpus(jsonl: &str, signatures: &str) -> Vec<TxRec> {
 
 pub fn hexdump(b: &[u8]) -> String {
     hex(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The skeleton reached its handler: is the original's error one its validation should have raised?
+    #[test]
+    fn skeleton_verdict() {
+        let agrees = |code: u32, log: &str| {
+            let (a, b) = (format!("InstructionError(0, Custom({code}))"), "InstructionError(0, Custom(999999))");
+            Skeleton::for_profile("0.32", 999999, &[]).verdict(&a, b, &[format!("Program log: AnchorError {log}")], &[]).unwrap()
+        };
+        assert!(!agrees(2006, "caused by account: vault. Error Code: ConstraintSeeds."));
+        // the generated code names no account in these
+        for code in [101, 102, 1500, 2014, 2015, 2018, 2021, 2023, 4100, 4101] {
+            assert!(!agrees(code, "occurred. Error Code: X."), "{code}");
+        }
+        // the handler's: `err!`, `T::try_deserialize`, `Err(ErrorCode::X.into())`
+        assert!(agrees(2015, "thrown in programs/p/src/lib.rs:12. Error Code: ConstraintTokenOwner."));
+        assert!(agrees(3002, "caused by account: TokenReserve. Error Code: AccountDiscriminatorMismatch."));
+        assert!(agrees(3003, "occurred. Error Code: AccountDidNotDeserialize."));
+    }
 }

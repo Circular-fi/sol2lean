@@ -59,4 +59,4 @@ if [ ${#generated[@]} -gt 0 ]; then
   cd "$ROOT"
 fi
 [ "${1:-}" = programs ] && exit 0
-(cd harness && cargo test -q --test gen_cases -- --nocapture)
+(cd harness && cargo test -q --lib && cargo test -q --test gen_cases -- --nocapture)

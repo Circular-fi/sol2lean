@@ -158,6 +158,13 @@ would start. The rule (`replay::Skeleton`):
   Other runtime errors are also what a handler's CPI raises before the callee logs anything
   (`MissingAccount`, `PrivilegeEscalation`). Panics can be a handler's too. Neither is counted.
 
+A handler can raise a framework code itself (`T::try_deserialize`, `err!`): the log tells whose it is.
+Validation names the account's field, but not in every error: the dispatch, the arguments and the
+`token::` (1.1.2 and before; 1.2.2 names it) and `mint::` constraints log `AnchorError occurred`, without a name. The rule
+first took those for the handler's, so a skeleton without its `token::mint` / `token::authority` checks
+passed: four check removals of `checks-anchor-vault.json` recorded as caught no longer were. They are
+again (`Skeleton::UNNAMED`).
+
 Known blind spot: a validation that fails only through a panic. This is Anchor's Rust heap
 exhaustion during deserialization (gate 0c), and the skeleton rule cannot see it.
 
