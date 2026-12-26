@@ -22,9 +22,9 @@ abbrev discIdlAccount : UInt64 := 0x9e7b903abf624618
 
 /-- `__idl_create_account`, after its log and the `program` check: `create_account_with_seed`
     of `create_with_seed(find_program_address([], program).0, "anchor:idl", program)` with
-    `min(8 + 32 + 4 + data_len, 10_000)` bytes (the addition panics on overflow: overflow checks
-    are on in Anchor's release profile), signed by the base PDA; then `authority = from`. -/
-@[noinline] def createAccount (fromA toA base sys progId dataLen : UInt64) : SolanaM Unit := do
+    `min(8 + 32 + 4 + data_len, 10_000)` bytes, signed by the base PDA; then `authority = from`. The
+    addition wraps; inlined in the two below, of which a program has one. -/
+@[inline] def createAccountBody (fromA toA base sys progId dataLen : UInt64) : SolanaM Unit := do
   let b ← stackAlloc 256
   let baseKey := b
   let nonceCell := b + 32
@@ -40,7 +40,6 @@ abbrev discIdlAccount : UInt64 := 0x9e7b903abf624618
   seedAt slices 1 seedLit 10
   seedAt slices 2 progId 32
   let _ ← sha256 slices 3 derived
-  if dataLen > 0xFFFFFFFFFFFFFFFF - 44 then rustPanic
   let space := if 44 + dataLen < 10000 then 44 + dataLen else 10000
   let lamports ← rentMinBalance space
   -- CreateAccountWithSeed { base, seed, lamports, space, owner }: metas from (w,s), to (w), base (s)
@@ -82,6 +81,15 @@ abbrev discIdlAccount : UInt64 := 0x9e7b903abf624618
   storeU64 dp 0 discIdlAccount
   pubkeyCopy (dp + 8) (AccountView.keyPtr fromA)
   storeU32 dp 40 len
+
+/-- `__idl_create_account` of a build with `overflow-checks`, as in Anchor's release profile. -/
+@[noinline] def createAccount (fromA toA base sys progId dataLen : UInt64) : SolanaM Unit := do
+  if dataLen > 0xFFFFFFFFFFFFFFFF - 44 then rustPanic
+  createAccountBody fromA toA base sys progId dataLen
+
+/-- `__idl_create_account` of a build without overflow checks. -/
+@[noinline] def createAccountWrapping (fromA toA base sys progId dataLen : UInt64) : SolanaM Unit := do
+  createAccountBody fromA toA base sys progId dataLen
 
 /-- `__idl_resize_account`, after its log. `lenCell`: the decoded `data_len` (record cell). -/
 @[noinline] def resize (idl authority sys : AccountView) (lenCell dataLen : UInt64) : SolanaM Unit := do

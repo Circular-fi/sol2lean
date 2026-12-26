@@ -99,6 +99,10 @@ class Refusals(unittest.TestCase):
             self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": ty}))
         self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": "Vec < S >"}))
 
+    def test_idl_overflow(self):
+        for checks, name in ((True, "createAccount "), (None, "createAccount "), (False, "createAccountWrapping ")):  # `None`: not known
+            self.assertIn(f"  Idl.{name}(", idl_lean(with_features("0.32.1", overflow_checks=checks)), checks)
+
     def test_vectors(self):
         s = lambda ty: {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "v", "ty": ty}], "variants": None}
         inner = [{"name": "E", "attr": None, "init_space": False, "fields": [], "variants": [["A", []], ["B", []]]},

@@ -2794,6 +2794,8 @@ def idl_lean(g):
          f"import Gen.{g.mod}.Validate", "", "open LeanSVM", "open Sol2Lean", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {g.ns}", ""]
     for _, n in IDL_VARIANTS:
         body = IDL_BODIES[n] if g.p["ix_log"] else IDL_BODIES[n][1:] or ["  pure ()"]
+        if g.m.get("overflow_checks") is False:  # `8 + 32 + 4 + data_len`, in the program's crate
+            body = [x.replace("Idl.createAccount ", "Idl.createAccountWrapping ") for x in body]
         L += [f"@[noinline] def idlHandle{n} (ctx progId : Ptr) : SolanaM Unit := do"] + body + [""]
     L += [f"end {g.ns}", ""]
     return "\n".join(L)
