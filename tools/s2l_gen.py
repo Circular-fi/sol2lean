@@ -1399,9 +1399,21 @@ class Gen:
         self.at = ""      # where the constraints being written are: `pay_`, in the struct of accounts `pay`
         self.holes = []   # constraints left to Holes.lean
         self.notes = []
+        self.refusals = None  # a list: what is refused is noted there with its place, and the rest is still read
         self.field_fns, self.loops = [], []
         self.validation_codes = set()  # program error codes raised by constraints (`@ MyError`)
         self.proof_stats = {}
+
+    @contextlib.contextmanager
+    def told(self, where):
+        """What is refused in this part of the program does not hide what is refused in the others."""
+        try:
+            yield
+        except Unsupported as why:
+            if self.refusals is None:
+                raise
+            if (where, str(why)) not in self.refusals:
+                self.refusals.append((where, str(why)))
 
     # helpers
     def err(self, name):
@@ -1817,116 +1829,117 @@ class Gen:
             if t["variants"] is not None:
                 continue
             name = t["name"]
-            lay, size = self.T.layout(name)
-            start = len(L)
-            L.append(f"/-- `{name}`: {', '.join(f'[{o}] {f}' for f, _, o in lay)} ({size} bytes). -/")
-            for f, ty, o in lay:
-                L.append(f"abbrev {name}.f_{f} : UInt64 := {o}")
-            L.append(f"abbrev {name}.cells : UInt64 := {max(size, 8)}")
-            L.append("")
-            # load
-            L.append(f"@[noinline] def {name}.load (r rec : Ptr) (err : UInt64) : SolanaM Unit := do")
-            body = []
-            for f, ty, o in lay:
-                body += self.read_lines(ty, "r", f"rec + {o}", f"{name}.{f}")
-            L += body or ["  pure ()"]
-            L.append("")
-            # skip (validate + advance), and skipN for vectors of it
-            if self.T.validates(("named", name)):
-                L.append(f"@[noinline] def {name}.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do")
-                L.append(f"  let tmp ← stackAlloc {max(size, 8)}")
-                L.append(f"  {name}.load r tmp err")
+            with self.told(name):
+                lay, size = self.T.layout(name)
+                start = len(L)
+                L.append(f"/-- `{name}`: {', '.join(f'[{o}] {f}' for f, _, o in lay)} ({size} bytes). -/")
+                for f, ty, o in lay:
+                    L.append(f"abbrev {name}.f_{f} : UInt64 := {o}")
+                L.append(f"abbrev {name}.cells : UInt64 := {max(size, 8)}")
                 L.append("")
-                L += self.skip_loop(name)
-            # size
-            L.append(f"@[noinline] def {name}.size (rec : Ptr) : SolanaM UInt64 := do")
-            fixed, dyn = 0, []
-            for f, ty, o in lay:
-                a, d = self.size_parts(ty, o)
-                fixed += a
-                dyn += d
-            L.append("  return " + " + ".join([str(fixed)] + dyn))
-            L.append("")
-            # store
-            L.append(f"@[noinline] def {name}.store (w rec : Ptr) : SolanaM Unit := do")
-            body = []
-            for f, ty, o in lay:
-                body += self.write_lines(ty, "w", f"rec + {o}", t["attr"] == "event")
-            L += body or ["  pure ()"]
-            L.append("")
-            # detach: copy every dynamic field out of the account (Anchor's cached copy)
-            L.append(f"/-- Point every borrowed field of a `{name}` record at a private copy (Anchor works on a")
-            L.append("    deserialized copy: call it before a CPI that may rewrite the account). -/")
-            L.append(f"@[noinline] def {name}.detach (rec : Ptr) : SolanaM Unit := do")
-            L += [x for _, ty, o in lay for x in self.detach_lines(ty, o)] or ["  pure ()"]
-            L.append("")
-            if t["attr"] == "event":
-                L += [f"/-- `emit!({name} {{ .. }})`: `sol_log_data` of the discriminator and the Borsh body. -/",
-                      f"@[noinline] def {name}.emit (rec : Ptr) : SolanaM Unit := do",
-                      "  let w ← stackAlloc 16",
-                      "  storeU64 w 0 heapScratch",
-                      "  storeU64 w 8 (heapScratch + scratchSize)",
-                      *self.write_disc(t, "  "),
-                      f"  {name}.store w rec",
-                      "  emitEvent heapScratch ((← loadU64 w 0) - heapScratch)", ""]
-            if t["attr"] == "event" and self.event_cpi:
-                L += [f"/-- `emit_cpi!({name} {{ .. }})`: the program calls itself with the event, signed by `#[event_cpi]`'s",
-                      "    `event_authority`. -/",
-                      f"@[noinline] def {name}.emitCpi (rec : Ptr) (authority : AccountView) (progId : Ptr) : SolanaM Unit := do",
-                      "  let w ← stackAlloc 16",
-                      "  storeU64 heapScratch 0 eventIxTag",
-                      "  storeU64 w 0 (heapScratch + 8)",
-                      "  storeU64 w 8 (heapScratch + scratchSize)",
-                      *self.write_disc(t, "  "),
-                      f"  {name}.store w rec",
-                      f"  invokeEvent authority progId {self.event_authority()[1]} heapScratch ((← loadU64 w 0) - heapScratch)", ""]
-            if t["attr"] == "account":
-                d = self.disc(t, "account")
-                L += self.disc_lines(name, d) if len(d) != 8 else []
-                foreign = t.get("of") and (not t["of"]["owner"] or self.owner(name))
-                if t.get("of") and t["of"]["owner"] and foreign:
-                    L += [f"/-- `Account::<{name}>::try_from`, up to the body: the program of the crate `{t['of']['crate']}` owns it, so",
-                          "    `exit` writes nothing back. -/",
-                          f"@[noinline] def {name}.chkOwned (acc : AccountView) : SolanaM Unit := do",
-                          "  let own ← stackAlloc 32", *(f"  storeU64 own {8 * i} {hx(x)}" for i, x in enumerate(self.owner(name))),
-                          f"  {f'chkProgramAccount acc own acct{name} 0 true' if len(d) == 8 else f'{name}.chkAcc acc own true'}", ""]
-                L += [f"/-- Decode the account's body (after the discriminator) into a `{name}` record. -/",
-                      f"@[noinline] def {name}.loadAcc (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
-                      "  let r ← stackAlloc 24",
-                      "  let dp := AccountView.dataPtr acc",
-                      f"  rdInit r (dp + {len(d)}) (dp + (← AccountView.dataLen acc))",
-                      f"  {name}.load r rec (aerr {self.err('accountDidNotDeserialize')})", "",
-                      f"/-- `{name}::try_deserialize`: fewer than {len(d)} bytes is `AccountDiscriminatorNotFound`, another",
-                      "    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).",
-                      "    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/",
-                      f"@[noinline] def {name}.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
-                      f"  requireA ((← AccountView.dataLen acc) >= {len(d)}) {self.err('accountDiscriminatorNotFound')}",
-                      f"  requireA ({f'(← AccountView.readDataU64 acc 0) == acct{name}' if len(d) == 8 else f'← {name}.hasDisc (AccountView.dataPtr acc)'}) {self.err('accountDiscriminatorMismatch')}",
-                      f"  {name}.loadAcc acc rec", ""]
-            if t["attr"] == "account" and not foreign:
-                L += self.inplace_lines(name, lay, len(d)) + [
-                      f"/-- `exit`: serialize the record (discriminator first) into the account; it must fit.",
-                      f"    In place when every borrowed field is already where it goes, else through the scratch. -/",
-                      f"@[noinline] def {name}.exit (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
-                      f"  let total := {len(d)} + (← {name}.size rec)",
-                      "  let dp := AccountView.dataPtr acc",
-                      "  let len ← AccountView.dataLen acc",
-                      f"  requireA (total <= len) {self.err('accountDidNotSerialize')}",
-                      "  let w ← stackAlloc 16",
-                      f"  if ← {name}.inPlace rec dp len then",
-                      "    storeU64 w 0 dp",
-                      "    storeU64 w 8 (dp + len)",
-                      *self.write_disc(t, "    "),
-                      f"    {name}.store w rec",
-                      "  else",
-                      f"    requireA (total <= scratchSize) {self.err('accountDidNotSerialize')}",
-                      "    storeU64 w 0 heapScratch",
-                      "    storeU64 w 8 (heapScratch + scratchSize)",
-                      *self.write_disc(t, "    "),
-                      f"    {name}.store w rec",
-                      "    memcpy dp heapScratch total", ""]
-            done.add(name)
-            L[start:start], self.skips = self.skips, []
+                # load
+                L.append(f"@[noinline] def {name}.load (r rec : Ptr) (err : UInt64) : SolanaM Unit := do")
+                body = []
+                for f, ty, o in lay:
+                    body += self.read_lines(ty, "r", f"rec + {o}", f"{name}.{f}")
+                L += body or ["  pure ()"]
+                L.append("")
+                # skip (validate + advance), and skipN for vectors of it
+                if self.T.validates(("named", name)):
+                    L.append(f"@[noinline] def {name}.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do")
+                    L.append(f"  let tmp ← stackAlloc {max(size, 8)}")
+                    L.append(f"  {name}.load r tmp err")
+                    L.append("")
+                    L += self.skip_loop(name)
+                # size
+                L.append(f"@[noinline] def {name}.size (rec : Ptr) : SolanaM UInt64 := do")
+                fixed, dyn = 0, []
+                for f, ty, o in lay:
+                    a, d = self.size_parts(ty, o)
+                    fixed += a
+                    dyn += d
+                L.append("  return " + " + ".join([str(fixed)] + dyn))
+                L.append("")
+                # store
+                L.append(f"@[noinline] def {name}.store (w rec : Ptr) : SolanaM Unit := do")
+                body = []
+                for f, ty, o in lay:
+                    body += self.write_lines(ty, "w", f"rec + {o}", t["attr"] == "event")
+                L += body or ["  pure ()"]
+                L.append("")
+                # detach: copy every dynamic field out of the account (Anchor's cached copy)
+                L.append(f"/-- Point every borrowed field of a `{name}` record at a private copy (Anchor works on a")
+                L.append("    deserialized copy: call it before a CPI that may rewrite the account). -/")
+                L.append(f"@[noinline] def {name}.detach (rec : Ptr) : SolanaM Unit := do")
+                L += [x for _, ty, o in lay for x in self.detach_lines(ty, o)] or ["  pure ()"]
+                L.append("")
+                if t["attr"] == "event":
+                    L += [f"/-- `emit!({name} {{ .. }})`: `sol_log_data` of the discriminator and the Borsh body. -/",
+                          f"@[noinline] def {name}.emit (rec : Ptr) : SolanaM Unit := do",
+                          "  let w ← stackAlloc 16",
+                          "  storeU64 w 0 heapScratch",
+                          "  storeU64 w 8 (heapScratch + scratchSize)",
+                          *self.write_disc(t, "  "),
+                          f"  {name}.store w rec",
+                          "  emitEvent heapScratch ((← loadU64 w 0) - heapScratch)", ""]
+                if t["attr"] == "event" and self.event_cpi:
+                    L += [f"/-- `emit_cpi!({name} {{ .. }})`: the program calls itself with the event, signed by `#[event_cpi]`'s",
+                          "    `event_authority`. -/",
+                          f"@[noinline] def {name}.emitCpi (rec : Ptr) (authority : AccountView) (progId : Ptr) : SolanaM Unit := do",
+                          "  let w ← stackAlloc 16",
+                          "  storeU64 heapScratch 0 eventIxTag",
+                          "  storeU64 w 0 (heapScratch + 8)",
+                          "  storeU64 w 8 (heapScratch + scratchSize)",
+                          *self.write_disc(t, "  "),
+                          f"  {name}.store w rec",
+                          f"  invokeEvent authority progId {self.event_authority()[1]} heapScratch ((← loadU64 w 0) - heapScratch)", ""]
+                if t["attr"] == "account":
+                    d = self.disc(t, "account")
+                    L += self.disc_lines(name, d) if len(d) != 8 else []
+                    foreign = t.get("of") and (not t["of"]["owner"] or self.owner(name))
+                    if t.get("of") and t["of"]["owner"] and foreign:
+                        L += [f"/-- `Account::<{name}>::try_from`, up to the body: the program of the crate `{t['of']['crate']}` owns it, so",
+                              "    `exit` writes nothing back. -/",
+                              f"@[noinline] def {name}.chkOwned (acc : AccountView) : SolanaM Unit := do",
+                              "  let own ← stackAlloc 32", *(f"  storeU64 own {8 * i} {hx(x)}" for i, x in enumerate(self.owner(name))),
+                              f"  {f'chkProgramAccount acc own acct{name} 0 true' if len(d) == 8 else f'{name}.chkAcc acc own true'}", ""]
+                    L += [f"/-- Decode the account's body (after the discriminator) into a `{name}` record. -/",
+                          f"@[noinline] def {name}.loadAcc (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
+                          "  let r ← stackAlloc 24",
+                          "  let dp := AccountView.dataPtr acc",
+                          f"  rdInit r (dp + {len(d)}) (dp + (← AccountView.dataLen acc))",
+                          f"  {name}.load r rec (aerr {self.err('accountDidNotDeserialize')})", "",
+                          f"/-- `{name}::try_deserialize`: fewer than {len(d)} bytes is `AccountDiscriminatorNotFound`, another",
+                          "    discriminator `AccountDiscriminatorMismatch`, then the body as `loadAcc` (`AccountDidNotDeserialize`).",
+                          "    The owner is not checked (`Account::try_from` checks it first: `AccountOwnedByWrongProgram`). -/",
+                          f"@[noinline] def {name}.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
+                          f"  requireA ((← AccountView.dataLen acc) >= {len(d)}) {self.err('accountDiscriminatorNotFound')}",
+                          f"  requireA ({f'(← AccountView.readDataU64 acc 0) == acct{name}' if len(d) == 8 else f'← {name}.hasDisc (AccountView.dataPtr acc)'}) {self.err('accountDiscriminatorMismatch')}",
+                          f"  {name}.loadAcc acc rec", ""]
+                if t["attr"] == "account" and not foreign:
+                    L += self.inplace_lines(name, lay, len(d)) + [
+                          f"/-- `exit`: serialize the record (discriminator first) into the account; it must fit.",
+                          f"    In place when every borrowed field is already where it goes, else through the scratch. -/",
+                          f"@[noinline] def {name}.exit (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
+                          f"  let total := {len(d)} + (← {name}.size rec)",
+                          "  let dp := AccountView.dataPtr acc",
+                          "  let len ← AccountView.dataLen acc",
+                          f"  requireA (total <= len) {self.err('accountDidNotSerialize')}",
+                          "  let w ← stackAlloc 16",
+                          f"  if ← {name}.inPlace rec dp len then",
+                          "    storeU64 w 0 dp",
+                          "    storeU64 w 8 (dp + len)",
+                          *self.write_disc(t, "    "),
+                          f"    {name}.store w rec",
+                          "  else",
+                          f"    requireA (total <= scratchSize) {self.err('accountDidNotSerialize')}",
+                          "    storeU64 w 0 heapScratch",
+                          "    storeU64 w 8 (heapScratch + scratchSize)",
+                          *self.write_disc(t, "    "),
+                          f"    {name}.store w rec",
+                          "    memcpy dp heapScratch total", ""]
+                done.add(name)
+                L[start:start], self.skips = self.skips, []
         for a in (a for ix in self.m["instructions"] for a in ix["args"]):  # those of the arguments
             with contextlib.suppress(Unsupported):  # `validate_ix` says so
                 self.read_lines(parse_ty(a["ty"]), "r", "ctx", "")
@@ -2382,16 +2395,17 @@ class Gen:
         L = ["/-! ### Instruction contexts (cells at `ctx`) -/", ""]
         for ix in self.m["instructions"]:
             n = camel(ix["name"])
-            lay, size = self.ctx_layout(ix)
-            scope = self.scope(ix["accounts"])
-            options = [f["cell"] for f in scope["accounts"] if f.get("optional")]
-            inner = [f"`{x}`: {f['inner']}" for x, f in ((f["name"], f) for f in scope["fields"]) if f["kind"] == "Composite"]
-            L.append(f"/-- `{ix['name']}` ({ix['accounts']})." + (f" 0 for `None`, the rest of their cells unset: {', '.join(options)}." if options else "")
-                     + (f" Structs of accounts, whose names their accounts take: {', '.join(inner)}." if inner else "") + " -/")
-            for k, o in lay.items():
-                L.append(f"abbrev Ctx{n}.{k} : UInt64 := {o}")
-            L.append(f"abbrev Ctx{n}.size : UInt64 := {max(size, 8)}")
-            L.append("")
+            with self.told(ix["accounts"]):
+                lay, size = self.ctx_layout(ix)
+                scope = self.scope(ix["accounts"])
+                options = [f["cell"] for f in scope["accounts"] if f.get("optional")]
+                inner = [f"`{x}`: {f['inner']}" for x, f in ((f["name"], f) for f in scope["fields"]) if f["kind"] == "Composite"]
+                L.append(f"/-- `{ix['name']}` ({ix['accounts']})." + (f" 0 for `None`, the rest of their cells unset: {', '.join(options)}." if options else "")
+                         + (f" Structs of accounts, whose names their accounts take: {', '.join(inner)}." if inner else "") + " -/")
+                for k, o in lay.items():
+                    L.append(f"abbrev Ctx{n}.{k} : UInt64 := {o}")
+                L.append(f"abbrev Ctx{n}.size : UInt64 := {max(size, 8)}")
+                L.append("")
         return L
 
     # --- expressions ---
@@ -3982,7 +3996,10 @@ class Gen:
              f"import Gen.{self.mod}.Types", f"import Gen.{self.mod}.Holes", "", "open LeanSVM", "open Sol2Lean",
              "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}", ""]
         self.loops = []
-        fields = [x for ix in self.m["instructions"] for x in self.validate_ix(ix)]
+        fields = []
+        for ix in self.m["instructions"]:
+            with self.told(ix["name"]):
+                fields += self.validate_ix(ix)
         L += [*(x for loop in self.loops for x in loop), *fields, f"end {self.ns}", ""]
         return "\n".join(L)
 
@@ -4694,7 +4711,8 @@ class Gen:
                 L.append(f"  let {a} ← {self.p['next']}")
             L.append(f"  storeU64 ctx {lay[f['cell']]} {a}")
             if not (is_init(f) or is_zero(f)):
-                L += if_some(f, self.deser(n, f, a, env))
+                with self.told(f"{ix['accounts']}.{f['cell']}"):
+                    L += if_some(f, self.deser(n, f, a, env))
 
         # 2. init fields' constraints, 3. duplicate mutable accounts, 4. the other fields' constraints
         # (each field's constraints are a function of their own: `con<Ix>_<field>`, see `field_fn`)
@@ -4703,7 +4721,8 @@ class Gen:
             for c in f["constraints"]:
                 if f["kind"] == "Composite" and c["kind"] != "raw":
                     raise Unsupported(f"{c['kind']} of the struct of accounts `{f['name']}`")
-                lines += self.constraint(n, f, c, f.get("view"), env)
+                with self.told(f"{ix['accounts']}.{scope['at']}{f['name']}"):
+                    lines += self.constraint(n, f, c, f.get("view"), env)
             if not any(not x.strip().startswith("--") for x in lines):
                 return lines  # nothing but comments (dropped checks)
             fname, fdef = self.field_fn(n, f, lines)
@@ -4974,15 +4993,28 @@ def main():
     mod = a[1]
     drop = opt("--drop", "")
     on = {"on": True, "off": False, None: None}
-    g = Gen(model, mod, opt("--program-id"), [x for x in drop.split(",") if x], "--no-idl" in a,
-            on[opt("--event-cpi")], on[opt("--missing-optionals")])
+    try:
+        g = Gen(model, mod, opt("--program-id"), [x for x in drop.split(",") if x], "--no-idl" in a,
+                on[opt("--event-cpi")], on[opt("--missing-optionals")])
+        g.refusals, files = [], {}
+        for fn, text in (("Types.lean", g.types_lean), ("Validate.lean", g.validate_lean), ("Program.lean", lambda: g.entry_lean(False)),
+                         ("Skeleton.lean", lambda: g.entry_lean(True))):
+            with g.told(""):
+                files[fn] = text()
+        if not g.refusals:
+            files["Proofs.lean"] = g.proofs_lean()
+            if g.p["idl"] == "generated":
+                files["Idl.lean"] = idl_lean(g)
+        refusals = g.refusals
+    except Unsupported as why:  # the program as a whole, or the theorems
+        refusals = [("", str(why))]
+    if refusals:
+        places = {}  # one line for each reason, with where it is
+        for where, why in refusals:
+            places.setdefault(why, []).extend([where] if where else [])
+        raise SystemExit("\n".join(f"Unsupported: {why}" + (f" ({', '.join(at)})" if at else "") for why, at in places.items()))
     out = os.path.join(opt("--out", "ports/Gen"), mod)
     os.makedirs(out, exist_ok=True)
-    files = {"Types.lean": g.types_lean(), "Validate.lean": g.validate_lean(),
-             "Program.lean": g.entry_lean(False), "Skeleton.lean": g.entry_lean(True)}
-    files["Proofs.lean"] = g.proofs_lean()
-    if g.p["idl"] == "generated":
-        files["Idl.lean"] = idl_lean(g)
     for fn, text in files.items():
         open(os.path.join(out, fn), "w").write(text)
     for fn, text in (("Holes.lean", g.holes_lean()), ("Handlers.lean", g.handlers_lean())):

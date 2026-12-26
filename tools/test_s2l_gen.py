@@ -54,6 +54,15 @@ class Refusals(unittest.TestCase):
             for lock in (None, v):
                 self.assertRaises(SystemExit, of, v, lock)
 
+    def test_all_told(self):
+        """What is refused in one account does not hide what is refused in the next."""
+        g = lambda: program([("a", "Program", "Foo"), ("b", "Signer", None), ("c", "Interface", "Bar"), ("d", "Sysvar", "Baz")])
+        self.refused("Program<Foo>", g().validate_lean)
+        every = g()
+        every.refusals = []
+        every.validate_lean()
+        self.assertEqual(every.refusals, [("Go.a", "Program<Foo>"), ("Go.c", "Interface<Bar>"), ("Go.d", "Sysvar<Baz>")])
+
     def test_no_instruction(self):
         idl = {"name": "idl_write", "args": [], "accounts": "Go", "idl_variant": 2}
         for ixs in ([], [idl]):  # Anchor's own do not make a program
