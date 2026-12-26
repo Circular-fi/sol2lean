@@ -29,6 +29,12 @@ const UNREAD: &str = "another_crate";
 /// Anchor's macros know these by their name, whatever else has it.
 const WRAPPERS: &[&str] = &["Account", "AccountInfo", "AccountLoader", "Interface", "InterfaceAccount", "LazyAccount", "Program", "Signer", "SystemAccount", "Sysvar", "UncheckedAccount"];
 
+/// And these give what they hold for the methods they do not have.
+const POINTERS: &[&str] = &["Arc", "Box", "Rc", "Ref", "RefMut"];
+
+/// The methods a `Pubkey` has: a trait of the program with one of these names is not asked.
+const PUBKEY_METHODS: &[&str] = &["as_array", "as_ref", "borrow", "clone", "cmp", "eq", "fmt", "from", "hash", "into", "is_on_curve", "key", "log", "ne", "partial_cmp", "to_bytes", "to_owned", "to_string", "try_from", "try_into"];
+
 fn reserved(name: &str) -> bool {
     RESERVED.contains(&name) || BUILTIN.contains(&name) || FUNCTIONS.contains(&name)
 }
@@ -89,6 +95,24 @@ enum Def {
     Variant(usize, Names, usize, String),
     /// an item of a crate that is not read, by its path from that crate
     Elsewhere(Names),
+}
+
+/// The type an `impl` is for.
+#[derive(Clone, PartialEq)]
+enum Of {
+    Item(usize, Names, usize),
+    Pubkey,
+    /// what the methods of any type are looked for in first: `Account<T>`, `&T`, a `T: Trait`, an alias
+    Around,
+    Other,
+}
+
+/// The `impl` of a trait: where it is, and the trait when it is read.
+struct Block<'a> {
+    of: Of,
+    at: (usize, &'a Names),
+    item: &'a syn::ItemImpl,
+    of_trait: Option<(usize, Names, &'a syn::ItemTrait)>,
 }
 
 #[derive(Default)]
@@ -337,6 +361,43 @@ impl World {
         })
     }
 
+    /// The `impl` blocks of traits, of every crate.
+    fn blocks(&self) -> Vec<Block<'_>> {
+        let all = self.0.iter().enumerate().flat_map(|(c, x)| x.modules.iter().flat_map(move |(m, x)| x.items.iter().map(move |i| (c, m, i))));
+        all.filter_map(|(c, m, i)| {
+            let syn::Item::Impl(item) = i else { return None };
+            let path = &item.trait_.as_ref()?.1;
+            let of_trait = match self.find(c, m, &names(path), path.leading_colon.is_some(), Space::Type) {
+                Some(Def::Item(c2, m2, k)) => if let syn::Item::Trait(t) = self.item(c2, &m2, k) { Some((c2, m2, t)) } else { None },
+                _ => None,
+            };
+            Some(Block { of: self.type_of(c, m, item), at: (c, m), item, of_trait })
+        }).collect()
+    }
+
+    fn type_of(&self, c: usize, m: &Names, x: &syn::ItemImpl) -> Of {
+        let tp = match &*x.self_ty {
+            syn::Type::Path(tp) if tp.qself.is_none() => tp,
+            syn::Type::Path(_) | syn::Type::Reference(_) | syn::Type::Macro(_) => return Of::Around,
+            _ => return Of::Other,
+        };
+        let path = names(&tp.path);
+        if path.len() == 1 && x.generics.type_params().any(|t| t.ident == path[0]) {
+            return Of::Around;
+        }
+        let last = path[path.len() - 1].as_str();
+        match self.find(c, m, &path, tp.path.leading_colon.is_some(), Space::Type) {
+            Some(Def::Item(c2, m2, k)) => match self.item(c2, &m2, k) {
+                syn::Item::Struct(_) | syn::Item::Enum(_) => Of::Item(c2, m2, k),
+                _ => Of::Around,
+            },
+            _ if WRAPPERS.contains(&last) || POINTERS.contains(&last) => Of::Around,
+            Some(Def::Elsewhere(p)) if !trusted(&p[0]) => Of::Other,
+            _ if last == "Pubkey" => Of::Pubkey,
+            _ => Of::Other,
+        }
+    }
+
     /// The id of a type for `Program<'info, T>`: the body of its `Id::id`, and the module it is in.
     fn program_id(&self, c: usize, m: &Names, i: usize) -> Option<(Names, syn::Expr)> {
         self.impls(c, m, i, Some("Id")).find_map(|(at, x)| {
@@ -349,6 +410,81 @@ impl World {
             })
         })
     }
+}
+
+impl Block<'_> {
+    /// Its functions and constants, those of the trait that it does not write too: with their crate and module.
+    fn members(&self) -> Vec<(String, (usize, Names), syn::ImplItem)> {
+        let name = |i: &syn::ImplItem| match i {
+            syn::ImplItem::Fn(f) => Some(f.sig.ident.to_string()),
+            syn::ImplItem::Const(k) => Some(k.ident.to_string()),
+            _ => None,
+        };
+        let own: Vec<_> = self.item.items.iter().filter_map(|i| Some((name(i)?, (self.at.0, self.at.1.clone()), i.clone()))).collect();
+        let Some((c, m, of)) = &self.of_trait else { return own };
+        let given = of.items.iter().filter_map(|i| Some(match i {
+            syn::TraitItem::Fn(f) => {
+                let (attrs, sig, block) = (&f.attrs, &f.sig, f.default.as_ref()?);
+                syn::parse_quote!(#(#attrs)* #sig #block)
+            }
+            syn::TraitItem::Const(k) => {
+                let (attrs, ident, ty, e) = (&k.attrs, &k.ident, &k.ty, &k.default.as_ref()?.1);
+                syn::parse_quote!(#(#attrs)* const #ident: #ty = #e;)
+            }
+            _ => return None,
+        }));
+        let given: Vec<_> = given.filter_map(|i| Some((name(&i)?, (*c, m.clone()), i))).filter(|x| own.iter().all(|y| x.0 != y.0)).collect();
+        own.into_iter().chain(given).collect()
+    }
+}
+
+fn identifiers(t: TokenStream, out: &mut BTreeSet<String>) {
+    for t in t {
+        match t {
+            TokenTree::Group(g) => identifiers(g.stream(), out),
+            TokenTree::Ident(i) => { out.insert(i.to_string()); }
+            _ => {}
+        }
+    }
+}
+
+/// The names in the constraints of these items, and in the functions and the constants of these names.
+fn reached<'a>(items: impl Iterator<Item = &'a syn::Item>) -> BTreeSet<String> {
+    // what is called without a word of it
+    let (mut out, mut bodies) = (["deref", "as_ref", "index"].map(String::from).into(), vec![]);
+    let mut body = |name: &Ident, t: TokenStream| {
+        let mut of = BTreeSet::new();
+        identifiers(t, &mut of);
+        bodies.push((name.to_string(), of));
+    };
+    for i in items {
+        match i {
+            syn::Item::Struct(x) if derives(&x.attrs, &["Accounts"]) => x.attrs.iter().chain(x.fields.iter().flat_map(|f| &f.attrs)).for_each(|a| identifiers(a.meta.to_token_stream(), &mut out)),
+            syn::Item::Fn(f) if followed(&f.block) => body(&f.sig.ident, f.block.to_token_stream()),
+            syn::Item::Const(k) => body(&k.ident, k.expr.to_token_stream()),
+            syn::Item::Impl(x) => for i in &x.items {
+                match i {
+                    syn::ImplItem::Fn(f) if x.trait_.is_none() && followed(&f.block) => body(&f.sig.ident, f.block.to_token_stream()),
+                    syn::ImplItem::Const(k) => body(&k.ident, k.expr.to_token_stream()),
+                    _ => {}
+                }
+            },
+            _ => {}
+        }
+    }
+    loop {
+        let before = out.len();
+        bodies.retain(|(name, of)| !out.contains(name) || { out.extend(of.iter().cloned()); false });
+        if out.len() == before {
+            return out;
+        }
+    }
+}
+
+/// `f`, or a function of this name that the model says it cannot carry.
+fn carried(f: &syn::ImplItemFn, sure: bool) -> syn::ImplItemFn {
+    let name = &f.sig.ident;
+    if sure && followed(&f.block) { f.clone() } else { syn::parse_quote!(fn #name() { loop {}; }) }
 }
 
 fn names(p: &syn::Path) -> Names {
@@ -442,11 +578,12 @@ impl Linker {
                 for it in &x.items {
                     let wanted = match it {
                         syn::ImplItem::Const(k) => k.ident == member,
-                        syn::ImplItem::Fn(f) => f.sig.ident == member && followed(&f.block),
+                        syn::ImplItem::Fn(f) => f.sig.ident == member,
                         _ => false,
                     };
                     if wanted {
-                        let (mut it, ty, attrs) = (it.clone(), Ident::new(&name, Span::call_site()), &x.attrs);
+                        let it = if let syn::ImplItem::Fn(f) = it { syn::ImplItem::Fn(carried(f, true)) } else { it.clone() };
+                        let (mut it, ty, attrs) = (it, Ident::new(&name, Span::call_site()), &x.attrs);
                         self.within(c, at).member(&mut it);
                         self.out.push(syn::parse_quote!(#(#attrs)* impl #ty { #it }));
                     }
@@ -454,6 +591,76 @@ impl Linker {
             }
         }
         name
+    }
+
+    /// The methods that the constraints call, of the types of `own` and of the copies: those of the traits, as
+    /// if the types had them, and of a copy its own. A type's own come before a trait's.
+    fn methods(&mut self, own: &BTreeMap<Names, Vec<syn::Item>>) {
+        let world = self.world.clone();
+        let blocks: Vec<_> = world.blocks().into_iter().map(|b| (b.of.clone(), b.item, b.members())).collect();
+        let around: BTreeSet<_> = blocks.iter().filter(|b| b.0 == Of::Around).flat_map(|b| &b.2).map(|x| x.0.clone()).collect();
+        let is_type = |c: usize, m: &Names, i: usize| matches!(world.item(c, m, i), syn::Item::Struct(_) | syn::Item::Enum(_));
+        let mut done = BTreeSet::new();
+        loop {
+            let (called, before) = (reached(own.values().flatten().chain(&self.out)), self.out.len());
+            let mut types = vec![("Pubkey".to_string(), Of::Pubkey)];
+            for (m, x) in &world.0[0].modules {
+                types.extend(x.items[..x.written].iter().enumerate().filter_map(|(i, item)| match item {
+                    syn::Item::Struct(x) => Some((x.ident.to_string(), Of::Item(0, m.clone(), i))),
+                    syn::Item::Enum(x) => Some((x.ident.to_string(), Of::Item(0, m.clone(), i))),
+                    _ => None,
+                }));
+            }
+            types.extend(self.copied.iter().filter(|((c, m, i), _)| world.is_new(*c, m, *i) && is_type(*c, m, *i)).filter_map(|((c, m, i), x)| Some((x.clone()?, Of::Item(*c, m.clone(), *i)))));
+            for (name, of) in types {
+                let ty = Ident::new(&name, Span::call_site());
+                let mut mine = BTreeMap::new();
+                if let Of::Item(c, m, i) = &of {
+                    for f in world.impls(*c, m, *i, None).flat_map(|(_, x)| &x.items) {
+                        let (ident, by) = match f {
+                            syn::ImplItem::Fn(f) => (&f.sig.ident, f.sig.receiver().map(|r| r.reference.is_some())),
+                            syn::ImplItem::Const(k) => (&k.ident, None),
+                            _ => continue,
+                        };
+                        mine.insert(ident.to_string(), by);
+                        if world.is_new(*c, m, *i) && called.contains(&ident.to_string()) {
+                            self.member(*c, m, *i, &ident.to_string());
+                        }
+                    }
+                }
+                for (k, (_, x, members)) in blocks.iter().enumerate().filter(|(_, b)| b.0 == of) {
+                    for (member, (c, m), item) in members.iter().filter(|x| called.contains(&x.0)) {
+                        let written = x.items.iter().any(|i| i == item);
+                        let skipped = match item {
+                            // the adapters read those of the program's `impl`s
+                            syn::ImplItem::Const(_) => matches!(of, Of::Item(0, ..)) && written || mine.contains_key(member),
+                            syn::ImplItem::Fn(f) => mine.get(member).is_some_and(|by| *by == f.sig.receiver().map(|r| r.reference.is_some())),
+                            _ => true,
+                        } || of == Of::Pubkey && PUBKEY_METHODS.contains(&member.as_str());
+                        if skipped || !done.insert((name.clone(), member.clone(), k)) {
+                            continue;
+                        }
+                        let mut item = item.clone();
+                        if let syn::ImplItem::Fn(f) = &mut item {
+                            *f = carried(f, !mine.contains_key(member));
+                        }
+                        self.within(*c, m).member(&mut item);
+                        let attrs = &x.attrs;
+                        self.out.push(syn::parse_quote!(#(#attrs)* impl #ty { #item }));
+                    }
+                }
+                // of a type that could be found first: whose it is depends on what it is called on
+                for member in mine.keys().cloned().chain(blocks.iter().filter(|b| b.0 == of).flat_map(|b| b.2.iter().map(|x| x.0.clone()))).collect::<BTreeSet<_>>() {
+                    if around.contains(&member) && called.contains(&member) && done.insert((name.clone(), member.clone(), usize::MAX)) {
+                        let member = Ident::new(&member, Span::call_site());
+                        self.out.push(syn::parse_quote!(impl #ty { fn #member() { loop {}; } }));
+                    }
+                }
+            }
+            if self.out.len() == before {
+                return;
+            }
+        }
     }
 
     fn within(&mut self, c: usize, m: &Names) -> Within<'_> {
@@ -658,7 +865,7 @@ impl Within<'_> {
                 self.visit_expr_mut(&mut x.expr);
             }
             syn::Item::Fn(x) if followed(&x.block) => self.function(&x.sig, &mut x.block),
-            syn::Item::Impl(x) if x.trait_.is_none() => x.items.iter_mut().for_each(|i| self.member(i)),
+            syn::Item::Impl(x) => x.items.iter_mut().filter(|i| x.trait_.is_none() || matches!(i, syn::ImplItem::Const(_))).for_each(|i| self.member(i)),
             _ => {}
         }
     }
@@ -1005,6 +1212,7 @@ fn copies(world: &Rc<World>, taken: &BTreeSet<String>, items: &BTreeSet<String>)
         }
         own.insert(m.clone(), items);
     }
+    linker.methods(&own);
     (nested(&vec![], &mut own), linker)
 }
 
@@ -1142,6 +1350,35 @@ mod tests {
         );
         becomes("use apart::Clock; fn now() -> u64 { Clock::get().slot }", "", "use apart::Clock; fn now() -> u64 { another_crate::apart::Clock::get().slot }");
         becomes("use anchor_lang::prelude::Clock; fn now() -> u64 { Clock::get().slot }", "", "use anchor_lang::prelude::Clock; fn now() -> u64 { Clock::get().slot }");
+    }
+
+    #[test]
+    fn the_methods_of_traits() {
+        // what the program calls in a constraint, and what these call; the trait's own body when the type has none
+        let accounts = |e: &str| format!("#[derive(Accounts)] pub struct A<'info> {{ #[account(constraint = {e})] pub s: Account<'info, S> }}");
+        let of = |lib: &str, common: &str| linked(&[("p", COMMON, lib), ("common", "[dependencies]\napart = \"1\"\n", common)]).0.split_once("pub mod s2l_other_crates { ").map_or(String::new(), |x| x.1.strip_suffix(" }").unwrap().to_string());
+        let text = |x: &str| syn::parse_file(x).unwrap().to_token_stream().to_string();
+        let common = "pub trait V { const MAX: u8; const LOW: u8 = 1; fn v(&self) -> u8; fn last(&self) -> bool { self.v() == Self::MAX } fn not_called(&self) -> bool { false } }";
+        let s = "use common::*; #[account] pub struct S { v: u8 }";
+        assert_eq!(of(&format!("{s} impl V for S {{ const MAX: u8 = N; fn v(&self) -> u8 {{ self.v }} }} {}", accounts("s.last() && s.v > S::LOW")), &format!("{common} pub const N: u8 = 4;")),
+            text("pub const N: u8 = 4; impl S { fn v(&self) -> u8 { self.v } } impl S { const LOW: u8 = 1; } impl S { fn last(&self) -> bool { self.v() == Self::MAX } }"));
+        // its own come first; whose it is when one takes `self` and the other `&self` depends on the call
+        let more = "pub trait T { fn a(&self) -> u8 { 1 } fn b(self) -> u8; } impl T for S { fn b(self) -> u8 { 2 } }";
+        assert_eq!(of(&format!("{s} impl S {{ fn a(&self) -> u8 {{ 3 }} }} {}", accounts("s.a() == 3")), &more.replace("T for S", "T for u8")), "");
+        assert_eq!(of(&format!("{s} {more} impl S {{ fn a(&self) -> u8 {{ 3 }} fn b(&self) -> u8 {{ 4 }} }} {}", accounts("s.a() == s.b()")), ""), text("impl S { fn b() { loop {}; } }"));
+        // two traits; a trait for `&T`, any `T`, `Account<T>`: refused by the model, or by this
+        let two = of(&format!("{s} trait X {{ fn a(&self) -> u8; }} trait Y {{ fn a(&self) -> u8; }} impl X for S {{ fn a(&self) -> u8 {{ 1 }} }} impl Y for S {{ fn a(&self) -> u8 {{ 2 }} }} {}", accounts("s.a() == 3")), "");
+        assert_eq!(two, text("impl S { fn a(&self) -> u8 { 1 } } impl S { fn a(&self) -> u8 { 2 } }"));
+        for around in ["<'a> X for &'a S", "<T: Copy> X for T", "<'info> X for Account<'info, S>", " X for Box<S>", " X for Same"] {
+            let found = of(&format!("{s} type Same = S; trait X {{ fn a(&self) -> u8; }} impl{around} {{ fn a(&self) -> u8 {{ 1 }} }} impl S {{ fn a(&self) -> u8 {{ 3 }} }} {}", accounts("s.a() == 3")), "");
+            assert_eq!(found, text("impl S { fn a() { loop {}; } }"), "{around}");
+        }
+        // a key's, but not those it has; a copied type's own, one that is too long said so
+        let key = "pub trait K { fn norm(&self) -> Pubkey; fn to_bytes(&self) -> u8; } impl K for Pubkey { fn norm(&self) -> Pubkey { *self } fn to_bytes(&self) -> u8 { 1 } }";
+        assert_eq!(of(&format!("{s} {}", accounts("s.k.norm().to_bytes() == s.k.to_bytes()")), key), text("impl Pubkey { fn norm(&self) -> Pubkey { *self } }"));
+        let own = "#[derive(AnchorSerialize)] pub struct H([u8; 2]); impl H { pub fn a(&self) -> u8 { self.b() } fn b(&self) -> u8 { let mut x = 1; x } fn c(&self) -> u8 { 1 } } impl std::ops::Deref for H { type Target = [u8; 2]; fn deref(&self) -> &[u8; 2] { &self.0 } }";
+        assert_eq!(of(&format!("use common::*; #[account] pub struct S {{ h: H }} {}", accounts("s.h.a() == 3")), own),
+            text("#[derive(AnchorSerialize)] pub struct H([u8; 2]); impl H { pub fn a(&self) -> u8 { self.b() } } impl H { fn deref(&self) -> &[u8; 2] { &self.0 } } impl H { fn b() { loop {}; } }"));
     }
 
     #[test]

@@ -576,6 +576,82 @@ fn vector_cases() -> Vec<Case> {
     out
 }
 
+/// trait_methods: the methods a type has of its own, of a trait, or of what it dereferences to.
+fn trait_cases() -> Vec<Case> {
+    const RAW: &str = "Custom(2003)";
+    let said = |s: String| -> &'static str { s.leak() };
+    let mut out = vec![];
+    let mut c = |ix: &'static str, what: String, args: Vec<u8>, list: Vec<One>, anchor: &'static str| {
+        out.push(Case { krate: "trait_methods", ix, what: said(what), data: [disc("global", ix), args].concat(), acc: Acc::Several(list), anchor, expect: Equal })
+    };
+    let at = |x: &str| -> Address { x.parse().unwrap() };
+    let (native, wrapped, me) = (at("SysvarC1ock11111111111111111111111111111111"), at("SysvarRent111111111111111111111111111111111"), at(PID));
+    let [who, other] = [3, 5].map(|b| Address::new_from_array([b; 32]));
+    let mut hash = [3u8; 32];
+    hash[2] = 7;
+    // version, hash, tagged (its hash and number), two, kind, who, at
+    let state = |version: u8, hash: [u8; 32], tagged: ([u8; 32], u64), two: [[u8; 4]; 2], kind: u8, who: &Address, at: u64| {
+        One::State([disc("account", "State"), vec![version], hash.to_vec(), tagged.0.to_vec(), tagged.1.to_le_bytes().to_vec(), two.concat(), vec![kind], who.to_bytes().to_vec(), at.to_le_bytes().to_vec()].concat())
+    };
+    let two = [[1, 0, 0, 0], [2, 0, 0, 0]];
+    let of = |version, who| state(version, hash, (hash, 9), two, 1, who, 12);
+    let plain = || of(5, &other);
+    for (i, (what, given, a, s, anchor)) in [
+        (0u8, hash, 0u64, of(5, &who), "accepted"), (0, hash, 0, of(4, &who), RAW), (0, hash, 0, of(3, &who), RAW),
+        (1, hash, 0, of(5, &who), "accepted"), (1, hash, 0, of(2, &who), "accepted"), (1, hash, 0, of(1, &who), RAW), (1, hash, 0, of(6, &who), RAW),
+        (2, hash, 0, of(5, &who), "accepted"), (2, hash, 0, of(5, &other), RAW), (2, hash, 0, of(5, &native), RAW),
+        (3, hash, 0, of(5, &me), "accepted"), (3, hash, 0, of(5, &who), RAW),
+        (4, hash, 0, plain(), "accepted"), (4, [3; 32], 0, plain(), RAW),
+        (5, hash, 0, state(5, [3; 32], (hash, 9), two, 1, &who, 0), "accepted"), (5, hash, 0, plain(), RAW),
+        (6, hash, 2, plain(), "accepted"), (6, hash, 3, plain(), RAW), (6, hash, 32, plain(), PANIC),
+        (7, hash, 7, plain(), "accepted"), (7, hash, 263, plain(), RAW), (7, hash, 8, plain(), RAW),
+        (8, hash, 9, plain(), "accepted"), (8, hash, 100, plain(), RAW),
+        (9, hash, 8, plain(), "accepted"), (9, hash, 7, plain(), RAW), (9, hash, 100, plain(), RAW), (9, hash, 7, state(5, hash, (hash, 9), two, 0, &who, 0), "accepted"),
+        (10, hash, 0, state(5, [1; 32], (hash, 9), two, 1, &who, 0), "accepted"), (10, hash, 0, state(5, hash, ([1; 32], 9), two, 1, &who, 0), RAW),
+        (11, hash, 1, plain(), "accepted"), (11, hash, 2, plain(), RAW), (12, hash, 2, plain(), "accepted"), (12, hash, 1, plain(), RAW),
+        (13, hash, 0, of(5, &who), "accepted"), (13, hash, 0, of(5, &other), RAW),
+        (14, hash, 3, of(2, &who), "accepted"), (14, hash, 3, of(1, &who), RAW), (14, hash, 5, of(2, &who), RAW),
+        (15, hash, 7, plain(), "accepted"), (15, hash, 12, plain(), RAW), (15, hash, 0, state(5, hash, (hash, 9), two, 1, &who, 3), "accepted"),
+        (16, hash, 64, plain(), "accepted"), (16, hash, 32, plain(), RAW),
+        (17, hash, 0, plain(), "accepted"), (17, hash, 0, state(5, hash, (hash, 9), two, 0, &who, 0), RAW),
+        (18, hash, 7, plain(), "accepted"), (18, hash, 9, plain(), RAW),
+        (19, hash, 3, plain(), "accepted"), (19, hash, 4, plain(), RAW), (19, hash, 4, state(5, hash, (hash, 9), two, 0, &who, 0), "accepted"),
+    ].into_iter().enumerate() {
+        c("go", format!("constraint {what}, {a}, state {i}"), [vec![what], given.to_vec(), a.to_le_bytes().to_vec()].concat(), vec![s, One::At(who)], anchor);
+    }
+    for (what, asked, state_who, anchor) in [("another key", native, wrapped, "accepted"), ("the same key", native, native, RAW), ("wrapped already", wrapped, wrapped, "accepted")] {
+        let s = state(5, hash, (hash, 9), two, 1, &state_who, 12);
+        c("go", format!("constraint 13, {what}"), [vec![13], hash.to_vec(), vec![0; 8]].concat(), vec![s, One::At(asked)], anchor);
+    }
+
+    let near = |kind: u8| if kind == 0 { b"near".to_vec() } else { b"far".to_vec() };
+    let tag = [8u8; 32];
+    for (what, kind, asked, wrong, d, anchor) in [
+        ("right", 0, who, 9, Some(THEIRS), "accepted"), ("right, another kind", 1, who, 9, Some(THEIRS), "accepted"), ("right, the native mint", 1, native, 9, Some(THEIRS), "accepted"),
+        ("another hash", 0, who, 0, Some(THEIRS), "Custom(2006)"), ("another tag", 0, who, 1, Some(THEIRS), "Custom(2006)"), ("`a` where `b` is", 0, who, 2, Some(THEIRS), "Custom(2006)"),
+        ("another kind", 0, who, 3, Some(THEIRS), "Custom(2006)"), ("not the wrapped one", 0, native, 4, Some(THEIRS), "Custom(2006)"), ("another label", 0, who, 5, Some(THEIRS), "Custom(2006)"),
+        ("another program", 0, who, 9, Some(PID), "Custom(2012)"),
+    ] {
+        let pick = |n: u8, a: Vec<u8>, b: Vec<u8>| if wrong == n { b } else { a };
+        let to = if asked == native { wrapped } else { asked };
+        let args = [hash.to_vec(), tag.to_vec(), vec![0; 8], two.concat(), vec![kind], asked.to_bytes().to_vec()].concat();
+        let list = vec![
+            One::Pda(vec![pick(0, hash.to_vec(), vec![3; 32]), pick(1, tag.to_vec(), vec![9; 32])], None),
+            One::Pda(vec![pick(2, vec![2, 0, 0, 0], vec![1, 0, 0, 0]), vec![1, 0, 0, 0], pick(3, near(kind), near(1 - kind)), near(1)], None),
+            One::Pda(vec![pick(4, to.to_bytes().to_vec(), asked.to_bytes().to_vec()), near(kind), pick(5, b"tagged".to_vec(), b"Tagged".to_vec())], None),
+            One::Key(d.unwrap()),
+        ];
+        c("seeds", what.into(), args, list, anchor);
+    }
+    let theirs = |version: u8, id: [u8; 32]| [disc("account", "Theirs"), vec![version], id.to_vec()].concat();
+    for (what, seed, data, anchor) in [
+        ("right", hash, theirs(3, hash), "accepted"), ("not the latest", hash, theirs(5, hash), RAW), ("another id", hash, theirs(3, tag), RAW), ("another address", tag, theirs(3, hash), "Custom(2006)"),
+    ] {
+        c("theirs", what.into(), hash.to_vec(), vec![One::Theirs(vec![seed.to_vec()], data)], anchor);
+    }
+    out
+}
+
 /// account_reads: sysvars, the fields of `AccountInfo`, options, what a mint and a token account hold.
 fn read_cases() -> Vec<Case> {
     let key = |k: &str| Address::from_str(k).unwrap();
@@ -1592,7 +1668,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

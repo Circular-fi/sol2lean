@@ -6,7 +6,7 @@ import hashlib, os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, key_words, least, log_name, num_cell, parse_ty, profile_of, replaced, token_2022_of
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, hoisted, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, key_words, least, log_name, num_cell, parse_ty, profile_of, replaced, token_2022_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -416,7 +416,7 @@ class Refusals(unittest.TestCase):
         self.assertIn(" ← stackAlloc 32\n  ataAddress ", of(f"anchor_spl :: associated_token :: {ata} (& s.p , & ID)"))
         for expr in (f"another_crate :: {ata} (& s.p , & ID)", f"crate :: T :: {ata} (& s.p , & ID)", f"{ata} (& s.p)", f"{ata} (& s.p , & s.n)", f"{ata}_with_program_id (& s.p , & ID)",
                      "Pubkey :: find_program_address (s.v , & ID) . 0", "Pubkey :: find_program_address (& [b\"a\"] , & ID) . 2", "Pubkey :: find_program_address (& [b\"a\"] , s.v) . 0",
-                     "Pubkey :: find_program_address (& [b\"a\"] , & ID)", "* s.v"):
+                     "Pubkey :: find_program_address (& [b\"a\"] , & ID)", "* s.n"):
             with self.assertRaises(Unsupported, msg=expr):
                 of(expr)
 
@@ -747,6 +747,33 @@ class Refusals(unittest.TestCase):
             self.refused(why, of, e)
         for e in ("s.w.contains(&1)", "s.i.iter().any(|x| x.s == s.t)", "s.o.iter().any(|x| x.is_none())", "s.d.contains(&-1)", "s.b.iter().any(|&x| x == 1)"):
             self.assertRegex(of(e), r"^ok\d+$")
+
+    def test_methods_of_a_type(self):
+        t = lambda name, *fields, **more: {"name": name, "attr": None, "init_space": False, "variants": None, "fields": [{"name": n, "ty": x} for n, x in fields], **more}
+        types = [t("Hash", ("0", "[u8 ; 32]")), t("Kind", variants=[["A", []], ["B", []]])]
+        fn = lambda body, ret="u64": {"params": [], "types": [], "ret": ret, "body": body}
+        fns = {"Hash::deref": fn("& self . 0", "& [u8 ; 32]"), "Hash::n": fn("self . 0 . len () as u64"), "Pubkey::same": fn("* self", "Pubkey"), "Kind::name": fn('match self { Kind :: A => b"a" , Kind :: B => b"bc" }', "& [u8]")}
+        of = lambda e, more={}, **k: lower(e, types=types, fields="h: Hash, m: Kind, k: Pubkey, n: u64", fns={**fns, **more}, **k)
+        h, k = "(← loadU64 ctx (8 + 0 + 0 + 0))", "(← loadU64 ctx (8 + 16))"
+        self.assertEqual(of("s.h.as_ref() == s.k.as_ref()"), f"(← bytesEq {h} {k} 32)")
+        self.assertEqual(of("s.h.n() == s.n"), "(32 == (← loadU64 ctx (8 + 24)))")
+        self.assertEqual(of("s.k.same().same() == s.k"), f"(← pubkeyEq {k} {k})")
+        self.assertIn("loadU64", of("Kind::B.name().len() == 2"))
+        # `as_ref` of its own is another; a method that a `derive` gives is the type's, not that of what it holds
+        self.assertNotIn(h, of("s.h.as_ref() == s.k.as_ref()", {"Hash::as_ref": fn("Pubkey :: default () . as_ref ()")}))
+        for e, why, more in (("s.h.clone() == s.k.as_ref()", "on struct and key", {}), ("*s.h == s.k.to_bytes()", "gives another value", {}), ("(*s.h).0 == s.k.to_bytes()", "gives another value", {}),
+                             ("s.h[..] == s.k.to_bytes()", "an `Index` of its own", {"Hash::index": fn("& self . 0")}), ("s.h.other() == 1", "method other", {})):
+            self.refused(why, of, e, more)
+        self.refused("n: twice", of, "s.h.n() == 1", ambiguous={"Hash::n": "twice"})
+        self.refused("deref: no", lambda: lower("s.h.as_ref() == s.k.as_ref()", types=types, fields="h: Hash, k: Pubkey", ambiguous={"Hash::deref": "no"}))
+
+    def test_stack_first(self):
+        # what is taken on the stack after four joins is taken at the top, each under a name of its own
+        body = ["  let a1 ← loadU64 ctx 8", *("  SolanaM.require (a || b) e" for _ in range(4)), "  let sc0 ← if c then do", "      let kc1 ← stackAlloc 32", "      storeU64 kc1 0 1", "      pure (← pubkeyEq kc1 a1)",
+                "    else do", "      let kc1 ← stackAlloc 16", "      storeU64 kc1 0 2", "      let kc1 := kc1 + 8", "      pure (← pubkeyEq kc1 a1)", "  f kc1"]
+        self.assertEqual(hoisted(body[3:]), body[3:])
+        self.assertEqual(hoisted(body), ["  let mem0 ← stackAlloc 32", "  let mem1 ← stackAlloc 16", *body[:6], "      storeU64 mem0 0 1", "      pure (← pubkeyEq mem0 a1)",
+                                                 "    else do", "      storeU64 mem1 0 2", "      let kc1 := mem1 + 8", "      pure (← pubkeyEq kc1 a1)", "  f kc1"])
 
     def test_detach(self):
         t = lambda name, attr=None, **fields: {"name": name, "attr": attr, "init_space": False, "variants": None, "fields": [{"name": n, "ty": x} for n, x in fields.items()]}

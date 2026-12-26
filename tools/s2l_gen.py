@@ -974,7 +974,7 @@ class Parser:
             if t == "[" and self.peek() == self.peek(1) == ".":  # `x[..]`: all of it
                 self.i += 2
                 self.take("]")
-                e = ("call", e, "as_ref", [])
+                e = ("call", e, "[..]", [])
                 continue
             if t == "[":
                 idx = self.expr()
@@ -1081,14 +1081,14 @@ def settled(e, tail):
 
 def place(e):
     """An expression that only names something: it can be written again where a name stands for it."""
-    while e[0] == "field" or e[0] == "un" and e[1] in "&*" or e[0] == "call" and e[2] in ("to_account_info", "as_ref", "clone", "key") and not e[3]:
+    while e[0] == "field" or e[0] == "un" and e[1] in "&*" or e[0] == "call" and e[2] in ("to_account_info", "as_ref", "[..]", "clone", "key") and not e[3]:
         e = e[2] if e[0] == "un" else e[1]
     return e[0] == "path" and len(e[1]) == 1 or e[0] == "lowered"
 
 
 def bare(e):
-    """`x` of `&x`, `*x`, `x.as_ref()`, `x.clone()`."""
-    while e[0] == "un" and e[1] in "&*" or e[0] == "call" and e[2] in ("as_ref", "clone") and not e[3]:
+    """`x` of `&x`, `*x`, `x.as_ref()`, `x[..]`, `x.clone()`."""
+    while e[0] == "un" and e[1] in "&*" or e[0] == "call" and e[2] in ("as_ref", "[..]", "clone") and not e[3]:
         e = e[2] if e[0] == "un" else e[1]
     return e
 
@@ -1195,12 +1195,40 @@ class Pre(list):
         self.base = getattr(outer, "base", 0) + len(outer) + 1
 
 
+def hoisted(body):
+    """`body` with what it takes on the stack taken first, when that comes after several branches: lean-svm asks for
+    a constant size, and follows a constant through four joins only. The bytes are the same: one place for each."""
+    joins, late = 0, False
+    for y in body:
+        late |= joins > 3 and "stackAlloc" in y
+        joins += len(re.findall(r"\bif\b|\|\||&&", y))
+    if not late:
+        return body
+    top, out, names = [], [], []
+    for y in body:
+        indent = len(y) - len(y.lstrip())
+        names = [x for x in names if x[0] <= indent]
+        now = {old: new for _, old, new in names}
+        m = re.match(r" *let (\w+)\b", y)
+        if m and (size := re.fullmatch(r" *let \w+ ← stackAlloc (\d+)( .*)?", y)):
+            top.append(f"  let mem{len(top)} ← stackAlloc {size.group(1)}")
+            names.append((indent, m.group(1), f"mem{len(top) - 1}"))
+            continue
+        head = m.end() if m else 0
+        out.append(y[:head] + re.sub(r"\b[a-z]\w*\b", lambda x: now.get(x.group(), x.group()), y[head:]))
+        if m:
+            names.append((indent, m.group(1), m.group(1)))
+    return top + out
+
+
 def least(x):
     """A lower bound of a lowered unsigned expression: its literals, through `+` and `*`."""
     x = re.sub(r"\(← loadU64 \w+ (\w+|\([^()]*\))\)", "0", x)
     return eval(x) if re.fullmatch(r"[\d+*() ]+", x) else 0
 
 
+# The methods a type has by a `derive`, or that any type has: not those of what it dereferences to
+NOT_THROUGH = {"borrow", "clone", "cmp", "deref", "eq", "fmt", "hash", "into", "ne", "partial_cmp", "serialize", "to_owned", "to_string", "try_into", "try_to_vec"}
 # The names of the statements: what they hold when it is not a `UInt64`
 NAMES = {"sc": "Bool", "oe": "Bool", "is": "Bool", "ok": "Bool", "bump": "UInt8"}
 
@@ -1216,6 +1244,7 @@ class Gen:
         self.m = model  # `const` reads it
         self.m = model = tuples(strip_paths(self.array_lengths(model)))
         self.mod = module
+        self.methods = {k.split("::")[-1] for k in (*model.get("fns", {}), *(model.get("ambiguous") or {})) if "::" in k}
         self.ns = f"Gen.{module}"
         self.anchor = anchor_of(model)
         self.prof_name = profile_of(self.anchor)
@@ -2328,6 +2357,8 @@ class Gen:
                 return x, kd
             raise Unsupported(f"name {name}")
         if k == "un" and e[1] == "*":  # of a reference
+            if self.derefs(t := self.static_type(e[2], env)):
+                raise Unsupported(f"`*` on {t[1]}, which gives another value")
             x, kd = self.lower(e[2], env, pre, want)
             if kd not in ("key", "u64", "wide", "bool", "bytes", "opt", "vec", "enum"):
                 raise Unsupported(f"expression {e}")
@@ -2418,9 +2449,13 @@ class Gen:
             return self.element(e, env, pre, want)
         if k == "call":
             base, meth = e[1], e[2]
+            if base[0] in ("call", "fn", "if", "match", "try") and meth in self.methods and not self.static_type(base, env):
+                base = ("lowered", *self.lower(base, calm, pre))
             if own := self.own_method(base, meth, env):
                 return self.follow(*own, e[3], env, pre, want, this=base)
             env = calm
+            if meth not in NOT_THROUGH and (given := self.through(base, env, pre)):
+                return self.lower(("call", given, meth, e[3]), env, pre, want)
             if meth in OPTION_FNS and len(e[3]) == OPTION_FNS[meth][0]:
                 fns = [x if x[0] == "closure" else ("closure", ["x"], ("fn", x[1], [("path", ["x"])])) if x[0] == "path" else None for x in e[3]]
                 if meth == "map_or":
@@ -2443,7 +2478,7 @@ class Gen:
             if meth == "contains" and base[0] == "range" and len(e[3]) == 1:
                 x = ("lowered", *self.lower(e[3][0], env, pre))
                 return self.lower(("bin", "&&", ("bin", "<=", base[1], x), ("bin", "<=" if base[3] else "<", x, base[2])), env, pre)
-            if meth in ("to_account_info", "as_ref", "as_bytes", "clone", "deref", "borrow"):
+            if meth in ("to_account_info", "as_ref", "[..]", "as_bytes", "clone", "deref", "borrow"):
                 return self.lower(base, env, pre, want)
             if meth in ("key", "to_bytes"):
                 x, kd = self.lower(base, env, pre)
@@ -2647,6 +2682,8 @@ class Gen:
             if op in ("<", "<=", ">", ">=") and ka == kb == "key":
                 lt = f"(← pubkeyLt {a} {b})" if op in ("<", ">=") else f"(← pubkeyLt {b} {a})"
                 return (lt if op in "<>" else f"(!{lt})"), "bool"
+            if op in ("==", "!=") and {ka, kb} == {"bytes", "key"}:  # `k.as_ref() == x[..]`: 32 bytes
+                a, b, ka, kb = (a, "32") if ka == "key" else a, (b, "32") if kb == "key" else b, "bytes", "bytes"
             if op in ("==", "!=") and ka == kb == "bytes":
                 (p, n), (q, m) = a, b
                 eq = f"(← bytesEq {p} {q} {n})" if n == m else f"(← sliceEq {p} {n} {q} {m})"
@@ -2924,6 +2961,8 @@ class Gen:
 
     def element(self, e, env, pre, want):
         """`x[i]`, of an array or a vector whose elements have a fixed size."""
+        if given := self.through(e[1], env, pre):
+            return self.lower(("index", given, e[2]), env, pre, want)
         t = self.static_type(e[1], env)
         x, kd = self.lower(e[1], env, pre) if not t or t[0] != "arr" or t[1] == ("prim", "u8") else (None, "arr")
         if kd == "arr":
@@ -2957,6 +2996,9 @@ class Gen:
                     raise Unsupported(f"{e[2]} of something else than a function")
                 fns.insert(0, (e[2], f))
             e = e[1]
+        if given := self.through(e, env, pre):
+            of, more = self.elements(given, env, pre) or (None, [])
+            return of and (of, more + fns)
         t, at = self.static_type(e, env), self.in_memory(e, env, pre)
         if not at and t and t[0] == "arr" and t[1] != ("prim", "u8"):
             return (self.cell_of(e, env), str(t[2]), t[1]), fns
@@ -3003,7 +3045,7 @@ class Gen:
         step, asked = [], x[1] if what == "sum" else test
         if any("stackAlloc" in y for y in body):  # one frame for each element: a loop would use the same bytes again
             read, params = outside("\n".join([*body, asked]))
-            step = [f"/-- What `{name}` asks of the value at `p`. -/", f"@[noinline] def {name}Of {params}(p : UInt64) : SolanaM {'UInt64' if what == 'sum' else 'Bool'} := do", *body, f"  return {asked}", ""]
+            step = [f"/-- What `{name}` asks of the value at `p`. -/", f"@[noinline] def {name}Of {params}(p : UInt64) : SolanaM {'UInt64' if what == 'sum' else 'Bool'} := do", *hoisted([*body, f"  return {asked}"]), ""]
             body = Pre(body)
             body.clear()
             v = fresh("n" if what == "sum" else "ok", body)
@@ -3095,11 +3137,19 @@ class Gen:
 
     def static_type(self, e, env):
         """The type of a value the accounts or the arguments hold, `None` for any other."""
-        e = bare(e)
+        whole, e = e, bare(e)
+        while whole is not e:
+            if (whole[0] == "un" and whole[1] == "*" or whole[0] == "call" and whole[2] != "clone") and (t := self.static_type(e, env)) and t[0] == "named" and any(f"{t[1]}::{x}" in y for x in ("deref", "as_ref") for y in (self.m.get("fns", {}), self.m.get("ambiguous") or {})):
+                return None  # what the type of the crate makes of itself
+            whole = whole[2] if whole[0] == "un" else whole[1]
         if e[0] == "path" and len(e[1]) == 1 and e[1][0] not in env["optional"]:
             n = e[1][0]
             return ("named", env["records"][n][0]) if n in env["records"] else env["args"][n][1] if n in env["args"] else None
+        if e[0] == "path" and len(e[1]) > 1 and any(v[0] == e[1][-1] for v in self.T.defs.get(e[1][-2], {}).get("variants") or []):
+            return ("named", e[1][-2])
         if e[0] == "lowered":
+            if e[2] == "key":
+                return ("pubkey",)
             return ("named", e[1][-1]) if e[2] in ("struct", "enum", "encoded", "memory") else ("vec", e[1][3]) if e[2] == "vec" else None
         if e[0] == "index" and (t := self.static_type(e[1], env)) and t[0] in ("arr", "vec"):
             return t[1]
@@ -3121,18 +3171,32 @@ class Gen:
             return ("un", e[1], self.loaded(e[2], env, pre))
         return ("lowered", self.in_memory(e, env, pre), "memory") if e[0] == "try" and self.loader_value(e, env) else e
 
-    def own_method(self, base, meth, env):
+    def derefs(self, t):
+        """Whether the crate says what `*x` is for this type: not `x`."""
+        return bool(t) and t[0] == "named" and any(f"{t[1]}::deref" in x for x in (self.m.get("fns", {}), self.m.get("ambiguous") or {}))
+
+    def through(self, e, env, pre):
+        """What `e` gives of itself for what it has not, with the crate's `Deref`: `x.0` when that is all it says."""
+        if not (own := self.own_method(e, "deref", env, implicit=True)):
+            return None
+        if self.own_method(e, "index", env):
+            raise Unsupported(f"{own[1]}, which has an `Index` of its own")
+        body = Parser(own[0]["body"]).parse(body=True)
+        return replaced(body, {"self": e}) if place(body) and free(body) == {"self"} else ("lowered", *self.follow(*own, [], env, pre, None, this=e))
+
+    def own_method(self, base, meth, env, implicit=False):
         """The function of the crate that `base.meth(..)` calls, with its type."""
         t = self.static_type(base, env)
-        if not t or t[0] != "named":
+        if not t or t[0] not in ("named", "pubkey"):
             return None
-        key, x = f"{t[1]}::{meth}", bare(base)
-        if x[0] == "path" and meth in ("key", "to_account_info", "to_account_infos", "to_account_metas", "as_ref", "clone", "reload", "exit", "close", "get_lamports", "into_inner", "set_inner", "deref", "fmt"):
+        of, x = t[1] if t[0] == "named" else "Pubkey", bare(base)
+        key = f"{of}::{meth}"
+        if not implicit and x[0] == "path" and x[1][0] in env["records"] and meth in ("key", "to_account_info", "to_account_infos", "to_account_metas", "as_ref", "clone", "reload", "exit", "close", "get_lamports", "into_inner", "set_inner", "deref", "fmt"):
             return None  # the account's own come first
         if key in (self.m.get("ambiguous") or {}):
             raise Unsupported(f"{key}: {self.m['ambiguous'][key]}")
         f = self.m.get("fns", {}).get(key)
-        return (f, t[1]) if f else None
+        return (f, of) if f else None
 
     def follow(self, f, of, args, env, pre, want, this=None):
         """The value of the crate's function `f` (of the type `of`) for these arguments: what they name takes the
@@ -3367,7 +3431,10 @@ class Gen:
         if e[0] == "lowered":
             return (e[1][2], e[1][1]) if e[2] == "struct" and e[1][0] == "ctx" else None
         if e[0] == "un" and e[1] in "&*":
-            return self.struct_at(e[2], env)
+            of = self.struct_at(e[2], env)
+            if of and e[1] == "*" and self.derefs(("named", of[0])):
+                raise Unsupported(f"`*` on {of[0]}, which gives another value")
+            return of
         if e[0] == "path" and len(e[1]) == 1:
             n = e[1][0]
             if n in env["records"] and n not in env["optional"]:
@@ -4088,7 +4155,7 @@ class Gen:
         if re.search(r"\bsysv\b", "\n".join(lines)):
             # an account view whose key (at +8) is 32 zero bytes: the System program's id
             hdr += ["  let sysv ← stackAlloc 40", "  memset sysv 0 40"]
-        body = hdr + lines
+        body = hoisted(hdr + lines)
         self.field_fns.append((name, body))
         return name, [f"/-- `{f['name']}`: its constraints, in codegen order. -/",
                       f"@[noinline] def {name} (ctx progId : Ptr) : SolanaM Unit := do"] + body + [""]

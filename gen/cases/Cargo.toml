@@ -59,6 +59,7 @@ members = [
     "signer_error",
     "token_constraints",
     "token_constraints_031",
+    "trait_methods",
     "tuple_field",
     "vectors",
     "wide_ints",
