@@ -1735,6 +1735,129 @@ fn cases() -> Vec<Case> {
     ]
 }
 
+/// nested_accounts, nested_accounts_032: accounts structs in accounts structs, and what is checked first.
+fn nested_cases() -> Vec<Case> {
+    let mut out = vec![];
+    // the results in 1.2.2 and in 0.32.1, which does not look for duplicates
+    let mut c = |ix: &'static str, what: &str, args: Vec<u8>, acc: Vec<One>, anchor: [&'static str; 2]| {
+        for (krate, anchor) in [("nested_accounts", anchor[0]), ("nested_accounts_032", anchor[1])] {
+            out.push(Case { krate, ix, what: format!("{ix}, {what}").leak(), data: [disc("global", ix), args.clone()].concat(), acc: Acc::Several(acc.clone()), anchor, expect: Equal })
+        }
+    };
+    let (yes, raw, small, thirteen, other, seeds) = (["accepted"; 2], ["Custom(2003)"; 2], ["Custom(6000)"; 2], ["Custom(6001)"; 2], ["Custom(6002)"; 2], ["Custom(2006)"; 2]);
+    let (missing, twice) = (["Custom(3005)"; 2], "Custom(2040)");
+    let pid: Address = PID.parse().unwrap();
+    let pda = |seeds: &[&[u8]]| Address::find_program_address(seeds, &pid);
+    let data = |n: u64, owner: Address, bump: u8| [&disc("account", "Pool")[..], &n.to_le_bytes(), owner.as_ref(), &[bump]].concat();
+    let plain = |n: u64| One::State(data(n, Address::default(), 0));
+    let at = |b: u8| Address::new_from_array([b; 32]);
+    let who = at(3);
+    let args = |what: u8, n: u64, least: u64| [&[what][..], &n.to_le_bytes(), &[what], &least.to_le_bytes()].concat();
+
+    // first; the pool, its owner, a vault, perhaps another, a zero-copy account; the state, the pool's owner
+    let go = |owner: Address, pool: u64, vault: (u64, Address), maybe: Option<u64>, state: u64| {
+        let (key, bump) = pda(&[b"pool", owner.as_ref()]);
+        let big = One::State([&disc("account", "Big")[..], &6u64.to_le_bytes()].concat());
+        vec![One::Payer, One::Owned(pid, key, data(pool, owner, bump)), One::At(owner), One::State(data(vault.0, vault.1, 0)), maybe.map_or(One::Absent, plain), big, plain(state), One::At(owner)]
+    };
+    let with = |mut list: Vec<One>, at: usize, x: One| { list[at] = x; list };
+    let pool = pda(&[b"pool", who.as_ref()]).0;
+    let usual = || go(who, 5, (100, who), None, 5);
+    for (what, a, (n, least), list, anchor) in [
+        ("the inner pool's number", 0, (0, 0), usual(), yes), ("another number", 0, (0, 0), go(who, 5, (100, who), None, 6), raw),
+        ("the inner owner signs", 1, (0, 0), go(payer().pubkey(), 5, (100, who), None, 5), yes), ("the inner owner is another", 1, (0, 0), usual(), raw),
+        ("the vault names the pool", 2, (0, 0), go(who, 5, (100, pool), None, 5), yes), ("the vault names another", 2, (0, 0), usual(), raw),
+        ("the pool given to a function, 5 > 4", 3, (4, 0), usual(), yes), ("the pool given to a function, 5 > 5", 3, (5, 0), usual(), raw),
+        ("no optional account, 9", 4, (9, 0), usual(), yes), ("no optional account, 8", 4, (8, 0), usual(), raw),
+        ("an optional account, 4", 4, (4, 0), go(who, 5, (100, who), Some(4), 5), yes), ("an optional account, not 9", 4, (9, 0), go(who, 5, (100, who), Some(4), 5), raw),
+        ("is_none", 5, (0, 0), usual(), yes), ("is_none of an account", 5, (0, 0), go(who, 5, (100, who), Some(4), 5), raw),
+        ("a zero-copy account's 6", 6, (0, 0), go(who, 5, (100, who), None, 6), yes), ("a zero-copy account's 6, not 5", 6, (0, 0), usual(), raw),
+        ("sizes", 7, (0, 0), usual(), yes), ("other sizes", 7, (0, 0), with(usual(), 3, One::State([data(100, who, 0), vec![0]].concat())), raw),
+        ("the vault is the pool", 8, (0, 0), with(usual(), 3, One::Same(1)), yes), ("the vault is not the pool", 8, (0, 0), usual(), raw),
+        ("the inner arguments", 9, (0, 100), usual(), yes), ("the inner arguments, too small", 9, (0, 101), usual(), small), ("the inner arguments, any", 101, (0, 101), usual(), yes),
+        ("inner constraints before a missing account", 9, (0, 101), usual()[..6].to_vec(), small), ("a missing account after the inner ones", 9, (0, 100), usual()[..6].to_vec(), missing),
+        ("a missing inner account before inner constraints", 9, (0, 101), usual()[..5].to_vec(), missing),
+        ("inner constraints before another type", 9, (0, 101), with(usual(), 6, One::State([&[9; 8][..], &[0; 41]].concat())), small),
+        ("another type", 9, (0, 100), with(usual(), 6, One::State([&[9; 8][..], &[0; 41]].concat())), ["Custom(3002)"; 2]),
+        ("inner constraints before the struct's own", 9, (0, 101), go(who, 13, (100, who), None, 5), small), ("the struct's own constraint", 9, (0, 100), go(who, 13, (100, who), None, 5), thirteen),
+        ("the struct's own constraint before the state's", 0, (0, 100), go(who, 13, (100, who), None, 5), thirteen),
+        ("the signer before the inner struct", 9, (0, 101), with(usual(), 0, One::At(who)), ["Custom(3010)"; 2]),
+        ("the inner owner in an address", 9, (0, 0), with(usual(), 7, One::At(at(4))), other),
+        ("another inner bump", 9, (0, 0), with(usual(), 1, One::Owned(pid, pool, data(5, who, 1))), seeds),
+        ("another inner owner", 9, (0, 0), with(usual(), 1, One::Owned(pid, pool, data(5, at(4), pda(&[b"pool", who.as_ref()]).1))), ["Custom(2001)"; 2]),
+        ("the state is the inner pool", 0, (0, 0), with(usual(), 6, One::Same(1)), [twice, "accepted"]),
+        ("the state is the inner pool, after inner constraints", 0, (0, 101), with(usual(), 6, One::Same(1)), small),
+        ("the state is the inner pool, before the struct's own constraint", 0, (0, 0), with(go(who, 13, (100, who), None, 5), 6, One::Same(1)), [twice, "Custom(6001)"]),
+    ] {
+        c("go", what, args(a, n, least), list, anchor);
+    }
+
+    // a; x, an address; y, an address
+    let deep = |a: u64, x: u64, y: u64, n: u64| {
+        let (last, bump) = pda(&[b"deep", who.as_ref(), &[7]]);
+        vec![One::Owned(pid, at(8), data(a, who, bump)), One::State(data(x, who, 7)), One::At(pda(&[b"mid", &n.to_le_bytes(), at(8).as_ref()]).0), plain(y), One::At(last)]
+    };
+    for (what, list, anchor) in [
+        ("two structs down", deep(1, 2, 3, 9), yes), ("the innermost first", deep(0, 2, 3, 9)[..1].to_vec(), small), ("then the middle", deep(2, 2, 4, 9)[..3].to_vec(), raw),
+        ("then what is missing", deep(1, 2, 3, 9)[..3].to_vec(), missing), ("a sum of both", deep(1, 2, 4, 9), raw), ("a middle address", deep(1, 2, 3, 8), seeds),
+        ("an address of both", with(deep(1, 2, 3, 9), 4, One::At(who)), seeds), ("an address of both, another bump", with(deep(1, 2, 3, 9), 0, One::Owned(pid, at(8), data(1, who, 0))), seeds),
+    ] {
+        c("deep", what, 9u64.to_le_bytes().to_vec(), list, anchor);
+    }
+
+    // one, two and three; the struct's own; one, two and three
+    let sides = || vec![plain(1), plain(2), plain(3), plain(4), plain(5), plain(6), plain(7)];
+    for (what, list, anchor) in [
+        ("each written back", sides(), yes), ("without the optional ones", with(with(sides(), 1, One::Absent), 5, One::Absent), yes),
+        ("two in a struct", with(sides(), 1, One::Same(0)), [twice, "accepted"]), ("one in each struct", with(sides(), 4, One::Same(0)), [twice, "accepted"]),
+        ("the own and an optional one", with(sides(), 5, One::Same(3)), [twice, "accepted"]),
+        ("the first and a `dup`", with(sides(), 2, One::Same(0)), yes), ("a `dup` of each", with(sides(), 6, One::Same(2)), yes), ("the first and a `dup` of the other", with(sides(), 6, One::Same(0)), yes),
+        ("a `dup` and the first of the other", with(sides(), 4, One::Same(2)), yes),
+        ("two in a struct before its constraints", with(with(sides(), 0, plain(13)), 1, One::Same(0)), [twice, "Custom(6001)"]),
+        ("a struct's constraints before one in each", with(with(sides(), 0, plain(13)), 4, One::Same(0)), thirteen),
+        ("the own constraint", with(sides(), 3, plain(1)), other), ("the last struct's before the own", with(with(sides(), 3, plain(1)), 4, plain(13)), thirteen),
+        ("one in each before the own constraint", with(with(sides(), 3, plain(1)), 4, One::Same(0)), [twice, "Custom(6002)"]),
+    ] {
+        c("sides", what, vec![], list, anchor);
+    }
+
+    // an account to create, the payer, the System program; an account to create, a pool, the System program
+    let make = |n: u64, there: Option<Vec<u8>>| {
+        let inner = pda(&[b"inner", &n.to_le_bytes()]).0;
+        vec![One::Pda(vec![b"inner".to_vec(), n.to_le_bytes().to_vec()], there), One::Payer, One::System, One::Pda(vec![b"outer".to_vec(), inner.to_bytes().to_vec()], None), plain(3), One::System]
+    };
+    let two = |n: u64, least: u64| [least.to_le_bytes(), n.to_le_bytes()].concat();
+    for (what, a, list, anchor) in [
+        ("both created", two(9, 3), make(9, None), yes), ("another number", two(8, 3), make(9, None), seeds), ("the inner one is there", two(9, 3), make(9, Some(data(1, who, 0))), ["Custom(0)"; 2]),
+        ("created, then a constraint", two(9, 4), make(9, None), small), ("created, then what is missing", two(9, 3), make(9, None)[..4].to_vec(), missing),
+        ("another outer address", two(9, 3), with(make(9, None), 3, One::Pda(vec![b"outer".to_vec()], None)), seeds),
+        ("the inner one before the outer deserialization", two(8, 3), make(9, None)[..3].to_vec(), seeds),
+    ] {
+        c("make", what, a, list, anchor);
+    }
+
+    // its own; another, the payer, the System program; the System program
+    let resize = || vec![plain(1), plain(2), One::Payer, One::System, One::System];
+    let sizes = |first: u16, second: u16| [second.to_le_bytes(), first.to_le_bytes()].concat();
+    for (what, a, list, anchor) in [
+        ("both", sizes(60, 70), resize(), yes), ("one account twice", sizes(60, 70), with(resize(), 1, One::Same(0)), ["Custom(3017)"; 2]),
+        ("one account twice, the first of the same size", sizes(49, 70), with(resize(), 1, One::Same(0)), yes), ("one account twice, the same size again", sizes(60, 60), with(resize(), 1, One::Same(0)), ["Custom(3017)"; 2]),
+        ("the inner one too large", sizes(10300, 70), resize(), ["Custom(3016)"; 2]), ("the inner one too small to be written", sizes(48, 70), resize(), ["Custom(3004)"; 2]),
+        ("the inner one before what is missing", sizes(10300, 70), resize()[..4].to_vec(), ["Custom(3016)"; 2]),
+    ] {
+        c("resize", what, a, list, anchor);
+    }
+
+    let shut = || vec![plain(1), One::Funded(at(5), 1_000_000), plain(2)];
+    for (what, list, anchor) in [
+        ("the inner one is closed", shut(), yes), ("the inner one to itself", with(shut(), 1, One::Same(0)), ["Custom(2011)"; 2]),
+        ("to the other", with(shut(), 2, One::Same(1)), ["Custom(3007)"; 2]), ("the inner one and the other", with(shut(), 2, One::Same(0)), [twice, "accepted"]),
+    ] {
+        c("shut", what, vec![], list, anchor);
+    }
+    out
+}
+
 #[test]
 fn every_construct_is_translated_or_refused_as_expected() {
     let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
@@ -1744,7 +1867,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

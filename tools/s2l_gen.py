@@ -399,7 +399,7 @@ def strip_paths(model):
     `use crate::structs as Structs`), `crate::state::Vault` → the last segment. Types of one crate
     are unique by name. Only types are rewritten (arguments, record fields, account inners), never
     constraint or constant expressions."""
-    own, ours = {t["name"] for t in model["types"]}, {"crate", "self", "super", *(model.get("modules") or [])}
+    own, ours = {*model["accounts"], *(t["name"] for t in model["types"])}, {"crate", "self", "super", *(model.get("modules") or [])}
 
     def strip(ty):
         for x in PATH_PREFIX.finditer(ty) if model.get("modules") is not None else ():
@@ -1023,6 +1023,22 @@ def free(e):
     return set().union(*map(free, e))
 
 
+def dotted(e, structs):
+    """`e` where `pay.house`, an account of the struct of accounts `pay`, is one name (`structs`: theirs)."""
+    if not structs or not isinstance(e, (tuple, list)) or e and e[0] in ("lowered", "int", "bytes", "size_of"):
+        return e
+    if isinstance(e, list):
+        return [dotted(x, structs) for x in e]
+    names = {"closure": lambda: {*e[1]}, "let": lambda: {e[1]} if isinstance(e[1], str) else {*e[1]},
+             "match": lambda: set().union(*(bound(p) for p, _, _ in e[2]))}.get(e[0] if e else None, set)()
+    if hidden := names & structs:
+        raise Unsupported(f"a name that hides the accounts `{min(hidden)}`")
+    e = tuple(dotted(x, structs) for x in e)
+    if e and e[0] == "field" and e[1][0] == "path" and len(e[1][1]) == 1 and e[1][1][0] in structs:
+        return ("path", [f"{e[1][1][0]}.{e[2]}"])
+    return e
+
+
 def replaced(e, by):
     """`e` where the names of `by` stand for these expressions. A name bound in `e` that one of them reads is changed."""
     if not by or not isinstance(e, (tuple, list)) or e and e[0] in ("lowered", "int", "bytes", "size_of"):
@@ -1314,6 +1330,7 @@ class Gen:
         self.drop = set(drop)
         self.skippers, self.skips = set(), []
         self.checks = []  # Report: every emitted check
+        self.at = ""      # where the constraints being written are: `pay_`, in the struct of accounts `pay`
         self.holes = []   # constraints left to Holes.lean
         self.notes = []
         self.field_fns, self.loops = [], []
@@ -1635,6 +1652,7 @@ class Gen:
 
     def check(self, ix, field, what, err, line):
         """Register a check; return its lines (or a comment if dropped)."""
+        field = self.at + field
         cid = f"{ix}.{field}.{what}"
         n = sum(1 for c in self.checks if c["id"] == cid or c["id"].startswith(cid + "#"))
         if n:
@@ -2200,28 +2218,57 @@ class Gen:
         raise Unsupported(f"write {ty}")
 
     # --- contexts ---
+    def scope(self, struct, at="", first=0):
+        """A struct of accounts as its `try_accounts` goes through it. `accounts`: every account it takes, in order,
+        those of the structs in it too, each with its view and its name in the context (`cell`: `pay_house`);
+        `own`: its own; `within`: the structs in it; `named`: what its constraints can name (`house`, `pay.house`)."""
+        name = (struct or "").split("::")
+        acc = self.m["accounts"].get(name[-1]) if "another_crate" not in name else None
+        if acc is None:
+            raise Unsupported(f"accounts struct {struct}")
+        out = {"struct": name[-1], "at": at, "ix_args": acc.get("ix_args") or [], "fields": acc["fields"], "accounts": [], "own": [], "within": {}}
+        for f in acc["fields"]:
+            if f["kind"] == "Composite":
+                if self.prof_name == "0.14":
+                    raise Unsupported(f"a struct of accounts in another, `{f['inner']}` (0.14)")
+                inner = out["within"][f["name"]] = self.scope(f["inner"], f"{at}{f['name']}_", first + len(out["accounts"]))
+                out["accounts"] += inner["accounts"]
+            else:
+                x = {**f, "view": f"a{first + len(out['accounts'])}", "at": at, "cell": at + f["name"]}
+                out["own"].append(x)
+                out["accounts"].append(x)
+        out["named"] = out["own"] + [{**f, "name": f"{n}.{f['name']}"} for n, x in out["within"].items() for f in x["named"]]
+        out["structs"] = {*out["within"], *(f"{n}.{y}" for n, x in out["within"].items() for y in x["structs"])}
+        return out
+
+    def resized(self, scope):
+        """The accounts with a `realloc`, in the order they are resized: those of a struct before its parent's."""
+        return [f for x in scope["within"].values() for f in self.resized(x)] + [f for f in scope["own"] if any(c["kind"] == "realloc" for c in f["constraints"])]
+
     def ctx_layout(self, ix):
         """Cells of an instruction's context: accounts, decoded records, arguments, bumps, result."""
-        acc = self.m["accounts"][ix["accounts"]]
-        lay, off = {}, 0
-        for f in acc["fields"]:
-            lay[f["name"]] = off
+        scope = self.scope(ix["accounts"])
+        lay, off, cells = {}, 0, [f["cell"] for f in scope["accounts"]]
+        if twice := {x for x in cells if cells.count(x) > 1}:
+            raise Unsupported(f"two accounts of `{ix['accounts']}` would be `{min(twice)}`")
+        for name in cells:
+            lay[name] = off
             off += 8
-        for f in acc["fields"]:
+        for f in scope["accounts"]:
             rt = self.record_type(f)
             if rt:
-                lay[f["name"] + "Rec"] = off
+                lay[f["cell"] + "Rec"] = off
                 off += self.T.layout(rt)[1] or 8
         for a in ix["args"]:
             lay["arg_" + a["name"]] = off
             off += 8 * self.T.cells(parse_ty(a["ty"]))
-        for f in acc["fields"]:
+        for f in scope["accounts"]:
             if any(c["kind"] == "seeds" or (c["kind"] == "init" and c.get("seeds")) for c in f["constraints"]):
-                lay["bump_" + f["name"]] = off
+                lay["bump_" + f["cell"]] = off
                 off += 8
-        resized = [f["name"] for f in acc["fields"] if any(c["kind"] == "realloc" for c in f["constraints"])]
-        for name in resized if len(resized) > 1 else []:  # 1 once this field's `realloc` changed the size
-            lay["resized_" + name] = off
+        resized = self.resized(scope)
+        for f in resized if len(resized) > 1 else []:  # 1 once this field's `realloc` changed the size
+            lay["resized_" + f["cell"]] = off
             off += 8
         if ix.get("returns"):  # `T` of `Result<T>`: the handler writes it
             if "returned" in lay:
@@ -2247,8 +2294,11 @@ class Gen:
         for ix in self.m["instructions"]:
             n = camel(ix["name"])
             lay, size = self.ctx_layout(ix)
-            options = [f["name"] for f in self.m["accounts"][ix["accounts"]]["fields"] if f.get("optional")]
-            L.append(f"/-- `{ix['name']}` ({ix['accounts']})." + (f" 0 for `None`, the rest of their cells unset: {', '.join(options)}." if options else "") + " -/")
+            scope = self.scope(ix["accounts"])
+            options = [f["cell"] for f in scope["accounts"] if f.get("optional")]
+            inner = [f"`{x}`: {f['inner']}" for x, f in ((f["name"], f) for f in scope["fields"]) if f["kind"] == "Composite"]
+            L.append(f"/-- `{ix['name']}` ({ix['accounts']})." + (f" 0 for `None`, the rest of their cells unset: {', '.join(options)}." if options else "")
+                     + (f" Structs of accounts, whose names their accounts take: {', '.join(inner)}." if inner else "") + " -/")
             for k, o in lay.items():
                 L.append(f"abbrev Ctx{n}.{k} : UInt64 := {o}")
             L.append(f"abbrev Ctx{n}.size : UInt64 := {max(size, 8)}")
@@ -3619,8 +3669,19 @@ class Gen:
                 f"  let {b} ← findPda {sd} {len(parts)} {prog} ({sd} + {n})"]
         return f"({sd} + {n})", Num(f"{b}.toUInt64", "u8")
 
+    def parsed(self, text, env):
+        """An expression of a constraint: what names an account is one name (`pay.house`)."""
+        return dotted(Parser(text).parse(), env.get("structs"))
+
+    def payer(self, c, env):
+        """The account `payer` names, one of a struct of accounts too."""
+        name = "".join(c["payer"].split())
+        if name not in env["accounts"]:
+            raise Unsupported(f"payer = {c['payer']}")
+        return env["accounts"][name]
+
     def as_seed(self, s, env, pre):
-        return self.seed_of(Parser(s).parse(), env, pre)
+        return self.seed_of(self.parsed(s, env), env, pre)
 
     def seed_of(self, e, env, pre):
         x, kd = self.lower(e, env, pre)
@@ -3808,7 +3869,7 @@ class Gen:
         try:
             test = f"(← keyIs ({ptr}) {' '.join(hx(x) for x in self.key_const(expr))})"
         except Unsupported:
-            x, kd = self.lower(Parser(expr).parse(), env, pre)
+            x, kd = self.lower(self.parsed(expr, env), env, pre)
             if kd != "key":
                 raise
             test = f"(← pubkeyEq ({ptr}) {x})"
@@ -3879,13 +3940,13 @@ class Gen:
                 fail = self.user_err(c["error"])
             pre = []
             try:
-                x, kd = self.lower(Parser(c["expr"]).parse(), env, pre, want="bool")
+                x, kd = self.lower(self.parsed(c["expr"], env), env, pre, want="bool")
                 if kd != "bool":
                     raise Unsupported(f"a constraint of kind {kd}")
                 body = pre + [f"  SolanaM.require {x} {fail}"]
             except Unsupported as ex:
-                hn = f"hole{camel(ixn)}{camel(name)}{len(self.holes)}"
-                self.holes.append({"name": hn, "instruction": ixn, "account": name, "expr": c["expr"], "why": str(ex)})
+                hn = f"hole{camel(ixn)}{camel(self.at + name)}{len(self.holes)}"
+                self.holes.append({"name": hn, "instruction": ixn, "account": self.at + name, "expr": c["expr"], "why": str(ex)})
                 body = [f"  SolanaM.require (← {hn} ctx progId) {fail}"]
             return self.check(ixn, name, "raw", "constraintRaw", body)
         if k == "rent_exempt":
@@ -3953,20 +4014,20 @@ class Gen:
             if self.prof_name == "0.14":
                 raise Unsupported("realloc in 0.14")
             pre = []
-            sp, _ = self.lower(Parser(c["space"]).parse(), env, pre)
-            payer = env["accounts"][c["payer"]]
+            sp, _ = self.lower(self.parsed(c["space"], env), env, pre)
+            payer = self.payer(c, env)
             run = f"  {self.p['realloc_fn']} {env['system']} {payer} {a}"
             cells = env["resized"]
-            if name not in cells:
+            if a not in cells:
                 return self.check(ixn, name, "realloc", "accountReallocExceedsLimit/…", pre + [f"{run} ({sp})"])
             # several `realloc` fields: not again the account an earlier one resized
             once = []
-            for o in list(cells)[:list(cells).index(name)]:
-                env["opened"].add(o)  # its cell is 0 when it is `None`
+            for o in list(cells)[:list(cells).index(a)]:
+                env["opened"] |= {n for n, x in env["accounts"].items() if x == o}  # its cell is 0 when it is `None`
                 once += [f"  if (← loadU64 ctx {cells[o]}) == 1 then",
-                         f"    requireA (!(← pubkeyEq (AccountView.keyPtr {a}) (AccountView.keyPtr {env['accounts'][o]}))) {self.err('accountDuplicateReallocs')}"]
+                         f"    requireA (!(← pubkeyEq (AccountView.keyPtr {a}) (AccountView.keyPtr {o}))) {self.err('accountDuplicateReallocs')}"]
             return self.check(ixn, name, "realloc", "accountDuplicateReallocs/accountReallocExceedsLimit/…", once + pre + [
-                f"  let space := {sp}", f"  storeU64 ctx {cells[name]} (if (← AccountView.dataLen {a}) == space then 0 else 1)", f"{run} space"])
+                f"  let space := {sp}", f"  storeU64 ctx {cells[a]} (if (← AccountView.dataLen {a}) == space then 0 else 1)", f"{run} space"])
         if k == "seeds":
             pre = []
             seeds = c["list"]
@@ -3987,7 +4048,7 @@ class Gen:
                 lines.append(f"  seedAt sd {i} {p} {ln}")
             pda = f"(sd + {16 * (n + 1)})"
             if bump is not None:
-                bx, _ = self.lower(Parser(bump).parse(), env, lines)
+                bx, _ = self.lower(self.parsed(bump, env), env, lines)
                 # `Pubkey::create_program_address` tests the lengths itself; the syscall would abort
                 lines += [f"  requireA ({ln} <= 32) {self.err('constraintSeeds')}" for _, ln in parts if not ln.isdigit() or int(ln) > 32]
                 lines += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 ({bx}).toUInt8",
@@ -4018,7 +4079,7 @@ class Gen:
                 continue
             there, pre = self.given(ixn, f, env, args[arg]), []
             if arg == "decimals":
-                x, kd = self.lower(Parser(args[arg]).parse(), env, pre)
+                x, kd = self.lower(self.parsed(args[arg], env), env, pre)
                 if kd != "u64" or getattr(x, "ty", None) not in (None, "u8"):
                     raise Unsupported(f"mint::decimals = {args[arg]}")
                 x = f"({x})"
@@ -4048,7 +4109,7 @@ class Gen:
                        f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
         cmp = [f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}"]
         if sd.get("bump"):
-            bx, _ = self.lower(Parser(sd["bump"]).parse(), env, cmp)
+            bx, _ = self.lower(self.parsed(sd["bump"], env), env, cmp)
             cmp.append(f"  requireA (bump.toUInt64 == ({bx})) {self.err('constraintSeeds')}")
         out += self.check(ixn, name, "init-seeds", "constraintSeeds", cmp)
         out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
@@ -4074,18 +4135,18 @@ class Gen:
         if not rt and not bare:
             raise Unsupported(f"init of {f['kind']}<{f['inner']}>")
         init_fn = self.p["init_fn"]
-        payer = env["accounts"][c["payer"]]
+        payer = self.payer(c, env)
         there = self.given(ixn, f, env, "system_program")
         out, signer = self.init_seeds(ixn, f, c, a, env)
         if not c.get("space"):
             raise Unsupported("init without space")
         pre = []
-        sp, _ = self.lower(Parser(c["space"]).parse(), env, pre)
+        sp, _ = self.lower(self.parsed(c["space"], env), env, pre)
         out += there + pre + [f"  let space := {sp}"]
         paid = self.given(ixn, f, env, c["payer"])
         owner = "progId"
         if c["args"].get("owner"):
-            owner, kd = self.lower(Parser(c["args"]["owner"]).parse(), env, out)
+            owner, kd = self.lower(self.parsed(c["args"]["owner"], env), env, out)
             if kd != "key":
                 raise Unsupported(f"init with owner = {c['args']['owner']}")
         # `try_from_unchecked` of the new account: `&data[8..]` panics (`chkAcc` has its own test)
@@ -4114,14 +4175,14 @@ class Gen:
     def acct_ref(self, expr, env, pre=None):
         """The account `expr` names; without `pre`, one that no statement has to open first."""
         lines = [] if pre is None else pre
-        x, kd = self.lower(Parser(expr).parse(), env, lines)
+        x, kd = self.lower(self.parsed(expr, env), env, lines)
         if kd != "acct" or pre is None and lines:
             raise Unsupported(f"account reference {expr}")
         return x
 
     def key_ref(self, expr, env, pre):
         """What `expr.key()` reads: the account `expr` names, or a view of the key the accounts hold."""
-        x, kd = self.lower(Parser(expr).parse(), env, pre)
+        x, kd = self.lower(self.parsed(expr, env), env, pre)
         if kd not in ("acct", "key"):
             raise Unsupported(f"account reference {expr}")
         return x if kd == "acct" else f"(keyView {x})"
@@ -4151,7 +4212,7 @@ class Gen:
         if c["args"].get("token_program") and self.p.get("ata_classic_derivation"):
             raise Unsupported("associated_token::token_program in 0.28 (address derived with the classic Token id)")
         there, paid = self.token_init_given(ixn, f, c, env)
-        payer, wallet, mint = env["accounts"][c["payer"]], self.acct_ref(c["args"]["authority"], env), self.acct_ref(c["args"]["mint"], env)
+        payer, wallet, mint = self.payer(c, env), self.acct_ref(c["args"]["authority"], env), self.acct_ref(c["args"]["mint"], env)
         tok = self.tok_program(c, env)
         create = f"ataCreate {env['ata_program']} {payer} {a} {wallet} {mint} {env['system']} {tok} 0 0 0"
         if c["if_needed"]:
@@ -4175,7 +4236,7 @@ class Gen:
         `init_if_needed`, its mint, its owner and its program."""
         name, args = f["name"], c["args"]
         there, paid = self.token_init_given(ixn, f, c, env)
-        payer = env["accounts"][c["payer"]]
+        payer = self.payer(c, env)
         tok = self.tok_program(c, env)
         auth, mint = self.acct_ref(args["authority"], env), self.acct_ref(args["mint"], env)
         out, signer = self.init_seeds(ixn, f, c, a, env)
@@ -4202,11 +4263,11 @@ class Gen:
         `try_from_unchecked`, then, for `init_if_needed`, the authorities, the decimals and the program."""
         args = c["args"]
         there, paid = self.token_init_given(ixn, f, c, env)
-        payer = env["accounts"][c["payer"]]
+        payer = self.payer(c, env)
         tok = self.tok_program(c, env)
         out, signer = self.init_seeds(ixn, f, c, a, env)
         make = [*paid, f"  {self.p['init_fn']} {env['system']} {payer} {a} 82 (AccountView.keyPtr {tok}) {signer}"]
-        dec, kd = self.lower(Parser(args["decimals"]).parse(), env, make)
+        dec, kd = self.lower(self.parsed(args["decimals"], env), env, make)
         if kd != "u64" or getattr(dec, "ty", None) not in (None, "u8"):
             raise Unsupported(f"mint::decimals = {args['decimals']}")
         auth = self.key_ref(args["authority"], env, make)
@@ -4222,7 +4283,7 @@ class Gen:
     def field_fn(self, n, f, lines):
         """`con<Ix>_<field> ctx progId`: one field's constraints, its accounts read back from the
         context. When every statement is a read-only check, a theorem says what success implies."""
-        name = f"con{n}_{f['name']}"
+        name = f"con{n}_{self.at}{f['name']}"
         used = sorted({int(x) for x in re.findall(r"\ba(\d+)\b", "\n".join(lines))})
         hdr = [f"  let a{i} ← loadU64 ctx {8 * i}" for i in used]
         if re.search(r"\bsysv\b", "\n".join(lines)):
@@ -4230,7 +4291,7 @@ class Gen:
             hdr += ["  let sysv ← stackAlloc 40", "  memset sysv 0 40"]
         body = hoisted(hdr + lines)
         self.field_fns.append((name, body))
-        return name, [f"/-- `{f['name']}`: its constraints, in codegen order. -/",
+        return name, [f"/-- `{self.at}{f['name']}`: its constraints, in codegen order. -/",
                       f"@[noinline] def {name} (ctx progId : Ptr) : SolanaM Unit := do"] + body + [""]
 
     def proofs_lean(self):
@@ -4345,33 +4406,28 @@ class Gen:
             return f["inner"]
         return None
 
-    def validate_ix(self, ix):
-        n = camel(ix["name"])
-        acc = self.m["accounts"][ix["accounts"]]
-        lay, _ = self.ctx_layout(ix)
-        env = {"accounts": {}, "records": {}, "args": {}, "bumps": {}, "resized": {}, "fields": acc["fields"],
-               "optional": {f["name"] for f in acc["fields"] if f.get("optional")}, "opened": set()}
+    def scope_env(self, ix, scope, lay, resized, taken):
+        """What the constraints of a struct of accounts can name. `taken`: the arguments the structs around it decoded."""
+        env = {"accounts": {f["name"]: f["view"] for f in scope["named"]}, "records": {}, "args": {}, "bumps": {}, "resized": resized, "fields": scope["named"],
+               "structs": scope["structs"], "optional": {f["name"] for f in scope["named"] if f.get("optional")}, "opened": set()}
         if env["optional"] and self.prof_name == "0.14":
-            raise Unsupported(f"optional account in {ix['accounts']} (0.14)")
-        for i, f in enumerate(acc["fields"]):
-            env["accounts"][f["name"]] = f"a{i}"
+            raise Unsupported(f"optional account in {scope['struct']} (0.14)")
+        for f in scope["named"]:
             rt = self.record_type(f)
             if rt:
-                env["records"][f["name"]] = (rt, lay[f["name"] + "Rec"])
-            if "bump_" + f["name"] in lay:
-                env["bumps"][f["name"]] = lay["bump_" + f["name"]]
-            if "resized_" + f["name"] in lay:
-                env["resized"][f["name"]] = lay["resized_" + f["name"]]
+                env["records"][f["name"]] = (rt, lay[f["cell"] + "Rec"])
+            if "bump_" + f["cell"] in lay:
+                env["bumps"][f["name"]] = lay["bump_" + f["cell"]]
         # `#[instruction(...)]` decodes the leading arguments by position, under names of its own: the
-        # only ones the constraints see
-        seen = acc.get("ix_args") or []
-        if len(seen) > len(ix["args"]):
-            raise Unsupported(f"#[instruction(..)] of `{ix['accounts']}` reads {len(seen)} arguments, `{ix['name']}` has {len(ix['args'])}")
-        for a2, a in zip(seen, ix["args"]):
+        # only ones the constraints see. A struct in another goes on where that one's stop (solana-foundation/anchor#2942)
+        seen, left = scope["ix_args"], ix["args"][taken:]
+        if len(seen) > len(left):
+            raise Unsupported(f"#[instruction(..)] of `{scope['struct']}` reads {len(seen)} arguments, `{ix['name']}` has {len(left)}" + (" after those of the struct around it" if taken else ""))
+        for a2, a in zip(seen, left):
             if a2["ty"].replace(" ", "") != a["ty"].replace(" ", ""):
-                raise Unsupported(f"#[instruction({a2['name']}: {a2['ty']})] of `{ix['accounts']}` reads `{ix['name']}`'s `{a['name']}: {a['ty']}`")
+                raise Unsupported(f"#[instruction({a2['name']}: {a2['ty']})] of `{scope['struct']}` reads `{ix['name']}`'s `{a['name']}: {a['ty']}`")
             env["args"][a2["name"]] = (lay["arg_" + a["name"]], parse_ty(a["ty"]))
-        env["system"] = next((env["accounts"][f["name"]] for f in acc["fields"] if f["kind"] == "Program" and f["inner"] == "System"), "0")
+        env["system"] = next((f["view"] for f in scope["own"] if f["kind"] == "Program" and f["inner"] == "System"), "0")
         if self.p.get("program_default_id_unchecked") and env["system"] != "0":
             # 1.0.0–1.0.1 accept any executable account as `Program<System>`, and the System CPIs
             # name the System program's id, not the account's key: a view whose key is that id
@@ -4379,6 +4435,87 @@ class Gen:
         # `init` names them so, whatever the other programs of the context
         env["token_program"] = env["accounts"].get("token_program", "0")
         env["ata_program"] = env["accounts"].get("associated_token_program", "0")
+        return env
+
+    def dup_keys(self, scope):
+        """The accounts no two of which may be the same: `mut`, and written back by `exit`."""
+        return [f for f in scope["own"] if any(c["kind"] == "mut" for c in f["constraints"])
+                and not any(c["kind"] == "dup" for c in f["constraints"])
+                and not any(c["kind"] == "init" and not c["if_needed"] for c in f["constraints"])
+                and f["kind"] in ("Account", "InterfaceAccount", "LazyAccount", "Migration")] + [f for x in scope["within"].values() for f in self.dup_keys(x)]
+
+    def try_accounts(self, ix, scope, lay, resized, pre_defs, taken=0):
+        """`<struct>::try_accounts`. A struct in it goes through the whole of its own before the next field."""
+        n, self.at = camel(ix["name"]), scope["at"]
+        env, L = self.scope_env(ix, scope, lay, resized, taken), []
+        is_init = lambda f: any(c["kind"] == "init" for c in f["constraints"])
+        is_zero = lambda f: any(c["kind"] == "zeroed" for c in f["constraints"])
+
+        def if_some(f, lines, none=()):
+            """What only an account that is there goes through."""
+            if not f.get("optional") or all(x.strip().startswith("--") for x in lines):
+                return lines
+            return [f"  if {f['view']} != 0 then", *("  " + x for x in lines), *none]
+
+        # 1. deserialization, in field order
+        own = {f["name"]: f for f in scope["own"]}
+        for f in scope["fields"]:
+            if f["name"] in scope["within"]:
+                L.append(f"  -- {self.at}{f['name']}: {f['inner']}")
+                L += self.try_accounts(ix, scope["within"][f["name"]], lay, resized, pre_defs, taken + len(scope["ix_args"]))
+                self.at = scope["at"]
+                continue
+            f = own[f["name"]]
+            a = f["view"]
+            L.append(f"  -- {f['cell']}: {'optional ' if f.get('optional') else ''}{f['kind']}{'<' + f['inner'] + '>' if f['inner'] else ''}")
+            if f.get("optional"):
+                L.append(f"  let {a} ← nextAccOpt{'Missing' if self.m.get('missing_optionals') else ''} w progId")
+            elif is_init(f) or is_zero(f):
+                L.append(f"  let {a} ← {self.p['next_raw']}")
+            else:
+                L.append(f"  let {a} ← {self.p['next']}")
+            L.append(f"  storeU64 ctx {lay[f['cell']]} {a}")
+            if not (is_init(f) or is_zero(f)):
+                L += if_some(f, self.deser(n, f, a, env))
+
+        # 2. init fields' constraints, 3. duplicate mutable accounts, 4. the other fields' constraints
+        # (each field's constraints are a function of their own: `con<Ix>_<field>`, see `field_fn`)
+        def field_constraints(f):
+            lines = []
+            for c in f["constraints"]:
+                if f["kind"] == "Composite" and c["kind"] != "raw":
+                    raise Unsupported(f"{c['kind']} of the struct of accounts `{f['name']}`")
+                lines += self.constraint(n, f, c, f.get("view"), env)
+            if not any(not x.strip().startswith("--") for x in lines):
+                return lines  # nothing but comments (dropped checks)
+            fname, fdef = self.field_fn(n, f, lines)
+            pre_defs.extend(fdef)
+            unset = ["  else", f"    storeU64 ctx {resized[f['view']]} 0"] if f.get("view") in resized else []
+            return if_some(f, [f"  {fname} ctx progId"], unset)
+
+        for f in scope["own"]:
+            if is_init(f):
+                L += field_constraints(f)
+        cand = self.dup_keys(scope) if self.p["dup_check"] else []
+        if len(cand) > 1:
+            L += [f"  let dups ← stackAlloc {8 * len(cand)}"]
+            count = len(cand)
+            if any(f.get("optional") for f in cand):
+                L += [f"  let some{i + 1} ← pushSome dups {f'some{i}' if i else 0} {f['view']}" for i, f in enumerate(cand)]
+                count = f"some{count}"
+            else:
+                L += [f"  storeU64 dups {8 * i} {f['view']}" for i, f in enumerate(cand)]
+            L += self.check(n, "*", "dup-mut", "constraintDuplicateMutableAccount",
+                            f"  chkNoDupMutArr dups {count}")
+        for f in scope["fields"]:
+            if not is_init(f):
+                L += field_constraints(own.get(f["name"], f))
+        return L
+
+    def validate_ix(self, ix):
+        n = camel(ix["name"])
+        lay, _ = self.ctx_layout(ix)
+        scope = self.scope(ix["accounts"])
         L = [f"/-- `{ix['name']}`: arguments, then `{ix['accounts']}::try_accounts`. -/",
              f"@[noinline] def validate{n} (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do"]
         # arguments
@@ -4388,65 +4525,8 @@ class Gen:
             for a in ix["args"]:
                 L += self.read_lines(parse_ty(a["ty"]), "r", f"ctx + {lay['arg_' + a['name']]}", a["name"])
         L += ["  let w := heapWalker", "  walkInitCap w input walkCap"]
-        fields = acc["fields"]
-        is_init = lambda f: any(c["kind"] == "init" for c in f["constraints"])
-        is_zero = lambda f: any(c["kind"] == "zeroed" for c in f["constraints"])
-
-        def if_some(f, lines, none=()):
-            """What only an account that is there goes through."""
-            if not f.get("optional") or all(x.strip().startswith("--") for x in lines):
-                return lines
-            return [f"  if {env['accounts'][f['name']]} != 0 then", *("  " + x for x in lines), *none]
-
-        # 1. deserialization, in field order
-        for i, f in enumerate(fields):
-            a = env["accounts"][f["name"]]
-            L.append(f"  -- {f['name']}: {'optional ' if f.get('optional') else ''}{f['kind']}{'<' + f['inner'] + '>' if f['inner'] else ''}")
-            if f.get("optional"):
-                L.append(f"  let {a} ← nextAccOpt{'Missing' if self.m.get('missing_optionals') else ''} w progId")
-            elif is_init(f) or is_zero(f):
-                L.append(f"  let {a} ← {self.p['next_raw']}")
-            else:
-                L.append(f"  let {a} ← {self.p['next']}")
-            L.append(f"  storeU64 ctx {lay[f['name']]} {a}")
-            if not (is_init(f) or is_zero(f)):
-                L += if_some(f, self.deser(n, f, a, env))
-        # 2. init fields' constraints, 3. duplicate mutable accounts, 4. the other fields' constraints
-        # (each field's constraints are a function of their own: `con<Ix>_<field>`, see `field_fn`)
         pre_defs = []
-
-        def field_constraints(f):
-            lines = []
-            for c in f["constraints"]:
-                lines += self.constraint(n, f, c, env["accounts"][f["name"]], env)
-            if not any(not x.strip().startswith("--") for x in lines):
-                return lines  # nothing but comments (dropped checks)
-            fname, fdef = self.field_fn(n, f, lines)
-            pre_defs.extend(fdef)
-            unset = ["  else", f"    storeU64 ctx {env['resized'][f['name']]} 0"] if f["name"] in env["resized"] else []
-            return if_some(f, [f"  {fname} ctx progId"], unset)
-
-        for f in fields:
-            if is_init(f):
-                L += field_constraints(f)
-        if self.p["dup_check"]:
-            cand = [f for f in fields if any(c["kind"] == "mut" for c in f["constraints"])
-                    and not any(c["kind"] == "dup" for c in f["constraints"])
-                    and not any(c["kind"] == "init" and not c["if_needed"] for c in f["constraints"])
-                    and f["kind"] in ("Account", "InterfaceAccount", "LazyAccount", "Migration")]
-            if len(cand) > 1:
-                L += [f"  let dups ← stackAlloc {8 * len(cand)}"]
-                count = len(cand)
-                if any(f.get("optional") for f in cand):
-                    L += [f"  let some{i + 1} ← pushSome dups {f'some{i}' if i else 0} {env['accounts'][f['name']]}" for i, f in enumerate(cand)]
-                    count = f"some{count}"
-                else:
-                    L += [f"  storeU64 dups {8 * i} {env['accounts'][f['name']]}" for i, f in enumerate(cand)]
-                L += self.check(n, "*", "dup-mut", "constraintDuplicateMutableAccount",
-                                f"  chkNoDupMutArr dups {count}")
-        for f in fields:
-            if not is_init(f):
-                L += field_constraints(f)
+        L += self.try_accounts(ix, scope, lay, {f["view"]: lay["resized_" + f["cell"]] for f in self.resized(scope) if "resized_" + f["cell"] in lay}, pre_defs)
         L.append("")
         L = pre_defs + L
         # exit: re-serialize every `mut` / `init` record, in field order. From Anchor 0.27,
@@ -4454,24 +4534,26 @@ class Gen:
         L.append(f"/-- `{ix['accounts']}::exit`: serialize every mutable account record, in field order. -/")
         L.append(f"@[noinline] def exit{n} (ctx : Ptr) : SolanaM Unit := do")
         ex = []
-        for f in fields:
+        optional = {f["cell"] for f in scope["accounts"] if f.get("optional")}
+        for f in scope["accounts"]:
             rt = self.record_type(f) or self.loader(f)
             close = next((c for c in f["constraints"] if c["kind"] == "close"), None)
             if close:
-                if close["sol_dest"] in env["optional"]:  # tested even when nothing is to be closed
-                    ex.append(f"  requireA ((← loadU64 ctx {lay[close['sol_dest']]}) != 0) {self.err('constraintAccountIsNone')}")
+                dest = f["at"] + close["sol_dest"]
+                if dest in optional:  # tested even when nothing is to be closed
+                    ex.append(f"  requireA ((← loadU64 ctx {lay[dest]}) != 0) {self.err('constraintAccountIsNone')}")
                 if f.get("optional"):
-                    ex.append(f"  if (← loadU64 ctx {lay[f['name']]}) != 0 then")
-                ex.append(f"  {'  ' if f.get('optional') else ''}{self.p['close_fn']} (← loadU64 ctx {lay[f['name']]}) (← loadU64 ctx {lay[close['sol_dest']]})")
+                    ex.append(f"  if (← loadU64 ctx {lay[f['cell']]}) != 0 then")
+                ex.append(f"  {'  ' if f.get('optional') else ''}{self.p['close_fn']} (← loadU64 ctx {lay[f['cell']]}) (← loadU64 ctx {lay[dest]})")
             elif rt and self.T.defs[rt].get("attr") != "builtin" and not self.owner(rt) and any(c["kind"] in ("mut", "init", "zeroed") for c in f["constraints"]):
                 if self.prof_name == "0.14":
-                    ex.append(f"  {rt}.exit (← loadU64 ctx {lay[f['name']]}) (ctx + {lay[f['name'] + 'Rec']})")
+                    ex.append(f"  {rt}.exit (← loadU64 ctx {lay[f['cell']]}) (ctx + {lay[f['cell'] + 'Rec']})")
                 else:
                     v = f"a{len(ex)}"
-                    ex.append(f"  let {v} ← loadU64 ctx {lay[f['name']]}")
+                    ex.append(f"  let {v} ← loadU64 ctx {lay[f['cell']]}")
                     if f.get("optional"):
                         ex.append(f"  if {v} != 0 then")
-                    ex.append(f"  {'  ' if f.get('optional') else ''}if !(← anchorIsClosed {v}) then {rt}.exit {v}" + ("" if self.loader(f) else f" (ctx + {lay[f['name'] + 'Rec']})"))
+                    ex.append(f"  {'  ' if f.get('optional') else ''}if !(← anchorIsClosed {v}) then {rt}.exit {v}" + ("" if self.loader(f) else f" (ctx + {lay[f['cell'] + 'Rec']})"))
         L += ex or ["  pure ()"]
         L.append("")
         return L

@@ -41,6 +41,8 @@ members = [
     "mut_error",
     "named_values",
     "named_values_032",
+    "nested_accounts",
+    "nested_accounts_032",
     "nested_values",
     "no_log_ix_name",
     "number_fns",

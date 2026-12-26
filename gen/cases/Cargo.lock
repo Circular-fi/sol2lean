@@ -1958,6 +1958,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nested_accounts"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 1.2.2",
+ "bytemuck",
+]
+
+[[package]]
+name = "nested_accounts_032"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 0.32.1",
+ "bytemuck",
+]
+
+[[package]]
 name = "nested_values"
 version = "0.1.0"
 dependencies = [

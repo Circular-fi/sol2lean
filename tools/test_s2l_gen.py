@@ -803,6 +803,38 @@ class Refusals(unittest.TestCase):
         self.assertEqual(size({"Text::INIT_SPACE": {"ty": "usize", "expr": "4 + 3"}}), 25)
         self.refused("INIT_SPACE", size, {})
 
+    def test_nested_accounts(self):
+        raw = lambda e: {"kind": "raw", "expr": e, "error": None}
+        f = lambda name, kind, inner=None, *cs, **more: {"name": name, "kind": kind, "inner": inner, "boxed": False, "optional": False, "constraints": list(cs), **more}
+        s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "n", "ty": "u64"}], "variants": None}
+
+        def of(outer, inner=(f("s", "Account", "S"),), args=((), (), ()), anchor="1.2.2", type="Pay", **more):
+            of_ix, of_outer, of_inner = ([dict(zip(("name", "ty"), x.split(": "))) for x in y] for y in args)
+            return program([], anchor, types=[s], instructions=[{"name": "go", "args": of_ix, "accounts": "Go"}], accounts={
+                "Go": {"ix_args": of_outer, "fields": [f("pay", "Composite", type), *outer]}, "Pay": {"ix_args": of_inner, "fields": list(inner)}}, **more).validate_lean()
+        # the accounts of the struct, then its constraints, then what follows it
+        lean = of([f("last", "Signer")], [f("s", "Account", "S", raw("s.n > 1")), f("t", "UncheckedAccount")])
+        at = [lean.index(x) for x in ("storeU64 ctx 0 a0", "storeU64 ctx 8 a1", "  conGo_pay_s ctx progId", "chkSigner a2")]
+        self.assertEqual(at, sorted(at))
+        self.assertIn("-- check Go.pay_s.raw", lean)
+        self.assertIn("SolanaM.require ((← loadU64 ctx (16 + 0)) == 2)", of([f("last", "Signer", None, raw("pay.s.n == 2"))]))
+        # its arguments are those that follow the arguments of the struct around it
+        some = ["a: u64", "b: u8", "c: u16"]
+        test = (f("s", "Account", "S", raw("s.n == x as u64")),)
+        for outer, inner, cell in (([], ["x: u64"], 16), (["n: u64"], ["x: u8"], 24), (["n: u64", "m: u8"], ["x: u16"], 32)):
+            self.assertIn(f"== (← loadU64 ctx {cell})", of([], test, (some, outer, inner)))
+        self.refused("reads `go`'s `b: u8`", of, [], test, (some, ["n: u64"], ["x: u64"]))
+        self.refused("has 0 after those of the struct around it", of, [], test, (some, some, ["x: u64"]))
+        # what is not one of its accounts, or is hidden
+        hidden = of([f("x", "Signer", None, raw("s.n == 2")), f("y", "Signer", None, raw("Some(1u64).map_or(true, |pay| pay.s == 1)"))])
+        self.assertEqual(hidden.count("(← holeGo"), 2)
+        self.refused("two accounts of `Go` would be `pay_s`", of, [f("pay_s", "Signer")])
+        self.refused("accounts struct Other", of, [], type="Other")
+        self.refused("type another_crate::Pay of another crate", of, [], type="another_crate::Pay", modules=["pay"])
+        self.assertIn("conGo", of([], test, (some, [], ["x: u64"]), type="crate::pay::Pay"))
+        self.refused("(0.14)", of, [], anchor="0.14.0")
+        self.refused("signer of the struct of accounts `more`", of, [f("more", "Composite", "Pay", {"kind": "signer", "error": None})])
+
     def test_no_instruction(self):
         self.refused("not a program", lambda: with_features("1.2.2", instructions=[]).validate_lean())
 
