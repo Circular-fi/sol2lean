@@ -54,6 +54,8 @@ members = [
     "seed_width",
     "signed_ints",
     "signer_error",
+    "token_constraints",
+    "token_constraints_031",
     "tuple_field",
     "wide_ints",
     "wrapping_arith",

@@ -15,6 +15,10 @@ pub struct Model {
     /// The version of `anchor-syn` in that lock, which writes the program's code, when it is another.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor_syn: Option<String>,
+    /// The Token-2022 crate anchor-spl uses in that lock and its version, when an `init` creates a
+    /// token account: its extensions decide the account's size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_2022: Option<String>,
     /// Whether `+ - *` panic on overflow in the release build (`overflow-checks` of the workspace's
     /// profile; they wrap otherwise). `None`: set in a way the model builder does not read.
     pub overflow_checks: Option<bool>,

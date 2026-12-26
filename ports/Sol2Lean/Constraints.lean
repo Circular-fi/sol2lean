@@ -47,6 +47,40 @@ namespace Sol2Lean
   chkMut acc
   chkRentExempt acc
 
+/-- What a constraint reads of `x.key()` when `x` is a stored `Pubkey`, not an account: a view of
+    which only the key may be read. -/
+@[inline] def keyView (key : Ptr) : AccountView := key - ABI.accKeyOffset
+
+theorem keyPtr_keyView (key : Ptr) : AccountView.keyPtr (keyView key) = key := by
+  simp [AccountView.keyPtr, keyView]
+
+/-- `associated_token::token_program = tok` (`ConstraintAssociatedTokenTokenProgram`): the first check of
+    `chkAssociated`, alone for when an operand after it can fail. -/
+@[noinline] def chkAssociatedProgram (acc tok : AccountView) : SolanaM Unit := do
+  requireA (← pubkeyEq (AccountView.ownerPtr acc) (AccountView.keyPtr tok)) AErr.constraintAssociatedTokenTokenProgram
+
+/-- `mint::decimals = d` (`ConstraintMintDecimals`). -/
+@[noinline] def chkMintDecimals (mint : AccountView) (d : UInt64) : SolanaM Unit := do
+  requireA ((← mintDecimals mint).toUInt64 == d) AErr.constraintMintDecimals
+
+/-- The `COption<Pubkey>` at `off` of a mint's data is `Some(key)`. -/
+@[noinline] def mintKeyIs (mint : AccountView) (off : UInt64) (key : Ptr) : SolanaM Bool := do
+  if (← AccountView.readDataU32 mint off) != 1 then return false
+  pubkeyEq (AccountView.dataPtr mint + (off + 4)) key
+
+/-- `mint::authority = authority` (`ConstraintMintMintAuthority`). -/
+@[noinline] def chkMintAuthority (mint authority : AccountView) : SolanaM Unit := do
+  requireA (← mintKeyIs mint 0 (AccountView.keyPtr authority)) AErr.constraintMintMintAuthority
+
+/-- `mint::freeze_authority = authority` (`ConstraintMintFreezeAuthority`). -/
+@[noinline] def chkMintFreezeAuthority (mint authority : AccountView) : SolanaM Unit := do
+  requireA (← mintKeyIs mint 46 (AccountView.keyPtr authority)) AErr.constraintMintFreezeAuthority
+
+/-- `init_if_needed` of a mint without `mint::freeze_authority`: it has none
+    (`ConstraintMintFreezeAuthority`). -/
+@[noinline] def chkMintNoFreezeAuthority (mint : AccountView) : SolanaM Unit := do
+  requireA ((← AccountView.readDataU32 mint 46) == 0) AErr.constraintMintFreezeAuthority
+
 /-- `mint::token_program = tok`: the mint's owner is `tok` (`ConstraintMintTokenProgram`). -/
 @[noinline] def chkMintTokenProgram (mint tok : AccountView) : SolanaM Unit := do
   requireA (← pubkeyEq (AccountView.ownerPtr mint) (AccountView.keyPtr tok)) AErr.constraintMintTokenProgram
@@ -119,36 +153,48 @@ def tok22PadZero (d i : UInt64) (fuel : UInt64) : SolanaM Bool := do
 termination_by fuel.toNat
 decreasing_by all_goals exact fuel_dec h
 
-/-- A Token-2022 mint's TLV entries from offset `i` of its `n` bytes at `d` (spl-token-2022 8.0.1
-    `get_tlv_data_info`: stop at fewer than 2 bytes or at type 0; an unknown type, a cut length or
-    a value past the end is `InvalidAccountData`). Returns the account extensions they require
-    (`get_required_init_account_extensions`) as bits: 1 TransferFeeAmount, 2 NonTransferableAccount,
+/-- The last extension type Token-2022's crate knows. `v`: its version, `100 * major + minor`, and
+    1000 more for `spl-token-2022-interface` (which anchor-spl uses from 1.0 on). -/
+@[inline] def tok22Last (v : UInt64) : UInt64 :=
+  if v < 6 then 12 else if v < 7 then 13 else if v < 8 then 18 else if v < 100 then 19
+  else if v < 600 then 23 else if v < 700 then 24 else if v < 1300 then 27 else 28
+
+/-- The account extensions that the mint extension `t` requires
+    (`get_required_init_account_extensions`), as bits: 1 TransferFeeAmount, 2 NonTransferableAccount,
     4 ImmutableOwner, 8 TransferHookAccount, 16 PausableAccount. -/
-def tok22MintRequired (d n i acc : UInt64) (fuel : UInt64) : SolanaM UInt64 := do
+@[inline] def tok22Required (t v : UInt64) : UInt64 :=
+  if t == 1 then 1
+  else if t == 9 then (if v < 6 then 0 else if v < 300 then 2 else 6)
+  else if t == 14 then 8 else if t == 26 then 16 else 0
+
+/-- A Token-2022 mint's TLV entries from offset `i` of its `n` bytes at `d` (`get_tlv_data_info`:
+    stop at fewer than 2 bytes, an error before 0.8, or at type 0; an unknown type, a cut length or
+    a value past the end is `InvalidAccountData`). Returns the account extensions they require. -/
+def tok22MintRequired (d n i acc v : UInt64) (fuel : UInt64) : SolanaM UInt64 := do
   if h : fuel = 0 then return acc
-  else if n < i + 2 then return acc
+  else if n < i + 2 then
+    SolanaM.require (n <= i || v >= 8) Err.invalidAccountData
+    return acc
   else
     let t := (← loadU16 d i).toUInt64
-    SolanaM.require (t <= 27) Err.invalidAccountData
+    SolanaM.require (t <= tok22Last v) Err.invalidAccountData
     if t == 0 then return acc
     else
       SolanaM.require (n >= i + 4) Err.invalidAccountData
       let l := (← loadU16 d (i + 2)).toUInt64
       SolanaM.require (i + 4 + l <= n) Err.invalidAccountData
-      let r : UInt64 :=
-        if t == 1 then 1 else if t == 9 then 6 else if t == 14 then 8 else if t == 26 then 16 else 0
-      tok22MintRequired d n (i + 4 + l) (acc ||| r) (fuel - 1)
+      tok22MintRequired d n (i + 4 + l) (acc ||| tok22Required t v) v (fuel - 1)
 termination_by fuel.toNat
 decreasing_by all_goals exact fuel_dec h
 
-/-- The space Anchor 0.29–0.32 gives a token account it creates for `mint`
+/-- The space Anchor gives a token account it creates for `mint`
     (`generate_get_token_account_space`): `TokenAccount::LEN` (165) unless the mint is owned by
     Token-2022; then `StateWithExtensions::<Mint>::unpack` (length, base state, padding, account
     type), the TLV entries, the account extensions they require, and
     `try_calculate_account_len::<Account>`: 165 with none, else 166 + 4 per extension + their
     values (TransferFeeAmount 8, TransferHookAccount 1), 357 in place of a multisig's 355.
-    Follows spl-token-2022 8.0.1. -/
-@[noinline] def tokAccountSpace (mint : AccountView) : SolanaM UInt64 := do
+    `v`: the version of Token-2022's crate, as in `tok22Last` (0.5–9.0, interface 1.0–4.0 read). -/
+@[noinline] def tokAccountSpace (mint : AccountView) (v : UInt64) : SolanaM UInt64 := do
   if !(← isToken2022Key (AccountView.ownerPtr mint)) then return 165
   let n ← AccountView.dataLen mint
   SolanaM.require (n >= 82 && n != 355) Err.invalidAccountData
@@ -156,10 +202,10 @@ decreasing_by all_goals exact fuel_dec h
   let ok ← unpackMintBase d
   SolanaM.require ok Err.uninitializedAccount
   if n == 82 then return 165
-  SolanaM.require (n > 166) Err.invalidAccountData
+  SolanaM.require (n > 166 || n == 166 && v >= 900) Err.invalidAccountData
   SolanaM.require (← tok22PadZero d 82 83) Err.invalidAccountData
   SolanaM.require ((← loadU8 d 165) == 1) Err.invalidAccountData
-  let req ← tok22MintRequired d n 166 0 n
+  let req ← tok22MintRequired d n 166 0 v n
   if req == 0 then return 165
   let bit (k : UInt64) : UInt64 := (req >>> k) &&& (1 : UInt64)
   let cnt : UInt64 := bit 0 + bit 1 + bit 2 + bit 3 + bit 4
@@ -167,28 +213,24 @@ decreasing_by all_goals exact fuel_dec h
   let total : UInt64 := 166 + 4 * cnt + vals
   return (if total == 355 then 357 else total)
 
-/-- `#[account(init, token::mint, token::authority)]` (Anchor 0.29–0.32): the account is created
-    owned by the token program `tok` (`CreateAccount` at 0 lamports; else
-    `TryingToInitPayerAsProgramAccount` if `payer == acc`, top-up, `Allocate`, `Assign`), with
-    `tokAccountSpace mint` evaluated where the codegen evaluates it, then `InitializeAccount3`. -/
+/-- `tokAccountSpace mint` as the `init` of a token account evaluates it: after
+    `TryingToInitPayerAsProgramAccount`, which `init` tests on an account that has lamports. -/
+@[inline] def newTokenSpace (payer acc mint : AccountView) (v : UInt64) : SolanaM UInt64 := do
+  if (← AccountView.lamports acc) != 0 then
+    requireA (!(← pubkeyEq (AccountView.keyPtr payer) (AccountView.keyPtr acc))) AErr.tryingToInitPayerAsProgramAccount
+  tokAccountSpace mint v
+
+/-- `#[account(init, token::mint, token::authority)]` (Anchor 0.27–1.2.1): the account is created
+    owned by the token program `tok` (`anchorInitAccount`), then `InitializeAccount3`. -/
 @[noinline] def anchorInitTokenAccount (sys payer acc mint tok : AccountView) (ownerPtr : UInt64)
-    (signers : UInt64) : SolanaM Unit := do
-  let nSig : UInt64 := if signers == 0 then 0 else 1
-  let tokId := AccountView.keyPtr tok
-  let cur ← AccountView.lamports acc
-  if cur == 0 then
-    let space ← tokAccountSpace mint
-    let minBal ← rentMinBalance space
-    sysCreateAccount sys payer acc minBal space tokId signers nSig
-  else
-    let same ← pubkeyEq (AccountView.keyPtr payer) (AccountView.keyPtr acc)
-    requireA (!same) AErr.tryingToInitPayerAsProgramAccount
-    let minBal ← rentMinBalance (← tokAccountSpace mint)
-    let want := if minBal == 0 then 1 else minBal
-    if want > cur then
-      sysTransfer sys payer acc (want - cur) 0 0
-    sysAllocate sys acc (← tokAccountSpace mint) signers nSig
-    sysAssign sys acc tokId signers nSig
+    (signers v : UInt64) : SolanaM Unit := do
+  anchorInitAccount sys payer acc (← newTokenSpace payer acc mint v) (AccountView.keyPtr tok) signers
+  tokInitializeAccount3 tok acc mint ownerPtr
+
+/-- `anchorInitTokenAccount` as Anchor 1.2.2 creates the account (`anchorInitAccountV1`). -/
+@[noinline] def anchorInitTokenAccountV1 (sys payer acc mint tok : AccountView) (ownerPtr : UInt64)
+    (signers v : UInt64) : SolanaM Unit := do
+  anchorInitAccountV1 sys payer acc (← newTokenSpace payer acc mint v) (AccountView.keyPtr tok) signers
   tokInitializeAccount3 tok acc mint ownerPtr
 
 /-- `#[account(close = dest)]` at exit (anchor-lang `common::close`): move all lamports to `dest`
@@ -270,7 +312,7 @@ decreasing_by
 @[noinline] def initMintPda (sys tok payer mint : AccountView) (decimals : UInt8) (authPtr signers : UInt64) :
     SolanaM Unit := do
   anchorInitAccountV1 sys payer mint 82 (AccountView.keyPtr tok) signers
-  tokInitializeMint2 tok mint decimals authPtr
+  tokInitializeMint2 tok mint decimals authPtr 0
   chkSplMint mint
   chkMut mint
   chkRentExempt mint

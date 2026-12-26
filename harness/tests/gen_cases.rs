@@ -23,6 +23,7 @@ const PID: &str = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap";
 /// The id of `other_crates/shared`.
 const THEIRS: &str = "SharedSharedSharedSharedSharedSharedSharedS";
 const TOKEN: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const PANIC: &str = "ProgramFailedToComplete";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[allow(dead_code)]
@@ -65,6 +66,10 @@ enum One {
     Pda(Vec<Vec<u8>>, Option<Vec<u8>>),
     /// owned by the program `THEIRS`, at the PDA of these seeds for it (none: at any address)
     Theirs(Vec<Vec<u8>>, Vec<u8>),
+    /// owned by this program, at this address
+    Owned(Address, Address, Vec<u8>),
+    /// System-owned, at this address, with these lamports
+    Funded(Address, u64),
     /// the account at this index, again
     Same(usize),
     /// a program, there
@@ -109,6 +114,11 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
         }
     }
     let k = Address::new_unique();
+    if let Acc::Several(list) = &c.acc {
+        for (k, lamports) in list.iter().filter_map(|x| if let One::Funded(k, n) = x { Some((*k, *n)) } else { None }) {
+            svm.set_account(k, Account { lamports, rent_epoch: u64::MAX, ..Default::default() }).unwrap();
+        }
+    }
     let mut place = |owner: Address, k: Address, data: &[u8]| {
         let lamports = svm.minimum_balance_for_rent_exemption(data.len()).max(10_000_000);
         svm.set_account(k, Account { lamports, data: data.to_vec(), owner, executable: false, rent_epoch: u64::MAX }).unwrap();
@@ -153,6 +163,8 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
                         let k = if seeds.is_empty() { Address::new_unique() } else { Address::find_program_address(&seeds, &theirs).0 };
                         AccountMeta::new(place(theirs, k, d), false)
                     }
+                    One::Owned(owner, k, d) => AccountMeta::new(place(*owner, *k, d), false),
+                    One::Funded(k, _) => AccountMeta::new(*k, false),
                     One::Same(i) => metas[*i].clone(),
                     One::Key(k) | One::Program(k) => AccountMeta::new_readonly(Address::from_str(k).unwrap(), false),
                     One::At(k) => AccountMeta::new_readonly(*k, false),
@@ -184,6 +196,168 @@ fn camel(s: &str) -> String {
     s.split('_').map(|p| p[..1].to_uppercase() + &p[1..]).collect()
 }
 
+/// token_constraints, with Anchor 1.2.2 and with 0.31.1.
+fn token_cases() -> Vec<Case> {
+    const TOKEN_2022: &str = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+    let key = |k: &str| Address::from_str(k).unwrap();
+    let (pid, spl, t22, me) = (key(PID), key(TOKEN), key(TOKEN_2022), payer().pubkey());
+    let [mint, auth, other] = [3, 4, 5].map(|b| Address::new_from_array([b; 32]));
+    let pda = |seed: &[u8]| Address::find_program_address(&[seed], &pid).0;
+    let ata = |wallet: Address, program: Address, mint: Address| Address::find_program_address(&[wallet.as_ref(), program.as_ref(), mint.as_ref()], &key("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")).0;
+    let config = |program: Address| One::State([&disc("account", "Config"), &[6][..], mint.as_ref(), auth.as_ref(), program.as_ref()].concat());
+    let some = |k: Option<Address>| k.map_or(vec![0; 36], |k| [&[1, 0, 0, 0], k.as_ref()].concat());
+    // SPL's layouts: a token account, a mint
+    let token = |mint: Address, owner: Address| [mint.as_ref(), owner.as_ref(), &[0; 44], &[1], &[0; 56]].concat();
+    let minted = |authority: Option<Address>, decimals: u8, freeze: Option<Address>| [&some(authority)[..], &[0; 8], &[decimals, 1], &some(freeze)].concat();
+    // a Token-2022 mint with extensions: the account type at 165, then a type, a length and a value for each
+    let extended = |tlv: &[(u16, usize)]| {
+        let entries = tlv.iter().flat_map(|(t, n)| [&t.to_le_bytes()[..], &(*n as u16).to_le_bytes(), &vec![0; *n]].concat());
+        [minted(Some(auth), 6, None), vec![0; 83], vec![1]].concat().into_iter().chain(entries).collect::<Vec<u8>>()
+    };
+    let any = |owner: Address, data: Vec<u8>| One::Owned(owner, Address::new_unique(), data);
+    let (yes, no) = (One::At, One::Absent);
+    let mut out = vec![];
+    for (krate, new) in [("token_constraints", true), ("token_constraints_031", false)] {
+        let mut c = |name: &'static str, what: &'static str, args: &[u8], list: Vec<One>, anchor: &'static str| {
+            out.push(Case { krate, ix: name, what, data: [&disc("global", name), args].concat(), acc: Acc::Several(list), anchor, expect: Equal })
+        };
+        for (what, conf, vault, program, wallet, at, anchor) in [
+            ("stored keys, Token", spl, (spl, mint, auth), spl, auth, ata(auth, spl, mint), "accepted"),
+            ("stored keys, Token-2022", t22, (t22, mint, auth), t22, auth, ata(auth, t22, mint), "accepted"),
+            ("another mint", spl, (spl, other, auth), spl, auth, ata(auth, spl, mint), "Custom(2014)"),
+            ("another owner and mint", spl, (spl, other, other), spl, auth, ata(auth, spl, mint), "Custom(2015)"),
+            ("another token program", t22, (spl, mint, auth), t22, auth, ata(auth, t22, mint), "Custom(2021)"),
+            ("ATA of another program", t22, (t22, mint, auth), spl, other, ata(auth, t22, mint), "Custom(2023)"),
+            ("ATA of another owner", spl, (spl, mint, auth), spl, other, ata(auth, spl, mint), "Custom(2015)"),
+            ("ATA of the other program", t22, (t22, mint, auth), t22, auth, ata(auth, spl, mint), "Custom(2009)"),
+        ] {
+            c("stored", what, &[], vec![config(conf), any(vault.0, token(vault.1, vault.2)), One::Owned(program, at, token(mint, wallet))], anchor);
+        }
+        let state = Address::new_unique();
+        for (what, at, a, b, decimals, authority, anchor) in [
+            ("classic", ata(auth, spl, mint), mint, auth, 6, Some(state), "accepted"),
+            ("classic, another ATA", ata(auth, t22, mint), mint, auth, 6, Some(state), "Custom(2009)"),
+            ("classic, token::mint alone", ata(auth, spl, mint), other, auth, 6, Some(state), "Custom(2014)"),
+            ("classic, token::authority alone", ata(auth, spl, mint), mint, other, 6, Some(state), "Custom(2015)"),
+            ("classic, mint::decimals", ata(auth, spl, mint), mint, auth, 5, None, "Custom(2018)"),
+            ("classic, mint::authority", ata(auth, spl, mint), mint, auth, 6, Some(auth), "Custom(2016)"),
+        ] {
+            let One::State(data) = config(spl) else { unreachable!() };
+            c("classic", what, &[], vec![One::Owned(pid, state, data), One::Owned(spl, at, token(mint, auth)), any(spl, token(a, other)), any(spl, token(other, b)), any(spl, minted(authority, decimals, None))], anchor);
+        }
+        for (what, decimals, a, b, program, anchor) in [
+            ("mint::…, all right", 9, (spl, minted(Some(other), 9, Some(auth))), Some(6), TOKEN, "accepted"),
+            ("mint::…, no second mint", 9, (t22, minted(Some(other), 9, Some(auth))), None, TOKEN_2022, "accepted"),
+            ("mint::…, the second's decimals", 9, (spl, minted(Some(other), 9, Some(auth))), Some(9), TOKEN, "Custom(2018)"),
+            ("mint::decimals first", 8, (spl, minted(None, 9, None)), None, TOKEN_2022, "Custom(2018)"),
+            ("then mint::authority, none", 9, (spl, minted(None, 9, None)), None, TOKEN_2022, "Custom(2016)"),
+            ("mint::authority, another", 9, (spl, minted(Some(auth), 9, None)), None, TOKEN_2022, "Custom(2016)"),
+            ("then mint::freeze_authority, none", 9, (spl, minted(Some(other), 9, None)), None, TOKEN_2022, "Custom(2017)"),
+            ("mint::freeze_authority, another", 9, (spl, minted(Some(other), 9, Some(other))), None, TOKEN_2022, "Custom(2017)"),
+            ("then mint::token_program", 9, (spl, minted(Some(other), 9, Some(auth))), None, TOKEN_2022, "Custom(2022)"),
+        ] {
+            let b = b.map_or(no.clone(), |d| any(spl, minted(None, d, None)));
+            c("mints", what, &[decimals], vec![config(spl), yes(other), any(a.0, a.1), b, One::Key(program)], anchor);
+        }
+        for (what, owner, there, vault, second, anchor) in [
+            ("opened options", yes(auth), true, auth, Some(mint), "accepted"),
+            ("opened options, no owner", no.clone(), true, auth, None, PANIC),
+            ("opened options, no mint", yes(auth), false, auth, None, PANIC),
+            ("opened options, the owner before the mint", yes(auth), false, other, None, "Custom(2015)"),
+            ("optional accounts, another mint", yes(auth), true, auth, Some(other), "Custom(2014)"),
+        ] {
+            let mint_ = if there { One::Owned(spl, mint, minted(None, 6, None)) } else { no.clone() };
+            c("opened", what, &[], vec![owner, mint_, any(spl, token(mint, vault)), second.map_or(no.clone(), |m| any(spl, token(m, auth)))], anchor);
+        }
+
+        let (at_mint, at_vault, state) = (pda(b"mint"), pda(b"vault"), Address::new_unique());
+        let One::State(stored) = config(spl) else { unreachable!() };
+        let stored = One::Owned(pid, state, stored);
+        for (what, decimals, at, program, anchor) in [
+            ("new mint, freeze authority", 9, One::Funded(at_mint, 0), TOKEN, "accepted"),
+            ("new mint, of the program it names", 255, One::Funded(at_mint, 0), TOKEN_2022, "accepted"),
+            ("new mint, funded", 0, One::Funded(at_mint, 1_000_000), TOKEN, "accepted"),
+            ("new mint, funded beyond the rent", 0, One::Funded(at_mint, 3_000_000), TOKEN, "accepted"),
+            ("new mint, another address", 0, One::Funded(other, 0), TOKEN, "Custom(2006)"),
+            ("new mint, there already", 0, One::Owned(spl, at_mint, minted(Some(auth), 0, None)), TOKEN, "Custom(0)"),
+        ] {
+            c("new_mint", what, &[decimals], vec![One::Payer, stored.clone(), at, One::Key(TOKEN), One::Key(program), One::System], anchor);
+        }
+        for (what, at, program, anchor) in [
+            ("mint if needed, new", One::Funded(at_mint, 0), TOKEN, "accepted"),
+            ("mint if needed, new, Token-2022", One::Funded(at_mint, 1), TOKEN_2022, "accepted"),
+            ("mint if needed, there", One::Owned(spl, at_mint, minted(Some(me), 6, None)), TOKEN, "accepted"),
+            ("mint if needed, freeze authority", One::Owned(spl, at_mint, minted(Some(me), 5, Some(me))), TOKEN, "Custom(2017)"),
+            ("mint if needed, authority first", One::Owned(spl, at_mint, minted(Some(auth), 5, Some(me))), TOKEN, "Custom(2016)"),
+            ("mint if needed, decimals", One::Owned(spl, at_mint, minted(Some(me), 5, None)), TOKEN_2022, "Custom(2018)"),
+            ("mint if needed, program", One::Owned(spl, at_mint, minted(Some(me), 6, None)), TOKEN_2022, "Custom(2022)"),
+        ] {
+            c("plain_mint", what, &[], vec![One::Payer, at, One::Key(if program == TOKEN { TOKEN_2022 } else { TOKEN }), One::Key(program), One::System], anchor);
+        }
+        for (what, decimals, at, anchor) in [
+            ("mint if needed, freeze authority, new", 7, One::Funded(at_mint, 0), "accepted"),
+            ("mint if needed, freeze authority, there", 7, One::Owned(spl, at_mint, minted(Some(auth), 7, Some(state))), "accepted"),
+            ("mint if needed, no freeze authority", 7, One::Owned(spl, at_mint, minted(Some(auth), 7, None)), "Custom(2017)"),
+            ("mint if needed, another freeze authority", 7, One::Owned(spl, at_mint, minted(Some(auth), 7, Some(auth))), "Custom(2017)"),
+        ] {
+            c("need_mint", what, &[decimals], vec![One::Payer, stored.clone(), at, One::Key(TOKEN), One::System], anchor);
+        }
+
+        let plain = minted(Some(auth), 6, None);
+        let refused = "InvalidAccountData";
+        for (what, data, program, at, anchor) in [
+            ("new token account", plain.clone(), TOKEN, One::Funded(at_vault, 0), "accepted"),
+            ("new token account, funded", plain.clone(), TOKEN, One::Funded(at_vault, 1_000_000), "accepted"),
+            ("new token account, there already", plain.clone(), TOKEN, One::Owned(spl, at_vault, token(mint, me)), "Custom(0)"),
+            ("Token-2022, no extension", plain.clone(), TOKEN_2022, One::Funded(at_vault, 0), "accepted"),
+            ("Token-2022, transfer fee", extended(&[(1, 108)]), TOKEN_2022, One::Funded(at_vault, 0), "accepted"),
+            ("Token-2022, not transferable", extended(&[(9, 0)]), TOKEN_2022, One::Funded(at_vault, 0), "accepted"),
+            ("Token-2022, hook and metadata pointer", extended(&[(18, 64), (14, 64)]), TOKEN_2022, One::Funded(at_vault, 5), "accepted"),
+            ("Token-2022, pausable", extended(&[(26, 33)]), TOKEN_2022, One::Funded(at_vault, 0), if new { "accepted" } else { refused }),
+            ("Token-2022, extension 28", extended(&[(28, 32)]), TOKEN_2022, One::Funded(at_vault, 0), refused),
+            ("Token-2022, extension 25", extended(&[(25, 56)]), TOKEN_2022, One::Funded(at_vault, 0), if new { "accepted" } else { refused }),
+            ("Token-2022, extension 24", extended(&[(24, 196)]), TOKEN_2022, One::Funded(at_vault, 0), "accepted"),
+            ("Token-2022, an account type and no more", extended(&[]), TOKEN_2022, One::Funded(at_vault, 0), if new { "accepted" } else { refused }),
+            ("Token-2022, one byte more", [extended(&[]), vec![7]].concat(), TOKEN_2022, One::Funded(at_vault, 0), "accepted"),
+            ("Token-2022, a cut value", extended(&[(1, 108)])[..200].to_vec(), TOKEN_2022, One::Funded(at_vault, 0), refused),
+        ] {
+            let mint = One::Owned(key(program), mint, data);
+            c("new_token", what, &[], vec![One::Payer, mint, at, One::Key(program), One::System], anchor);
+        }
+        for (what, owner, at, anchor) in [
+            ("token account if needed, new", spl, One::Funded(at_vault, 0), "accepted"),
+            ("token account if needed, funded", spl, One::Funded(at_vault, 3_000_000), "accepted"),
+            ("token account if needed, there", spl, One::Owned(spl, at_vault, token(mint, me)), "accepted"),
+            ("token account if needed, mint first", spl, One::Owned(spl, at_vault, token(other, auth)), "Custom(2014)"),
+            ("token account if needed, owner", t22, One::Owned(spl, at_vault, token(mint, auth)), "Custom(2015)"),
+            ("token account if needed, program", t22, One::Owned(spl, at_vault, token(mint, me)), "Custom(2021)"),
+        ] {
+            let programs = if owner == spl { [TOKEN_2022, TOKEN] } else { [TOKEN, TOKEN_2022] };
+            c("need_token", what, &[], vec![One::Payer, One::Owned(owner, mint, plain.clone()), at, One::Key(programs[0]), One::Key(programs[1]), One::System], anchor);
+        }
+
+        let (a, b, d) = (pda(b"a"), pda(b"b"), pda(b"c"));
+        for (what, space, conf, at, anchor) in [
+            ("untyped accounts, new", 5, spl, 0, "accepted"),
+            ("untyped accounts, empty and funded", 0, other, 2_000_000, "accepted"),
+            ("untyped accounts, another address", 5, spl, 1, "Custom(2006)"),
+        ] {
+            let b = if at == 1 { other } else { b };
+            c("slots", what, &u16::to_le_bytes(space), vec![One::Payer, config(conf), One::Funded(a, 0), One::Funded(b, 0), One::Funded(d, at), One::System], anchor);
+        }
+        for (what, space, at_a, at_c, anchor) in [
+            ("untyped if needed, new", 5, One::Funded(a, 0), One::Funded(d, 7), "accepted"),
+            ("untyped if needed, there", 5, One::Owned(pid, a, vec![1; 5]), One::Owned(other, d, vec![2; 9]), "accepted"),
+            ("untyped if needed, another space", 5, One::Owned(other, a, vec![1; 4]), One::Funded(d, 0), "Custom(2019)"),
+            ("untyped if needed, another owner", 5, One::Owned(other, a, vec![1; 5]), One::Funded(d, 0), "Custom(2004)"),
+            ("untyped if needed, another given owner", 5, One::Funded(a, 0), One::Owned(pid, d, vec![2; 9]), "Custom(2004)"),
+        ] {
+            c("need_slot", what, &u16::to_le_bytes(space), vec![One::Payer, config(other), at_a, at_c, One::System], anchor);
+        }
+    }
+    out
+}
+
 fn cases() -> Vec<Case> {
     let s = |fields: &[&[u8]]| [disc("account", "S"), fields.concat()].concat();
     let n = |v: u64| s(&[&v.to_le_bytes()]);
@@ -197,7 +371,7 @@ fn cases() -> Vec<Case> {
     let table = |last: u8| [disc("account", "Table"), vec![7; 21], 1u32.to_le_bytes().to_vec(), vec![7; 4], vec![last]].concat();
     let space = |n: u32| [&n.to_le_bytes()[..], &vec![0; n as usize]].concat();
     let c = |krate, ix, what, data, acc, anchor, expect| Case { krate, ix, what, data, acc, anchor, expect };
-    const PANIC: &str = "ProgramFailedToComplete";
+
     let pid = Address::from_str(PID).unwrap();
     let event_tag = 0x1d9acb512ea545e4u64.to_le_bytes().to_vec();
     use One::*;
@@ -892,7 +1066,8 @@ fn every_construct_is_translated_or_refused_as_expected() {
         cache.join("sol2lean")
     });
     let lean = work.join("gen-cases");
-    let (mut wrong, mut gaps, cases) = (vec![], 0, cases());
+    let (mut wrong, mut gaps) = (vec![], 0);
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

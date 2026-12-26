@@ -61,10 +61,12 @@ abbrev heapUser : Ptr := heapBase + 0x6000
 
 /-! ### Borsh layouts (decoded as cell records) -/
 
-/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. -/
+/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. A panic when the
+    area (8 KiB for the whole instruction) is full: Anchor's heap may still have room there. -/
 @[noinline] def detachCell (cell n : Ptr) : SolanaM Unit := do
   let top ← loadU64 heapDetachTop 0
   let dst := if top == 0 then heapDetach else top
+  if n > heapUser - dst then rustPanic
   memcpy dst (← loadU64 cell 0) n
   storeU64 cell 0 dst
   storeU64 heapDetachTop 0 (dst + ((n + 7) &&& 0xfffffffffffffff8))
@@ -294,6 +296,8 @@ decreasing_by exact fuel_dec h
     deserialized copy: call it before a CPI that may rewrite the account). -/
 @[noinline] def DcaConfig.detach (rec : Ptr) : SolanaM Unit := do
   detachCell (rec + 0) 32
+  if (← loadU64 rec 8) == 1 then
+    detachCell (rec + 16) 32
   detachCell (rec + 24) 32
   detachCell (rec + 32) 32
 

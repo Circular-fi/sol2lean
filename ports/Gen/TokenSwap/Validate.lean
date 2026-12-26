@@ -132,7 +132,7 @@ namespace Gen.TokenSwap
   signerAt signer sd 5
   -- check CreatePool.mint_liquidity.init
   anchorInitAccountV1 a11 a8 a3 82 (AccountView.keyPtr a9) signer
-  tokInitializeMint2 a9 a3 (6).toUInt8 (AccountView.keyPtr a2)
+  tokInitializeMint2 a9 a3 (6).toUInt8 (AccountView.keyPtr a2) 0
   chkSplMint a3
   -- check CreatePool.mint_liquidity.mut
   chkMut a3

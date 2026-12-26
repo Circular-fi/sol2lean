@@ -6,7 +6,7 @@ import hashlib, os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, key_words, least, log_name, num_cell, parse_ty, profile_of
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, key_words, least, log_name, num_cell, parse_ty, profile_of, token_2022_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -572,6 +572,56 @@ class Refusals(unittest.TestCase):
         self.refused("of a zero-copy type", of(kind="Account").validate_lean)
         self.refused("0.14", of(anchor="0.14.0").validate_lean)
         self.refused("realloc", of({"kind": "realloc", "space": "80", "payer": "z", "zero": False}).validate_lean)
+
+    def test_tokens(self):
+        """What gen/cases/token_constraints does not show: the other versions, and what is refused."""
+        v = lambda anchor, crate=None: token_2022_of({"anchor": anchor, "token_2022": crate})
+        self.assertEqual([v(x) for x in ("0.27.0", "0.28.0", "0.29.0", "0.30.1", "0.31.1", "0.32.1", "1.0.0", "1.2.2")], [5, 6, 9, 300, 600, 800, 1201, 1201])
+        self.assertEqual((v("0.29.0", "spl-token-2022 0.9.0"), v("1.2.2", "spl-token-2022-interface 3.1.2")), (9, 1301))
+        for crate in ("spl-token-2022 0.4.3", "spl-token-2022 10.0.0", "spl-token-2022-interface 5.0.0", "spl-token-2022 6.0.0, spl-token-2022 8.0.1"):
+            self.refused(crate, v, "1.2.2", crate)
+
+        def lean(name, kind, *cs, anchor="1.2.2", tok=("Interface", "TokenInterface"), first=(), of="InterfaceAccount", **m):
+            s = {"name": "S", "attr": "account", "init_space": True, "variants": None, "fields": [{"name": "k", "ty": "Pubkey"}, {"name": "n", "ty": "u16"}]}
+            g = program([("p", "Signer", None), ("s", "Account", "S"), ("m", "InterfaceAccount", "Mint"), *first, ("token_program", *tok),
+                         ("associated_token_program", "Program", "AssociatedToken"), ("system_program", "Program", "System"), (name, of, kind, *cs)], anchor, types=[s], **m)
+            text = g.validate_lean()
+            text = text if isinstance(text, str) else "\n".join(text)
+            return re.search(rf"def conGo_{name} .*?\n\n", text, re.S).group(0)
+        init = lambda kind, needed=False, **args: {"kind": "init", "if_needed": needed, "init_kind": kind, "payer": "p", "space": None if kind != "program" else "8", "args": args, "seeds": None}
+        ata = {"kind": "associated_token", "wallet": "s . k", "mint": "m", "token_program": None}
+        token = {"mint": "m", "authority": "p"}
+        # an operand that can fail is evaluated after the test of the one before
+        some = [("o?", "UncheckedAccount", None)]
+        text = lean("t", "TokenAccount", {**ata, "mint": "o . as_ref () . unwrap ()", "token_program": "token_program"}, first=some)
+        self.assertLess(text.index("chkAssociatedProgram"), text.index("chkTokenAuthority"))
+        self.assertLess(text.index("chkTokenAuthority"), text.index("rustPanic"))
+        self.assertLess(text.index("rustPanic"), text.index("chkAssociated a"))
+        self.refused("account reference", lean, "t", "TokenAccount", init("token", mint="o . as_ref () . unwrap ()", authority="p"), first=some)
+        self.refused("account reference", lean, "t", "TokenAccount", init("token", mint="s . k", authority="p"))  # no account to give the CPI
+        self.refused("account reference", lean, "t", "TokenAccount", {"kind": "token_account", "mint": "s . n", "authority": None, "token_program": None})
+        self.refused("mint::decimals", lean, "t", "Mint", {"kind": "mint", "args": {"decimals": "s . n"}})
+        self.refused("mint::decimals", lean, "t", "Mint", init("mint", decimals="s . n", authority="p"))
+        # the program by its name in the context, not the first one
+        two = [("other", "Program", "Token2022")]
+        self.assertRegex(lean("t", "TokenAccount", init("token", **token), first=two), r"anchorInitTokenAccountV1 a6 a0 a7 a2 a4 ")
+        for anchor, fn, number in (("1.2.1", "anchorInitTokenAccount", 1201), ("0.29.0", "anchorInitTokenAccount", 9), ("0.27.0", "anchorInitTokenAccount", 5)):
+            text = lean("t", "TokenAccount", init("token", True, **token), anchor=anchor, anchor_lock=anchor)
+            self.assertRegex(text, rf"{fn} .* 0 {number}\n")
+            self.assertEqual("chkTokenTokenProgram" in text, anchor != "0.27.0")  # 0.27 does not compare it
+            text = lean("t", "Mint", init("mint", True, decimals="6", authority="s . k"), anchor=anchor, anchor_lock=anchor)
+            self.assertIn("anchorInitAccount a", text)
+            self.assertEqual("chkMintTokenProgram" in text, anchor != "0.27.0")
+        # 0.27 and 0.28 derive the address with the classic program: the same only for `Program<Token>`
+        for tok, ok in ((("Program", "Token"), True), (("Program", "Token2022"), False), (("Interface", "TokenInterface"), False)):
+            go = lambda: lean("t", "TokenAccount", init("associated_token", True, **token), anchor="0.28.0", tok=tok, of="Account")
+            self.assertIn("ataCreate", go()) if ok else self.refused("0.27–0.28", go)
+        # another owner: of an account without a type only
+        self.assertIn("space (← loadU64 ctx ", lean("t", None, init("program", owner="s . k"), of="UncheckedAccount"))
+        self.refused("with an owner", lean, "t", "S", init("program", owner="s . k"), of="Account")
+        self.refused("init with owner", lean, "t", None, init("program", owner="s . n"), of="UncheckedAccount")
+        self.refused("init of Signer", lean, "t", None, init("program"), of="Signer")
+        self.refused("seeds::program", lean, "t", "Mint", {**init("mint", decimals="6", authority="p"), "seeds": {"list": ['b"x"'], "expr": None, "bump": None, "program": "p . key ()"}})
 
     def test_bytes(self):
         of = lambda expr: lower(expr, fields="a: [u8 ; 3], b: [u8 ; 3], v: Vec < u8 >, w: [u16 ; 2]", pre=[])

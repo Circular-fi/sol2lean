@@ -263,6 +263,9 @@ def quirks_of(anchor):
         # `associated_token::token_program` (not in 0.27) derives the address with the classic Token program
         # id (`get_associated_token_address`), whatever the token program (fixed in 0.29)
         q["ata_classic_derivation"] = True
+    if anchor.startswith("0.27."):
+        # `init_if_needed` of a token account or a mint does not compare its owner with the token program
+        q["init_token_program"] = False
     if anchor.startswith("0.30."):
         # the entry still returns `InstructionMissing` under 8 bytes (dropped in 0.31)
         q["short_ix"] = "instructionMissing"
@@ -294,6 +297,22 @@ def quirks_of(anchor):
             # any executable account (fixed in 1.0.2)
             q["program_default_id_unchecked"] = True
     return q
+
+
+# The Token-2022 crate each anchor-spl asks for, for a program without a lock
+TOKEN_2022 = {"0.27": "spl-token-2022 0.5.0", "0.28": "spl-token-2022 0.6.1", "0.29": "spl-token-2022 0.9.0", "0.30": "spl-token-2022 3.0.5",
+              "0.31": "spl-token-2022 6.0.0", "0.32": "spl-token-2022 8.0.1", "1": "spl-token-2022-interface 2.1.0"}
+
+
+def token_2022_of(model):
+    """The version of Token-2022's crate that sizes a new token account, as `tokAccountSpace` takes it."""
+    anchor = anchor_of(model)
+    of = model.get("token_2022") or TOKEN_2022["1" if anchor.startswith("1.") else ".".join(anchor.split(".")[:2])]
+    m = re.fullmatch(r"spl-token-2022(-interface)? (\d+)\.(\d+)\.\d+", of)
+    v = m and 100 * int(m[2]) + int(m[3])
+    if not m or not (100 <= v < 500 if m[1] else 5 <= v < 1000):  # the versions whose rules were read
+        raise Unsupported(f"init of a token account with {of}")
+    return v + (1000 if m[1] else 0)
 
 
 # The fields of spl-token's `Account` and `Mint` a constraint may read (`COption` fields are not
@@ -2631,45 +2650,41 @@ class Gen:
             fn = "A014.chkRentExempt" if self.prof_name == "0.14" else "chkRentExempt"
             return self.check(ixn, name, "rent_exempt", "constraintRentExempt", f"  {fn} {a}")
         if k == "associated_token":
-            there = self.given(ixn, f, env, c["wallet"], c["mint"], c.get("token_program"))
-            wallet, mint = self.acct_ref(c["wallet"], env), self.acct_ref(c["mint"], env)
+            there, pre = self.given(ixn, f, env, c["wallet"], c["mint"], c.get("token_program")), []
             if c.get("token_program") and P.get("ata_classic_derivation"):
                 raise Unsupported("associated_token::token_program in 0.28 (address derived with the classic Token id)")
-            if c.get("token_program"):
-                tok = self.acct_ref(c["token_program"], env)
-                return there + self.check(ixn, name, "associated_token", "constraintTokenMint/Owner/TokenProgram/accountNotAssociatedTokenAccount",
-                                  f"  chkAssociated {a} {wallet} {mint} {tok}")
-            return there + self.check(ixn, name, "associated_token", "constraintTokenMint/Owner/accountNotAssociatedTokenAccount",
-                              f"  chkAssociatedClassic {a} {wallet} {mint}")
+            tok = f" {self.key_ref(c['token_program'], env, pre)}" if c.get("token_program") else ""
+            n = len(pre)
+            wallet = self.key_ref(c["wallet"], env, pre)
+            m = len(pre)
+            mint = self.key_ref(c["mint"], env, pre)
+            lines = [f"  chkAssociated{'' if tok else 'Classic'} {a} {wallet} {mint}{tok}"]
+            if pre:  # each operand is evaluated after the test of the one before
+                lines = [*pre[:n], *([f"  chkAssociatedProgram {a}{tok}"] if tok else []), *pre[n:m], f"  chkTokenAuthority {a} {wallet}", *pre[m:], *lines]
+            return there + self.check(ixn, name, "associated_token", f"constraintTokenMint/Owner/{'TokenProgram/' if tok else ''}accountNotAssociatedTokenAccount",
+                                      lines if pre else lines[0])
         if k == "token_account":
             # anchor-syn `generate_constraint_token_account`: authority, then mint, then token program
-            if env["optional"] & {c.get(x) for x in ("mint", "authority", "token_program")}:  # each after its own test
-                parts = [("authority", "chkTokenAuthority", "constraintTokenOwner"), ("mint", "chkTokenMint", "constraintTokenMint"),
-                         ("token_program", "chkTokenTokenProgram", "constraintTokenTokenProgram")]
-                return [x for arg, fn, err in parts if c.get(arg) for x in self.given(ixn, f, env, c[arg])
-                        + self.check(ixn, name, "token_account", err, f"  {fn} {a} {self.acct_ref(c[arg], env)}")]
+            parts, refs = [], {}
+            for arg, fn, err in [("authority", "chkTokenAuthority", "constraintTokenOwner"), ("mint", "chkTokenMint", "constraintTokenMint"),
+                                 ("token_program", "chkTokenTokenProgram", "constraintTokenTokenProgram")]:
+                if c.get(arg):
+                    pre = []
+                    there = self.given(ixn, f, env, c[arg])
+                    refs[arg] = self.key_ref(c[arg], env, pre)
+                    parts.append((there, pre, f"  {fn} {a} {refs[arg]}", err))
+            if any(there or pre for there, pre, *_ in parts):  # each after its own test
+                return [x for there, pre, line, err in parts for x in there + self.check(ixn, name, "token_account", err, [*pre, line])]
+            lines = [line for _, _, line, _ in parts]
             if c.get("mint") and c.get("authority"):
-                lines = [f"  chkTokenMintAuthority {a} {self.acct_ref(c['mint'], env)} {self.acct_ref(c['authority'], env)}"]
-            elif c.get("authority"):
-                lines = [f"  chkTokenAuthority {a} {self.acct_ref(c['authority'], env)}"]
-            elif c.get("mint"):
-                lines = [f"  chkTokenMint {a} {self.acct_ref(c['mint'], env)}"]
-            else:
-                lines = []
-            if c.get("token_program"):
-                lines.append(f"  chkTokenTokenProgram {a} {self.acct_ref(c['token_program'], env)}")
-            if not lines:
-                raise Unsupported("token:: constraint without mint, authority or token_program")
+                lines[:2] = [f"  chkTokenMintAuthority {a} {refs['mint']} {refs['authority']}"]
             what = "/".join(x for x, y in (("constraintTokenOwner", "authority"), ("constraintTokenMint", "mint"),
                                            ("constraintTokenTokenProgram", "token_program")) if c.get(y))
             if c.get("mint") and c.get("authority") and not c.get("token_program"):
                 what = "constraintTokenMint/constraintTokenOwner"  # the name the earlier reports use
             return self.check(ixn, name, "token_account", what, lines if len(lines) > 1 else lines[0])
         if k == "mint":
-            if set(c["args"]) != {"token_program"}:
-                raise Unsupported(f"mint:: constraints {sorted(c['args'])}")
-            return self.given(ixn, f, env, c["args"]["token_program"]) + self.check(ixn, name, "mint", "constraintMintTokenProgram",
-                              f"  chkMintTokenProgram {a} {self.acct_ref(c['args']['token_program'], env)}")
+            return self.mint_checks(ixn, f, a, env, c["args"], ("decimals", "authority", "freeze_authority", "token_program"))
         if k == "executable":
             return self.check(ixn, name, "executable", "constraintExecutable",
                               f"  requireA (← AccountView.isExecutable {a}) {self.err('constraintExecutable')}")
@@ -2683,7 +2698,7 @@ class Gen:
             raise Unsupported(f"{k} of an account of another program ({f['inner']})")
         if k == "close":
             there = self.given(ixn, f, env, c["sol_dest"])
-            dest = self.acct_ref(c["sol_dest"], env)
+            dest = self.acct_ref(c["sol_dest"], env, [])  # a field's name
             return there + self.check(ixn, name, "close", "constraintClose",
                               f"  requireA (!(← pubkeyEq (AccountView.keyPtr {a}) (AccountView.keyPtr {dest}))) {self.err('constraintClose')}")
         if k == "seeds" and any(x["kind"] == "init" and x.get("seeds") for x in f["constraints"]):
@@ -2751,8 +2766,54 @@ class Gen:
             lines.append(f"  seedAt sd {i} {p} {ln}")
         return n
 
+    def mint_checks(self, ixn, f, a, env, args, order, what="mint"):
+        """The constraints `mint::…` on the mint `a`, one check for each."""
+        out = []
+        for arg in order:
+            if arg not in args:
+                continue
+            there, pre = self.given(ixn, f, env, args[arg]), []
+            if arg == "decimals":
+                x, kd = self.lower(Parser(args[arg]).parse(), env, pre)
+                if kd != "u64" or getattr(x, "ty", None) not in (None, "u8"):
+                    raise Unsupported(f"mint::decimals = {args[arg]}")
+                x = f"({x})"
+            elif args[arg]:
+                x = self.key_ref(args[arg], env, pre)
+            fn, err = {"decimals": ("chkMintDecimals", "constraintMintDecimals"), "authority": ("chkMintAuthority", "constraintMintMintAuthority"),
+                       "freeze_authority": ("chkMintFreezeAuthority", "constraintMintFreezeAuthority"),
+                       "token_program": ("chkMintTokenProgram", "constraintMintTokenProgram")}[arg]
+            line = f"  {fn} {a} {x}" if args[arg] else f"  chkMintNoFreezeAuthority {a}"
+            out += there + self.check(ixn, f["name"], what, err, [*pre, line])
+        return out
+
+    def init_seeds(self, ixn, f, c, a, env):
+        """The PDA of an `init`: its lines, and the signer seeds of the CPI that creates it (0: none)."""
+        name, sd = f["name"], c.get("seeds")
+        if not sd:
+            return [], "0"
+        if sd.get("program"):
+            raise Unsupported("init with seeds::program")
+        if sd["list"] is None:
+            raise Unsupported("seeds expression")
+        lines = []
+        n = self.seeds_buffer(sd["list"], env, lines)
+        pda = f"(sd + {16 * (n + 1)})"
+        # the derivation is needed by the CPI (signer seeds); only the comparisons are checks
+        out = lines + [f"  let bump ← findPda sd {n} progId {pda}",
+                       f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
+        cmp = [f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}"]
+        if sd.get("bump"):
+            bx, _ = self.lower(Parser(sd["bump"]).parse(), env, cmp)
+            cmp.append(f"  requireA (bump.toUInt64 == ({bx})) {self.err('constraintSeeds')}")
+        out += self.check(ixn, name, "init-seeds", "constraintSeeds", cmp)
+        out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
+                "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
+        return out, "signer"
+
     def init_lines(self, ixn, f, c, a, env):
-        """`#[account(init | init_if_needed, payer, space, seeds?)]` of an account of this program."""
+        """`#[account(init | init_if_needed, payer, space, seeds?)]` of an account of this program, or of
+        an account without a type, which may have another owner."""
         name = f["name"]
         if self.prof_name == "0.14":
             raise Unsupported("init in 0.14")
@@ -2762,73 +2823,64 @@ class Gen:
             return self.init_mint(ixn, f, c, a, env)
         if c["init_kind"] == "token":
             return self.init_token(ixn, f, c, a, env)
-        if c["init_kind"] != "program" or c["args"].get("owner"):
-            raise Unsupported(f"init of kind {c['init_kind']}" + (" with an owner" if c["args"].get("owner") else ""))
         rt, loader = self.record_type(f) or self.loader(f), bool(self.loader(f))
-        if not rt:
+        bare = f["kind"] in ("UncheckedAccount", "AccountInfo")
+        if c["init_kind"] != "program" and not bare or c["args"].get("owner") and not bare:
+            raise Unsupported(f"init of kind {c['init_kind']}" + (" with an owner" if c["args"].get("owner") else ""))
+        if not rt and not bare:
             raise Unsupported(f"init of {f['kind']}<{f['inner']}>")
         init_fn = self.p["init_fn"]
         payer = env["accounts"][c["payer"]]
         there = self.given(ixn, f, env, "system_program")
-        out, signer = [], "0"
-        sd = c.get("seeds")
-        if sd and sd.get("program"):
-            raise Unsupported("init with seeds::program")
-        if sd:
-            if sd["list"] is None:
-                raise Unsupported("seeds expression")
-            lines = []
-            n = self.seeds_buffer(sd["list"], env, lines)
-            pda = f"(sd + {16 * (n + 1)})"
-            # the derivation is needed by the CPI (signer seeds); only the comparisons are checks
-            out += lines + [f"  let bump ← findPda sd {n} progId {pda}",
-                            f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
-            cmp = [f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}"]
-            if sd.get("bump"):
-                bx, _ = self.lower(Parser(sd["bump"]).parse(), env, cmp)
-                cmp.append(f"  requireA (bump.toUInt64 == ({bx})) {self.err('constraintSeeds')}")
-            out += self.check(ixn, name, "init-seeds", "constraintSeeds", cmp)
-            out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
-                    "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
-            signer = "signer"
+        out, signer = self.init_seeds(ixn, f, c, a, env)
         if not c.get("space"):
             raise Unsupported("init without space")
         pre = []
         sp, _ = self.lower(Parser(c["space"]).parse(), env, pre)
         out += there + pre + [f"  let space := {sp}"]
         paid = self.given(ixn, f, env, c["payer"])
+        owner = "progId"
+        if c["args"].get("owner"):
+            owner, kd = self.lower(Parser(c["args"]["owner"]).parse(), env, out)
+            if kd != "key":
+                raise Unsupported(f"init with owner = {c['args']['owner']}")
         # `try_from_unchecked` of the new account: `&data[8..]` panics (`chkAcc` has its own test)
-        short = [] if loader or least(sp) >= 8 or len(self.disc(self.T.defs[rt], "account")) != 8 else ["  if space < 8 then rustPanic"]
-        load = [] if loader else [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
+        short = [] if loader or bare or least(sp) >= 8 or len(self.disc(self.T.defs[rt], "account")) != 8 else ["  if space < 8 then rustPanic"]
+        made, there_already = ([], []) if bare else ([*short, f"  {self.chk_account(a, rt, False, loader)}"], [f"  {self.chk_account(a, rt, True, loader)}"])
+        load = [] if loader or bare else [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
         if c["if_needed"]:
             out += self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram / discriminator", [
                 f"  if ← isSystemKey (AccountView.ownerPtr {a}) then",
                 *("  " + x for x in paid),
-                f"    {init_fn} {env['system']} {payer} {a} space progId {signer}",
-                *("  " + x for x in short),
-                f"    {self.chk_account(a, rt, False, loader)}",
-                "  else",
-                f"    {self.chk_account(a, rt, True, loader)}"])
+                f"    {init_fn} {env['system']} {payer} {a} space {owner} {signer}",
+                *("  " + x for x in made), *(["  else"] if there_already else []), *("  " + x for x in there_already)])
             out += load
             out += self.check(ixn, name, "init-space", "constraintSpace",
                               f"  requireA ((← AccountView.dataLen {a}) == space) {self.err('constraintSpace')}")
             out += self.check(ixn, name, "init-owner", "constraintOwner",
-                              f"  requireA (← pubkeyEq (AccountView.ownerPtr {a}) progId) {self.err('constraintOwner')}")
+                              f"  requireA (← pubkeyEq (AccountView.ownerPtr {a}) {owner}) {self.err('constraintOwner')}")
             out += self.check(ixn, name, "init-rent", "constraintRentExempt",
                               f"  requireA ((← AccountView.lamports {a}) >= (← rentMinBalance space)) {self.err('constraintRentExempt')}")
         else:
             out += paid + self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram", [
-                f"  {init_fn} {env['system']} {payer} {a} space progId {signer}",
-                *short,
-                f"  {self.chk_account(a, rt, False, loader)}"])
+                f"  {init_fn} {env['system']} {payer} {a} space {owner} {signer}", *made])
             out += load
         return out
 
-    def acct_ref(self, expr, env):
-        x, kd = self.lower(Parser(expr).parse(), env, [])
-        if kd != "acct":
+    def acct_ref(self, expr, env, pre=None):
+        """The account `expr` names; without `pre`, one that no statement has to open first."""
+        lines = [] if pre is None else pre
+        x, kd = self.lower(Parser(expr).parse(), env, lines)
+        if kd != "acct" or pre is None and lines:
             raise Unsupported(f"account reference {expr}")
         return x
+
+    def key_ref(self, expr, env, pre):
+        """What `expr.key()` reads: the account `expr` names, or a view of the key the accounts hold."""
+        x, kd = self.lower(Parser(expr).parse(), env, pre)
+        if kd not in ("acct", "key"):
+            raise Unsupported(f"account reference {expr}")
+        return x if kd == "acct" else f"(keyView {x})"
 
     def token_deser(self, f, a):
         if f["kind"] == "InterfaceAccount":
@@ -2859,8 +2911,8 @@ class Gen:
         tok = self.tok_program(c, env)
         create = f"ataCreate {env['ata_program']} {payer} {a} {wallet} {mint} {env['system']} {tok} 0 0 0"
         if c["if_needed"]:
-            program = next((x["kind"] for x in env["fields"] if x["name"] == "token_program"), None)
-            if self.p.get("ata_classic_derivation") and program != "Program":
+            program = next(((x["kind"], x["inner"]) for x in env["fields"] if x["name"] == "token_program"), None)
+            if self.p.get("ata_classic_derivation") and program != ("Program", "Token"):
                 # 0.27 does not compare the account's owner with the token program, 0.28 derives
                 # the address with the classic one
                 raise Unsupported("init_if_needed of an associated token account with an interface token program in 0.27–0.28")
@@ -2873,75 +2925,54 @@ class Gen:
         return there + paid + self.check(ixn, name, "init", "ATA Create / token account deserialization", [f"  {create}", f"  {self.token_deser(f, a)}"])
 
     def init_token(self, ixn, f, c, a, env):
-        """`init` + `token::mint`, `token::authority` (0.29–0.32 and 1.0–1.2.1 codegen, the same):
-        the account created owned by the token program (PDA-signed when `seeds`) with the space
-        the mint asks for (`anchorInitTokenAccount`), `InitializeAccount3`, then
-        `try_from_unchecked`."""
-        name = f["name"]
-        if self.p["init_fn"] != "anchorInitAccount" or c["if_needed"] or set(c["args"]) - {"authority", "mint", "token_program"}:
-            raise Unsupported("token init other than 0.29–1.2.1 init + mint + authority")
+        """`init` / `init_if_needed` + `token::mint`, `token::authority`: the account created owned by the
+        token program (PDA-signed when `seeds`) with the space the mint asks for
+        (`anchorInitTokenAccount`), `InitializeAccount3`, then `try_from_unchecked`, then, for
+        `init_if_needed`, its mint, its owner and its program."""
+        name, args = f["name"], c["args"]
         there, paid = self.token_init_given(ixn, f, c, env)
         payer = env["accounts"][c["payer"]]
         tok = self.tok_program(c, env)
-        auth, mint = self.acct_ref(c["args"]["authority"], env), self.acct_ref(c["args"]["mint"], env)
-        out, signer = [], "0"
-        sd = c.get("seeds")
-        if sd and (sd.get("program") or sd["list"] is None):
-            raise Unsupported("token init with seeds::program or a seeds expression")
-        if sd:
-            lines = []
-            n = self.seeds_buffer(sd["list"], env, lines)
-            pda = f"(sd + {16 * (n + 1)})"
-            out += lines + [f"  let bump ← findPda sd {n} progId {pda}", f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
-            cmp = [f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}"]
-            if sd.get("bump"):
-                bx, _ = self.lower(Parser(sd["bump"]).parse(), env, cmp)
-                cmp.append(f"  requireA (bump.toUInt64 == ({bx})) {self.err('constraintSeeds')}")
-            out += self.check(ixn, name, "init-seeds", "constraintSeeds", cmp)
-            out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
-                    "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
-            signer = "signer"
-        out += there + paid + self.check(ixn, name, "init", "system CreateAccount / InitializeAccount3 / token account deserialization", [
-            f"  anchorInitTokenAccount {env['system']} {payer} {a} {mint} {tok} (AccountView.keyPtr {auth}) {signer}",
-            f"  {self.token_deser(f, a)}"])
+        auth, mint = self.acct_ref(args["authority"], env), self.acct_ref(args["mint"], env)
+        out, signer = self.init_seeds(ixn, f, c, a, env)
+        fn = {"anchorInitAccount": "anchorInitTokenAccount", "anchorInitAccountV1": "anchorInitTokenAccountV1"}[self.p["init_fn"]]
+        make = [*paid, f"  {fn} {env['system']} {payer} {a} {mint} {tok} (AccountView.keyPtr {auth}) {signer} {token_2022_of(self.m)}"]
+        out += there + self.init_or_there(ixn, f, c, a, "system CreateAccount / InitializeAccount3 / token account deserialization", make)
+        if c["if_needed"]:
+            for arg, fn, x, err in [("mint", "chkTokenMint", mint, "constraintTokenMint"), ("authority", "chkTokenAuthority", auth, "constraintTokenOwner"),
+                                    ("token_program", "chkTokenTokenProgram", tok, "constraintTokenTokenProgram")]:
+                if arg != "token_program" or self.p.get("init_token_program", True):
+                    out += self.check(ixn, name, "init-token", err, f"  {fn} {a} {x}")
         return out
 
+    def init_or_there(self, ixn, f, c, a, what, make):
+        """The check that makes a token account or a mint (with `init_if_needed`, when it is
+        System-owned), then deserializes it."""
+        if c["if_needed"]:
+            make = [f"  if ← isSystemKey (AccountView.ownerPtr {a}) then", *("  " + x for x in make)]
+        return self.check(ixn, f["name"], "init", what, [*make, f"  {self.token_deser(f, a)}"])
+
     def init_mint(self, ixn, f, c, a, env):
-        """`init` + `mint::decimals`, `mint::authority` (1.x): the account is created owned by the
-        token program (PDA-signed when `seeds`; a pre-funded one with the version's `init`),
-        `InitializeMint2`, then `try_from_unchecked`."""
-        name = f["name"]
-        if self.prof_name != "1.2" or c["if_needed"] or set(c["args"]) - {"authority", "decimals", "token_program"}:
-            raise Unsupported("mint init other than 1.x init + decimals + authority")
+        """`init` / `init_if_needed` + `mint::decimals`, `mint::authority`, `mint::freeze_authority`: the
+        account created owned by the token program (PDA-signed when `seeds`), `InitializeMint2`, then
+        `try_from_unchecked`, then, for `init_if_needed`, the authorities, the decimals and the program."""
+        args = c["args"]
         there, paid = self.token_init_given(ixn, f, c, env)
         payer = env["accounts"][c["payer"]]
         tok = self.tok_program(c, env)
-        auth = self.acct_ref(c["args"]["authority"], env)
-        dec_pre = []
-        dec, _ = self.lower(Parser(c["args"]["decimals"]).parse(), env, dec_pre)
-        if dec_pre:
-            raise Unsupported(f"mint::decimals = {c['args']['decimals']}")
-        out, signer = [], "0"
-        sd = c.get("seeds")
-        if sd and sd.get("program"):
-            raise Unsupported("init with seeds::program")
-        if sd:
-            lines = []
-            n = self.seeds_buffer(sd["list"], env, lines)
-            pda = f"(sd + {16 * (n + 1)})"
-            out += lines + [f"  let bump ← findPda sd {n} progId {pda}", f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
-            cmp = [f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}"]
-            if sd.get("bump"):
-                bx, _ = self.lower(Parser(sd["bump"]).parse(), env, cmp)
-                cmp.append(f"  requireA (bump.toUInt64 == ({bx})) {self.err('constraintSeeds')}")
-            out += self.check(ixn, name, "init-seeds", "constraintSeeds", cmp)
-            out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
-                    "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
-            signer = "signer"
-        out += there + paid + self.check(ixn, name, "init", "system CreateAccount / InitializeMint2 / mint deserialization", [
-            f"  {self.p['init_fn']} {env['system']} {payer} {a} 82 (AccountView.keyPtr {tok}) {signer}",
-            f"  tokInitializeMint2 {tok} {a} ({dec}).toUInt8 (AccountView.keyPtr {auth})",
-            f"  {self.token_deser(f, a)}"])
+        out, signer = self.init_seeds(ixn, f, c, a, env)
+        make = [*paid, f"  {self.p['init_fn']} {env['system']} {payer} {a} 82 (AccountView.keyPtr {tok}) {signer}"]
+        dec, kd = self.lower(Parser(args["decimals"]).parse(), env, make)
+        if kd != "u64" or getattr(dec, "ty", None) not in (None, "u8"):
+            raise Unsupported(f"mint::decimals = {args['decimals']}")
+        auth = self.key_ref(args["authority"], env, make)
+        freeze = f"(AccountView.keyPtr {self.key_ref(args['freeze_authority'], env, make)})" if args.get("freeze_authority") else "0"
+        make.append(f"  tokInitializeMint2 {tok} {a} ({dec}).toUInt8 (AccountView.keyPtr {auth}) {freeze}")
+        out += there + self.init_or_there(ixn, f, c, a, "system CreateAccount / InitializeMint2 / mint deserialization", make)
+        if c["if_needed"]:
+            program = {"token_program": args.get("token_program") or "token_program"} if self.p.get("init_token_program", True) else {}
+            out += self.mint_checks(ixn, f, a, env, {"freeze_authority": None, **args, **program},
+                                    ("authority", "freeze_authority", "decimals", "token_program"), "init-mint")
         return out
 
     def field_fn(self, n, f, lines):
@@ -3101,8 +3132,9 @@ class Gen:
             # 1.0.0–1.0.1 accept any executable account as `Program<System>`, and the System CPIs
             # name the System program's id, not the account's key: a view whose key is that id
             env["system"] = "sysv"
-        env["token_program"] = next((env["accounts"][f["name"]] for f in acc["fields"] if (f["kind"] == "Program" and f["inner"] in ("Token", "Token2022")) or f["kind"] == "Interface"), "0")
-        env["ata_program"] = next((env["accounts"][f["name"]] for f in acc["fields"] if f["kind"] == "Program" and f["inner"] == "AssociatedToken"), "0")
+        # `init` names them so, whatever the other programs of the context
+        env["token_program"] = env["accounts"].get("token_program", "0")
+        env["ata_program"] = env["accounts"].get("associated_token_program", "0")
         L = [f"/-- `{ix['name']}`: arguments, then `{ix['accounts']}::try_accounts`. -/",
              f"@[noinline] def validate{n} (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do"]
         # arguments

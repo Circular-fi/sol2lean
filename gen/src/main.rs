@@ -41,11 +41,16 @@ fn anchor_lock(lock: &str, manifest: &str) -> Option<String> {
     found.iter().find(|v| mm(v) == mm(manifest)).or(found.first()).cloned()
 }
 
+/// The packages of a lock: name, version and text of each.
+fn packages(lock: &str) -> Vec<(String, String, &str)> {
+    let field = |p: &str, k: &str| p.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(" = \"")?.strip_suffix('"')).unwrap_or("").to_string();
+    lock.split("[[package]]").map(|p| (field(p, "name"), field(p, "version"), p)).collect()
+}
+
 /// The `anchor-syn` this `anchor-lang` uses, through its derive macros: it writes the program's code,
 /// and `anchor-lang` 1.0.0 takes any 1.x.
 fn anchor_syn(lock: &str, lang: &str) -> Option<String> {
-    let field = |p: &str, k: &str| p.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(" = \"")?.strip_suffix('"')).unwrap_or("").to_string();
-    let packages: Vec<_> = lock.split("[[package]]").map(|p| (field(p, "name"), field(p, "version"), p)).collect();
+    let packages = packages(lock);
     let mut version = lang.to_string();
     for (of, to) in [("anchor-lang", "anchor-derive-accounts"), ("anchor-derive-accounts", "anchor-syn")] {
         let p = packages.iter().find(|p| p.0 == of && p.1 == version)?.2;
@@ -54,6 +59,22 @@ fn anchor_syn(lock: &str, lang: &str) -> Option<String> {
         version = dep.split(' ').nth(1).map(String::from).or_else(|| packages.iter().find(|p| p.0 == to).map(|p| p.1.clone()))?;
     }
     Some(version)
+}
+
+/// The crate of Token-2022 that `anchor-spl` uses, and its version: the extensions it knows size the
+/// token accounts an `init` creates. Several names when the lock gives `anchor-spl` several.
+fn token_2022(lock: &str, lang: &str) -> Option<String> {
+    let packages = packages(lock);
+    let spl: Vec<_> = packages.iter().filter(|p| p.0 == "anchor-spl").collect();
+    let mm = |v: &str| v.split('.').take(2).collect::<Vec<_>>().join(".");
+    let p = spl.iter().find(|p| p.1 == lang).or(spl.iter().find(|p| mm(&p.1) == mm(lang)))?.2;
+    let of = |dep: &str| {
+        let (name, version) = dep.split_once(' ').unwrap_or((dep, ""));
+        let version = if version.is_empty() { packages.iter().find(|p| p.0 == name).map(|p| &p.1[..]).unwrap_or("") } else { version };
+        matches!(name, "spl-token-2022" | "spl-token-2022-interface").then(|| format!("{name} {version}"))
+    };
+    let found: Vec<_> = p.lines().filter_map(|l| of(l.trim().trim_matches(['"', ',']))).collect();
+    (!found.is_empty()).then(|| found.join(", "))
 }
 
 /// The `Cargo.lock` of the crate's workspace: the one in the crate's directory or the nearest one
@@ -164,6 +185,9 @@ fn main() -> anyhow::Result<()> {
     let lock = lock_file(&dir);
     m.anchor_lock = lock.as_deref().and_then(|l| anchor_lock(l, &anchor));
     m.anchor_syn = m.anchor_lock.as_ref().and_then(|v| anchor_syn(lock.as_deref()?, v).filter(|s| s != v));
+    if m.accounts.values().flat_map(|a| &a.fields).flat_map(|f| &f.constraints).any(|c| matches!(c, model::Constraint::Init { init_kind, .. } if init_kind == "token")) {
+        m.token_2022 = m.anchor_lock.as_ref().and_then(|v| token_2022(lock.as_deref()?, v));
+    }
     let users = link::anchor_users(&dir, &asked, &|d| workspace_root(d).into())?;
     let is_on = |feature: &str| anchor_feature::is_on(feature, &users, lock.as_deref());
     if m.event_cpi.is_none() {
@@ -268,6 +292,18 @@ mod tests {
             p("anchor-lang", "0.30.1", &["anchor-derive-accounts 0.30.1"]), p("anchor-syn", "0.29.0", &[]), p("anchor-syn", "0.30.3", &[])].concat();
         assert_eq!((anchor_syn(&two, "0.29.0").as_deref(), anchor_syn(&two, "0.30.1").as_deref()), (Some("0.29.0"), Some("0.30.3")));
         assert_eq!(anchor_syn("", "1.0.0"), None);
+    }
+
+    #[test]
+    fn the_token_2022_of_the_lock() {
+        let p = |n: &str, v: &str, deps: &[&str]| format!("[[package]]\nname = \"{n}\"\nversion = \"{v}\"\ndependencies = [\n{}]\n\n", deps.iter().map(|d| format!(" \"{d}\",\n")).collect::<String>());
+        let one = [p("anchor-spl", "0.31.1", &["spl-pod", "spl-token-2022"]), p("spl-token-2022", "6.0.0", &[])].concat();
+        assert_eq!(token_2022(&one, "0.31.1").as_deref(), Some("spl-token-2022 6.0.0"));
+        assert_eq!(token_2022(&one, "0.31.0").as_deref(), Some("spl-token-2022 6.0.0"));
+        assert_eq!(token_2022(&one, "0.30.1"), None);
+        let two = [p("anchor-spl", "0.29.0", &["spl-token-2022 0.9.0"]), p("anchor-spl", "1.2.2", &["spl-token-2022-interface 3.1.2"]), p("spl-token-2022", "0.9.0", &[]), p("spl-token-2022", "8.0.1", &[])].concat();
+        assert_eq!((token_2022(&two, "0.29.0").as_deref(), token_2022(&two, "1.2.2").as_deref()), (Some("spl-token-2022 0.9.0"), Some("spl-token-2022-interface 3.1.2")));
+        assert_eq!(token_2022(&p("anchor-spl", "1.2.2", &["spl-token"]), "1.2.2"), None);
     }
 
     #[test]
