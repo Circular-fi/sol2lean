@@ -94,7 +94,11 @@ abbrev walkBytes : UInt64 := 32 + 8 * 24
   let idx ← loadU64 w 16
   SolanaM.require (idx < (← loadU64 w 0)) Err.notEnoughAccountKeys
   let d ← loadU8 cur 0
-  let acc ← if d == ABI.nonDupMarker then pure cur else loadU64 (w + 32) (d.toUInt64 * 8)
+  let acc ← if d == ABI.nonDupMarker then do
+      -- the length `resize` measures growth from: Rust's entrypoint notes it in the header's padding
+      storeU32 cur ABI.accOrigDataLenOffset (← loadU32 cur ABI.accDataLenOffset)
+      pure cur
+    else loadU64 (w + 32) (d.toUInt64 * 8)
   storeU64 (w + 32) (idx * 8) acc
   let nxt ← AccountView.nextCursor cur
   storeU64 w 8 nxt

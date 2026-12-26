@@ -77,7 +77,8 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
     svm.airdrop(&payer.pubkey(), 1_000_000_000).unwrap();
     let k = Address::new_unique();
     let mut state = |k: Address, data: &[u8]| {
-        svm.set_account(k, Account { lamports: 10_000_000, data: data.to_vec(), owner: pid, executable: false, rent_epoch: u64::MAX }).unwrap();
+        let lamports = svm.minimum_balance_for_rent_exemption(data.len()).max(10_000_000);
+        svm.set_account(k, Account { lamports, data: data.to_vec(), owner: pid, executable: false, rent_epoch: u64::MAX }).unwrap();
         k
     };
     let accounts = match &c.acc {
@@ -368,6 +369,10 @@ fn cases() -> Vec<Case> {
         c("byte_escapes", "go", "seed [0, 49, 50, 1, 97]", ix("go", &[]), Acc::Pda(vec![0, b'1', b'2', 1, b'a'], n(1)), "accepted", Equal),
         c("double_realloc", "go", "one account resized twice", ix("go", &[]), Acc::Twice(n(1)), "Custom(3017)", Equal),
         c("double_realloc", "go", "the first realloc changes nothing", ix("go", &[]), Acc::Twice([n(1), vec![0; 8]].concat()), "accepted", Equal),
+        c("realloc_large", "go", "10 400 bytes, 100 more", ix("go", &[]), Acc::Init(b"any", Some([n(1), vec![0; 10_400 - 16]].concat())), "accepted", Equal),
+        c("realloc_large", "go", "the most one instruction adds", ix("go", &[]), Acc::Init(b"any", Some([n(1), vec![0; 260 - 16]].concat())), "accepted", Equal),
+        c("realloc_large", "go", "one byte beyond that", ix("go", &[]), Acc::Init(b"any", Some([n(1), vec![0; 259 - 16]].concat())), "Custom(3016)", Equal),
+        c("realloc_large", "go", "20 000 bytes, fewer", ix("go", &[]), Acc::Init(b"any", Some([n(1), vec![0; 20_000 - 16]].concat())), "accepted", Equal),
     ]
 }
 
