@@ -77,6 +77,15 @@ namespace Sol2Lean
     requireA ((← AccountView.readDataU64 acc 0) == disc) AErr.accountDiscriminatorMismatch
   requireA (dlen >= 8 + bodyLen) AErr.accountDidNotDeserialize
 
+/-- `AccountLoader<'info, T>` (`checked = true`) or its `try_from_unchecked`: the owner `own`
+    (`AccountOwnedByWrongProgram`), then the discriminator (`AccountDiscriminatorNotFound` / `…Mismatch`,
+    checked only). The value is checked where it is loaded. -/
+@[noinline] def chkLoader (acc : AccountView) (own : Ptr) (disc : UInt64) (checked : Bool) : SolanaM Unit := do
+  requireA (← pubkeyEq (AccountView.ownerPtr acc) own) AErr.accountOwnedByWrongProgram
+  if checked then
+    requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
+    requireA ((← AccountView.readDataU64 acc 0) == disc) AErr.accountDiscriminatorMismatch
+
 /-- `#[account(zero)]`, before `try_from_unchecked`: fewer than 8 bytes is
     `AccountDidNotDeserialize`, a non-zero discriminator is `ConstraintZero`. -/
 @[noinline] def chkZeroDisc (acc : AccountView) : SolanaM Unit := do

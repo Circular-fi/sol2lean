@@ -536,6 +536,52 @@ class Refusals(unittest.TestCase):
         for x in ("size_of::<u8>(1)", "size_of::<u8", "size_of::<u8>", "sized::<u8>()"):
             self.refused("expression", Parser(x).parse)
 
+    def test_loader(self):
+        """What gen/cases/zero_copy does not show of an `AccountLoader`: the versions, and what is refused."""
+        t = lambda name, *fs, repr="zero_copy", attr="account", **k: {"name": name, "attr": attr, "init_space": False, "variants": None, "repr": repr, "zero_copy": True, **k,
+                                                                      "fields": [dict(zip(("name", "ty"), x.split(": "))) for x in fs]}
+        part = t("Part", "x: u64", "on: bool", "k: u16", attr="zero_copy", repr="C")
+        z = lambda **k: t("Z", "n: u64", "p: Pubkey", "parts: [Part ; 2]", "f: f64", "w: [u16 ; 2]", **k)
+        of = lambda *cs, anchor="1.2.2", types=None, kind="AccountLoader", inner="Z", **m: program([("z", kind, inner, *cs)], anchor, types=types or [part, z()], overflow_checks=True, **m)
+        raw = lambda expr, **k: of({"kind": "raw", "expr": expr, "error": None}, **k)
+        self.assertEqual(of().memory_fields("Part"), {"x": ("u64", 0), "on": ("bool", 8), "k": ("u16", 10)})
+        for expr, lean in (("z . load () ? . parts [1] . x == 1", "(← loadU64 at0 56) == 1"), ("z . load () ? . parts [1] . on", "(← loadU8 at0 64).toUInt64 != 0"), ("z . load_mut () ? . n == 1", "← Z.loadMut a0"),
+                           ("(& z . load () ?) . p == ID", "pubkeyEq (at0 + 8)")):
+            self.assertIn(lean, raw(expr).validate_lean(), expr)
+        for expr, why in (("z . load () ? . parts [2] . x == 1", "element"), ("z . load () ? . none == 1", "field none"), ("z . load () ? . f == z . load () ? . f", "f64"), ("z . load () ? . w [0] == 1", None),
+                          ("z . load () ? . parts [z . n] . x == 1", "element"), ("z . n == 1", "field n"), ("z . load () . n == 1", ""), ("other . load () ? . n == 1", "")):
+            g = raw(expr)
+            g.validate_lean()
+            self.assertEqual(len(g.holes), 0 if why is None else 1, expr)
+            if why:
+                self.assertIn(why, g.holes[0]["why"], expr)
+        # too short: an error since 1.2, a panic before, and `exit` then writes the discriminator all the same
+        self.assertIn("< 96 then SolanaM.fail (aerr AErr.accountDidNotDeserialize)\n  storeU64", of({"kind": "mut", "error": None}).types_lean())
+        old = of(anchor_lock="1.1.2").types_lean()
+        self.assertIn("< 96 then rustPanic\n  return", old)
+        self.assertIn("< 8 then rustPanic\n  storeU64", old)
+        # rustc puts the `bool` of a packed struct first: its size is known, not where the fields are
+        g = of({"kind": "mut", "error": None}, types=[t("Z", "n: u64", "on: bool", repr="zero_copy(unsafe)")])
+        self.assertIn("Not known: the order rustc gives to the fields of Z", g.types_lean())
+        self.assertIn("< 17 then", g.types_lean())
+        self.refused("the order rustc gives", g.memory_fields, "Z")
+        self.refused("the order rustc gives", of(types=[t("Z", "n: u64", repr="transparent")]).memory_fields, "Z")
+        self.refused("not a `#[account(zero_copy)]`", of(types=[{**z(), "zero_copy": False}, part]).validate_lean)
+        self.refused("not a `#[account(zero_copy)]`", of(inner="Part").validate_lean)
+        self.refused("not 8 bytes", of(types=[z(discriminator="& [1]"), part]).validate_lean)
+        self.refused("of a zero-copy type", of(kind="Account").validate_lean)
+        self.refused("0.14", of(anchor="0.14.0").validate_lean)
+        self.refused("realloc", of({"kind": "realloc", "space": "80", "payer": "z", "zero": False}).validate_lean)
+
+    def test_bytes(self):
+        of = lambda expr: lower(expr, fields="a: [u8 ; 3], b: [u8 ; 3], v: Vec < u8 >, w: [u16 ; 2]", pre=[])
+        self.assertIn("bytesEq (← loadU64 ctx (8 + 0)) lit0 3", of("s . a == [1, 2u8, 3]"))
+        self.assertIn("(!(← bytesEq", of("s . a != s . b"))
+        self.assertIn("sliceEq", of("s . v == s . a"))
+        for expr in ("s . w == [1, 2]", "s . a == [1, 2, 256]", "s . a == [1, 2, 3u16]", "s . a < s . b"):
+            with self.assertRaises(Unsupported, msg=expr):
+                of(expr)
+
     def test_tuples(self):
         t = {"name": "S", "attr": "account", "init_space": True, "variants": None}
         of = lambda ty, types=(), **f: program([], types=[{**t, "fields": [{"name": "x", "ty": ty, **f}]}, *types])

@@ -183,6 +183,9 @@ pub struct TypeDef {
     /// what lays it out in memory: `#[repr(C,packed)]`, else `#[zero_copy]` or `#[zero_copy(unsafe)]`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repr: Option<String>,
+    /// `#[account(zero_copy)]`, `#[zero_copy]`: read in place, in Rust's memory layout
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub zero_copy: bool,
     /// struct fields, in order (empty for an enum)
     pub fields: Vec<Arg>,
     /// enum variants: name and fields (unit variants: empty)

@@ -307,6 +307,19 @@ fn cases() -> Vec<Case> {
     let key = |k: &str| Address::from_str(k).unwrap();
     let derived = |seeds: &[&[u8]], of: &str| Address::find_program_address(seeds, &key(of));
     let config_bump = derived(&[b"config"], PID).1;
+    let zc = |ix_: &'static str, what, list: Vec<One>, anchor| c("zero_copy", ix_, what, ix(ix_, &[]), Acc::Several(list), anchor, Equal);
+    let zc_032 = |ix_: &'static str, what, list: Vec<One>, anchor| Case { krate: "zero_copy_032", ..zc(ix_, what, list, anchor) };
+    let me = payer().pubkey();
+    let z = |n: u64, k: u64| [disc("account", "Z"), n.to_le_bytes().to_vec(), k.to_le_bytes().to_vec()].concat();
+    let board = |n: u64, len: usize| [&disc("account", "Board"), &[&n.to_le_bytes()[..], me.as_ref()].concat()[..len]].concat();
+    let vault = |amount: u64| Address::find_program_address(&[b"vault", me.as_ref(), &amount.to_le_bytes(), &[1, 2, 3]], &pid);
+    let part = |x: u64, y: i16| [&x.to_le_bytes()[..], &y.to_le_bytes(), &[9; 6]].concat();
+    let zc_pool = |amount: u64, total: u128, delta: i32, y: i16, x: u64| {
+        let head = [me.as_ref(), &amount.to_le_bytes(), &total.to_le_bytes(), &delta.to_le_bytes(), &[vault(11).1, 1, 2, 3]].concat();
+        [disc("account", "Pool"), head, part(5, y), part(6, 0), part(x, 0)].concat()
+    };
+    let packed = |n: u64, m: u16| [&disc("account", "Packed")[..], &[1], me.as_ref(), &n.to_le_bytes(), &m.to_le_bytes()].concat();
+    let padded = |on: u8, n: u64, k: u16| [&disc("account", "Padded")[..], &[on], &[7; 7], &n.to_le_bytes(), &k.to_le_bytes(), &[7; 6]].concat();
     let sizes = |v: &[u64]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
     let any = || Acc::State(n(0));
     let addresses = |what, n: u16, bump_: u8, wrong: Option<(usize, One)>, anchor| {
@@ -446,6 +459,10 @@ fn cases() -> Vec<Case> {
         shared("pool", "our TOP, our LANES: 7", &params(1, &hash, 0), vec![Payer, pool_at(&hash, pool(mine, 7))], "Custom(2003)"),
         shared("pool", "8, below Pool::LEAST", &params(1, &hash, 0), vec![Payer, pool_at(&hash, pool(mine, 8))], "Custom(6001)"),
         shared("pool", "Pool::LEAST", &params(1, &hash, 0), vec![Payer, pool_at(&hash, pool(mine, 10))], "accepted"),
+        shared("board", "a zero-copy account of the other program", &[], vec![Theirs(vec![], board(5, 40)), Payer], "accepted"),
+        shared("board", "n: 6", &[], vec![Theirs(vec![], board(6, 40)), Payer], "Custom(2003)"),
+        shared("board", "too short", &[], vec![Theirs(vec![], board(5, 39)), Payer], "Custom(3003)"),
+        shared("board", "of this program", &[], vec![State(board(5, 40)), Payer], "Custom(3007)"),
         shared("configs", "ours is written back, not theirs", &[], vec![State(config(5)), Theirs(vec![], config(8))], "accepted"),
         shared("configs", "theirs for ours", &[], vec![Theirs(vec![], config(5)), Theirs(vec![], config(8))], "Custom(3007)"),
         shared("configs", "ours for theirs", &[], vec![State(config(5)), State(config(8))], "Custom(3007)"),
@@ -705,7 +722,65 @@ fn cases() -> Vec<Case> {
         c("fallback", "go", "the event tag", [&event_tag[..], &[1]].concat(), Acc::State(n(5)), "Custom(1500)", Equal),
         c("custom_interface", "go", "the Token program", ix("go", &[]), Acc::Key(TOKEN), "Custom(3008)", Refused("Interface<OracleInterface>")),
         c("imported_names", "go", "3 < 10240, and a::MAX_… = 1", ix("go", &[]), Acc::State(s(&[&3u32.to_le_bytes(), b"abc"])), "accepted", Refused("MAX_PERMITTED_DATA_INCREASE")),
-        c("zero_copy", "zeroed", "an AccountLoader", ix("zeroed", &[]), Acc::State(vec![0; 24]), "accepted", Refused("AccountLoader<Z>")),
+        zc("zeroed", "24 zeros", vec![State(vec![0; 24])], "accepted"),
+        zc("zeroed", "8 bytes: nowhere to write the value", vec![State(vec![0; 8])], "Custom(3003)"),
+        zc("zeroed", "a discriminator", vec![State(z(1, 2))], "Custom(2013)"),
+        zc("zeroed", "7 bytes", vec![State(vec![0; 7])], "Custom(3003)"),
+        zc("zeroed", "of another program", vec![Theirs(vec![], vec![0; 24])], "Custom(3007)"),
+        c("zero_copy", "create", "24 bytes", ix("create", &space(24)), Acc::Init(b"new", None), "accepted", Equal),
+        c("zero_copy", "create", "23 bytes", ix("create", &space(23)), Acc::Init(b"new", None), "Custom(3003)", Equal),
+        c("zero_copy", "create", "no byte", ix("create", &space(0)), Acc::Init(b"new", None), "Custom(3003)", Equal),
+        c("zero_copy", "needed", "new", ix("needed", &[]), Acc::Init(b"new", None), "accepted", Equal),
+        c("zero_copy", "needed", "there", ix("needed", &[]), Acc::Init(b"new", Some(z(1, 2))), "accepted", Equal),
+        c("zero_copy", "needed", "there, another discriminator", ix("needed", &[]), Acc::Init(b"new", Some(vec![0; 24])), "Custom(3002)", Equal),
+        c("zero_copy", "needed", "there, longer", ix("needed", &[]), Acc::Init(b"new", Some([z(1, 2), vec![0]].concat())), "Custom(2019)", Equal),
+        zc("read", "a value", vec![State(z(1, 2))], "accepted"),
+        zc("read", "too short, but not loaded", vec![State(z(1, 2)[..9].to_vec())], "accepted"),
+        zc("read", "another discriminator", vec![State(vec![0; 24])], "Custom(3002)"),
+        zc("read", "7 bytes", vec![State(vec![0; 7])], "Custom(3001)"),
+        zc("read", "of another program, without lamports or data", vec![Key(THEIRS)], "Custom(3007)"),
+        zc("touch", "a value", vec![State(z(1, 2))], "accepted"),
+        zc("touch", "too short to be written back", vec![State(z(1, 2)[..23].to_vec())], "Custom(3003)"),
+        zc("touch", "longer", vec![State([z(1, 2), vec![9; 8]].concat())], "accepted"),
+        zc("numbers", "11, 2^64, -1, -2, 7, [1, 2, 3]", vec![State(zc_pool(11, 1 << 64, -1, -2, 7))], "accepted"),
+        zc("numbers", "amount: 10", vec![State(zc_pool(10, 1 << 64, -1, -2, 7))], "Custom(6000)"),
+        zc("numbers", "total: 2^64 - 1", vec![State(zc_pool(11, u64::MAX as u128, -1, -2, 7))], "Custom(6001)"),
+        zc("numbers", "delta: 1", vec![State(zc_pool(11, 1 << 64, 1, -2, 7))], "Custom(6002)"),
+        zc("numbers", "first.y: 2", vec![State(zc_pool(11, 1 << 64, -1, 2, 7))], "Custom(6003)"),
+        zc("numbers", "parts[1].x: 8", vec![State(zc_pool(11, 1 << 64, -1, -2, 8))], "Custom(6004)"),
+        zc("numbers", "tag: [1, 2, 4]", vec![State({ let mut d = zc_pool(11, 1 << 64, -1, -2, 7); d[71] = 4; d })], "Custom(6005)"),
+        zc("numbers", "too short to be loaded", vec![State(zc_pool(11, 1 << 64, -1, -2, 7)[..119].to_vec())], "Custom(3003)"),
+        zc("owned", "its authority", vec![State(zc_pool(11, 0, 0, 0, 0)), Payer], "accepted"),
+        zc("owned", "another authority", vec![State([disc("account", "Pool"), vec![5; 112]].concat()), Payer], "Custom(2001)"),
+        zc("owned", "too short", vec![State(zc_pool(11, 0, 0, 0, 0)[..72].to_vec()), Payer], "Custom(3003)"),
+        zc("vault", "seeds and bump of the pool", vec![State(zc_pool(11, 0, 0, 0, 0)), At(vault(11).0), Payer], "accepted"),
+        zc("vault", "seeds of another amount", vec![State(zc_pool(12, 0, 0, 0, 0)), At(vault(11).0), Payer], "Custom(2006)"),
+        zc("packed", "5 and 300 after 1 and 33 bytes", vec![State(packed(5, 300)), At(me), State(padded(1, 5, 300))], "accepted"),
+        zc("packed", "another owner", vec![State(packed(5, 300)), Key(THEIRS), State(padded(1, 5, 300))], "Custom(6000)"),
+        zc("packed", "n: 6", vec![State(packed(6, 300)), At(me), State(padded(1, 5, 300))], "Custom(6001)"),
+        zc("packed", "m: 44", vec![State(packed(5, 44)), At(me), State(padded(1, 5, 300))], "Custom(6002)"),
+        zc("packed", "on: false", vec![State(packed(5, 300)), At(me), State(padded(0, 5, 300))], "Custom(6003)"),
+        zc("packed", "n: 6, after padding", vec![State(packed(5, 300)), At(me), State(padded(1, 6, 300))], "Custom(6004)"),
+        zc("packed", "k: 44, after padding", vec![State(packed(5, 300)), At(me), State(padded(1, 5, 44))], "Custom(6005)"),
+        zc("packed", "without the last padding", vec![State(packed(5, 300)), At(me), State(padded(1, 5, 300)[..31].to_vec())], "Custom(3003)"),
+        zc("early", "loaded before it has its discriminator", vec![State(vec![0; 24]), Payer], "Custom(3002)"),
+        zc("maybe", "there, 3", vec![State(z(3, 0)), Payer], "accepted"),
+        zc("maybe", "there, 4", vec![State(z(4, 0)), Payer], "Custom(6000)"),
+        zc("maybe", "None", vec![Absent, Payer], PANIC),
+        zc("shut", "closed", vec![State(z(3, 0)), Payer], "accepted"),
+        zc("shut", "to itself", vec![State(z(3, 0)), Same(0)], "Custom(3010)"),
+        zc("twice", "the same account", vec![State(z(3, 0)), Same(0)], "accepted"),
+        zc_032("read", "too short, but not loaded", vec![State(z(1, 2)[..9].to_vec())], "accepted"),
+        zc_032("read", "another discriminator", vec![State(vec![0; 48])], "Custom(3002)"),
+        zc_032("read", "7 bytes", vec![State(vec![0; 7])], "Custom(3001)"),
+        zc_032("touch", "too short, written back", vec![State(z(1, 2)[..9].to_vec())], "accepted"),
+        zc_032("owned", "its authority", vec![State([&z(1, 0)[..16], me.as_ref()].concat()), Payer], "accepted"),
+        zc_032("owned", "another authority", vec![State([&z(1, 0)[..16], &[7; 32]].concat()), Payer], "Custom(2001)"),
+        zc_032("owned", "too short", vec![State([&z(1, 0)[..16], &[7; 31]].concat()), Payer], PANIC),
+        zc_032("zeroed", "9 bytes", vec![State(vec![0; 9])], "accepted"),
+        zc_032("zeroed", "7 bytes", vec![State(vec![0; 7])], PANIC),
+        c("zero_copy_032", "create", "8 bytes", ix("create", &space(8)), Acc::Init(b"new", None), "accepted", Equal),
+        c("zero_copy_032", "create", "7 bytes", ix("create", &space(7)), Acc::Init(b"new", None), PANIC, Equal),
         c("no_log_ix_name", "go", "no log of the instruction", ix("go", &[]), Acc::State(n(5)), "accepted", Equal),
         c("instruction_names", "createATA", "logged as CreateAta", ix("createATA", &[]), Acc::State(n(5)), "accepted", Equal),
         c("instruction_names", "swapV2_EXACT", "logged as SwapV2Exact", ix("swapV2_EXACT", &[]), Acc::State(n(5)), "accepted", Equal),

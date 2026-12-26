@@ -15,4 +15,7 @@ namespace Gen.Case_other_crates
 @[noinline] def handlePrograms (_ctx _progId : Ptr) : SolanaM Unit := do
   pure ()
 
+@[noinline] def handleBoard (_ctx _progId : Ptr) : SolanaM Unit := do
+  pure ()
+
 end Gen.Case_other_crates

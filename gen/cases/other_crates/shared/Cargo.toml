@@ -20,3 +20,4 @@ anchor-debug = []
 
 [dependencies]
 anchor-lang = "=1.2.2"
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }

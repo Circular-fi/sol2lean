@@ -28,6 +28,13 @@ pub mod other_crates {
         Ok(())
     }
     pub fn programs(_ctx: Context<Programs>) -> Result<()> { Ok(()) }
+    pub fn board(_ctx: Context<BoardOf>) -> Result<()> { Ok(()) }
+}
+#[derive(Accounts)]
+pub struct BoardOf<'info> {
+    #[account(mut, has_one = owner, constraint = board.load()?.n == 5)]
+    pub board: AccountLoader<'info, Board>,
+    pub owner: Signer<'info>,
 }
 #[derive(Accounts)]
 #[instruction(params: Params, digest: Digest)]

@@ -58,6 +58,7 @@ members = [
     "wide_ints",
     "wrapping_arith",
     "zero_copy",
+    "zero_copy_032",
 ]
 
 [profile.release]

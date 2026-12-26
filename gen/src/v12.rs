@@ -409,12 +409,21 @@ fn discriminator(what: &str, attrs: &[syn::Attribute]) -> anyhow::Result<(Option
     Ok((namespace, disc))
 }
 
+/// The attributes named `name`, as text without spaces.
+fn texts(attrs: &[syn::Attribute], name: &str) -> Vec<String> {
+    attrs.iter().filter(|a| a.path().is_ident(name)).map(|a| s(&a.meta).replace(' ', "")).collect()
+}
+
+/// `zero_copy` or `zero_copy(unsafe)`, also as an argument of `#[account(..)]`.
+fn zero_copy(attrs: &[syn::Attribute]) -> Option<String> {
+    let of = [texts(attrs, "zero_copy"), texts(attrs, "account")].concat();
+    of.iter().find(|x| x.contains("zero_copy")).map(|x| if x.contains("zero_copy(unsafe)") { "zero_copy(unsafe)" } else { "zero_copy" }.into())
+}
+
 /// `C`, `C,packed`, `u32` for `#[repr(..)]`, else `zero_copy` or `zero_copy(unsafe)`, whose macros write one.
 fn repr(attrs: &[syn::Attribute]) -> Option<String> {
-    let texts = |n: &str| attrs.iter().filter(|a| a.path().is_ident(n)).map(|a| s(&a.meta).replace(' ', "")).collect::<Vec<_>>();
-    let said: Vec<_> = texts("repr").iter().map(|x| x["repr(".len()..x.len() - 1].to_string()).collect();
-    let mut zero_copy = [texts("zero_copy"), texts("account")].concat().into_iter().filter(|x| x.contains("zero_copy"));
-    if said.is_empty() { zero_copy.next().map(|x| if x.contains("zero_copy(unsafe)") { "zero_copy(unsafe)" } else { "zero_copy" }.into()) } else { Some(said.join(",")) }
+    let said: Vec<_> = texts(attrs, "repr").iter().map(|x| x["repr(".len()..x.len() - 1].to_string()).collect();
+    if said.is_empty() { zero_copy(attrs) } else { Some(said.join(",")) }
 }
 
 /// Every module of the crate: its path (`a::b`; `crate` for the root) and items.
@@ -565,7 +574,7 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
                 known_attrs(&what, &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
                 let (namespace, discriminator) = discriminator(&what, &st.attrs)?;
-                m.types.push(TypeDef { of: None, namespace, discriminator, repr: repr(&st.attrs), name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None, discriminants: None });
+                m.types.push(TypeDef { of: None, namespace, discriminator, repr: repr(&st.attrs), zero_copy: zero_copy(&st.attrs).is_some(), name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None, discriminants: None });
             }
         }
     }
@@ -609,6 +618,7 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
                 namespace: None,
                 discriminator: None,
                 repr: repr(&en.attrs),
+                zero_copy: false,
                 name: en.ident.to_string(),
                 init_space: derives(&en.attrs, "InitSpace"),
                 attr: None,
@@ -685,6 +695,7 @@ mod tests {
             assert_eq!(of(name), (repr, None), "{name}");
         }
         assert_eq!(of("G"), (Some("u8"), Some(vec![Some("5".into()), None])));
+        assert_eq!(m.types.iter().filter(|t| t.zero_copy).map(|t| &*t.name).collect::<Vec<_>>(), ["A", "B", "C", "D"]);
     }
 
     #[test]

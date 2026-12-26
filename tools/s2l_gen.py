@@ -1091,13 +1091,32 @@ class Gen:
             return sum(sz for sz, _, _ in fields), 1, free
         al = max([a for _, a, _ in fields] or [1])
         if said == {"C"}:
-            off = 0
-            for sz, a, _ in fields:
-                off = up(off, a) + sz
-            return up(off, al), al, free
+            return self.in_order(fields)[1], al, free
         if said not in ({"Rust"}, {"transparent"}):  # `align(16)`, `packed(2)`
             raise no
         return up(sum(sz for sz, _, _ in fields), al), al, free
+
+    def in_order(self, fields, packed=False):
+        """The offsets of a struct's fields (their layouts) in the order of the source, and its size."""
+        off, at, most = 0, [], max([1, *(a for _, a, _ in fields)])
+        for sz, a, _ in fields:
+            off = off if packed else (off + a - 1) // a * a
+            at.append(off)
+            off += sz
+        return at, off if packed else (off + most - 1) // most * most
+
+    def memory_fields(self, name):
+        """{field: (its type, its offset)} of a struct in Rust's memory. rustc orders the fields itself, but for
+        `repr(C)`; packed, it keeps their order unless one leaves values free (a `bool`, an enum)."""
+        d = self.T.named(name)
+        said = {"zero_copy": "C", "zero_copy(unsafe)": "packed"}.get(d.get("repr"), d.get("repr") or "Rust").split(",")
+        fields = [self.rust_layout(f["ty"]) for f in d["fields"]]
+        size = self.rust_size(name)
+        if "C" not in said and ("packed" not in said or any(free for _, _, free in fields)):
+            raise Unsupported(f"the order rustc gives to the fields of {name}")
+        at, total = self.in_order(fields, "packed" in said)
+        assert total == size, name
+        return {f["name"]: (f["ty"], o) for f, o in zip(d["fields"], at)}
 
     def user_err(self, expr):
         """`@ MyError::Variant` → the program's error code (as a `UInt64` program error)."""
@@ -1147,9 +1166,25 @@ class Gen:
             raise Unsupported(f"discriminator {'::'.join(e[1]) if e[0] == 'path' else e}")
         return self.const_bytes(Parser(c["expr"]).parse())
 
-    def chk_account(self, a, rt, checked):
-        """`Account::try_from` (`checked`) or `try_from_unchecked` of a `#[account]`, up to its body."""
+    def loader(self, f):
+        """The type `T` of an `AccountLoader<T>` field, else `None`."""
+        if f["kind"] != "AccountLoader":
+            return None
+        d = self.T.defs.get(f["inner"], {})
+        if not d.get("zero_copy") or d.get("attr") != "account":
+            raise Unsupported(f"AccountLoader<{f['inner']}>: not a `#[account(zero_copy)]` of the crate")
+        if len(self.disc(d, "account")) != 8:
+            raise Unsupported(f"AccountLoader<{f['inner']}>: a discriminator that has not 8 bytes")
+        return f["inner"]
+
+    def chk_account(self, a, rt, checked, loader=False):
+        """`Account::try_from` (`checked`) or `try_from_unchecked` of a `#[account]`, up to its body; or
+        those of `AccountLoader`."""
         flag = str(checked).lower()
+        if loader:
+            if self.owner(rt) and not checked:
+                raise Unsupported(f"init or zero of an account of another program ({rt})")
+            return f"{rt}.chkLoaded {a}" if self.owner(rt) else f"chkLoader {a} progId acct{rt} {flag}"
         if self.owner(rt):
             if not checked:
                 raise Unsupported(f"init or zero of an account of another program ({rt})")
@@ -1208,7 +1243,48 @@ class Gen:
         L += ["", f"end {self.ns}", ""]
         return "\n".join(L)
 
+    def memory_lines(self, t):
+        """Where the fields of a zero-copy type are, and for an account what its `AccountLoader` does."""
+        name, size = t["name"], self.rust_size(t["name"])
+        try:
+            fields = self.memory_fields(name)
+        except Unsupported as ex:
+            L = [f"/-- `{name}` in memory: {size} bytes. Not known: {ex}. -/"]
+        else:
+            L = [f"/-- `{name}` in memory: {', '.join(f'[{o}] {f}: {ty}' for f, (ty, o) in fields.items())} ({size} bytes). -/",
+                 *(f"abbrev {name}.at_{f} : UInt64 := {o}" for f, (_, o) in fields.items())]
+        L += [f"abbrev {name}.bytes : UInt64 := {size}", ""]
+        if t["attr"] != "account" or len(self.disc(t, "account")) != 8:
+            return L
+        err = lambda e: f"(aerr {self.err(e)})"
+        panics = self.p["zero"] == "panic"  # before 1.2 the value is a slice of the data, whatever its length
+        whole = f"  if (← AccountView.dataLen acc) < {8 + size} then " + ("rustPanic" if panics else f"SolanaM.fail {err('accountDidNotDeserialize')}")
+        some = "  if (← AccountView.dataLen acc) < 8 then "
+        writable = f"  requireA (← AccountView.isWritable acc) {self.err('accountNotMutable')}"
+        L += [f"/-- `AccountLoader::<{name}>::load`: where the value is, in the account's data. -/",
+              f"@[noinline] def {name}.load (acc : AccountView) : SolanaM Ptr := do",
+              some + f"SolanaM.fail {err('accountDiscriminatorNotFound')}",
+              f"  requireA ((← AccountView.readDataU64 acc 0) == acct{name}) {self.err('accountDiscriminatorMismatch')}",
+              whole, "  return AccountView.dataPtr acc + 8", "",
+              f"/-- `load_mut`: `load` of a writable account. -/",
+              f"@[noinline] def {name}.loadMut (acc : AccountView) : SolanaM Ptr := do", writable, f"  {name}.load acc", "",
+              f"/-- `load_init`: the discriminator must be zero; `exit` writes it. -/",
+              f"@[noinline] def {name}.loadInit (acc : AccountView) : SolanaM Ptr := do", writable,
+              *([some + "rustPanic"] if panics else [whole]),
+              f"  requireA ((← AccountView.readDataU64 acc 0) == 0) {self.err('accountDiscriminatorAlreadySet')}",
+              *([whole] if panics else []), "  return AccountView.dataPtr acc + 8", ""]
+        if t.get("of") and (not t["of"]["owner"] or self.owner(name)):
+            return L + ([] if not t["of"]["owner"] else [
+                f"/-- `AccountLoader::<{name}>::try_from`: the program of the crate `{t['of']['crate']}` owns it. -/",
+                f"@[noinline] def {name}.chkLoaded (acc : AccountView) : SolanaM Unit := do",
+                "  let own ← stackAlloc 32", *(f"  storeU64 own {8 * i} {hx(x)}" for i, x in enumerate(self.owner(name))),
+                f"  chkLoader acc own acct{name} true", ""])
+        return L + [f"/-- `AccountLoader::<{name}>::exit`: the discriminator; the handler wrote the rest in place. -/",
+                    f"@[noinline] def {name}.exit (acc : AccountView) : SolanaM Unit := do",
+                    some + "rustPanic" if panics else whole, f"  storeU64 (AccountView.dataPtr acc) 0 acct{name}", ""]
+
     def layouts(self):
+        zero_copy = [t for t in self.m["types"] if t.get("zero_copy")]
         L = ["/-! ### Borsh layouts (decoded as cell records) -/", ""]
         done = set()
         for t in self.ordered_types():
@@ -1329,6 +1405,8 @@ class Gen:
             with contextlib.suppress(Unsupported):  # `validate_ix` says so
                 self.read_lines(parse_ty(a["ty"]), "r", "ctx", "")
         L += self.skips
+        if zero_copy:
+            L += ["/-! ### Zero-copy types (in place, as Rust lays them out) -/", ""] + [x for t in zero_copy for x in self.memory_lines(t)]
         # shared helper for detach
         L.insert(2, "\n".join([
             "/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. A panic when the",
@@ -1343,7 +1421,8 @@ class Gen:
         return L
 
     def ordered_types(self):
-        """The crate's types, each after the types its fields use."""
+        """The types Borsh encodes, each after the types its fields use: all of the crate's but the zero-copy
+        ones, unless one of the others or an argument holds them."""
         out, seen = [], set()
 
         def names(ty):
@@ -1365,7 +1444,12 @@ class Gen:
             out.append(t)
 
         for t in self.m["types"]:
-            visit(t)
+            if not t.get("zero_copy"):
+                visit(t)
+        for ty in [a["ty"] for ix in self.m["instructions"] for a in ix["args"]] + [ix["returns"] for ix in self.m["instructions"] if ix.get("returns")]:
+            for n in re.findall(r"\w+", ty):
+                if n in self.T.defs:
+                    visit(self.T.defs[n])
         return out
 
     def write_disc(self, t, indent):
@@ -1707,8 +1791,8 @@ class Gen:
         return lay, off
 
     def record_type(self, f):
-        if f["kind"] == "AccountLoader":
-            raise Unsupported(f"AccountLoader<{f['inner']}> (a zero-copy account has Rust's memory layout, not Borsh's)")
+        if f["kind"] == "Account" and self.T.defs.get(f["inner"], {}).get("zero_copy"):
+            raise Unsupported(f"Account<{f['inner']}> of a zero-copy type")
         if f["kind"] in ("Account", "ProgramAccount") and f["inner"] in {t["name"] for t in self.acct_types()}:
             return f["inner"]
         if f["kind"] == "Account" and self.T.defs.get(f["inner"], {}).get("attr") == "builtin":
@@ -1738,13 +1822,15 @@ class Gen:
             opened, env = self.opened(e, env, pre)
             if opened is not e:
                 return self.lower(opened, env, pre, want)
+        if k in ("field", "index", "try", "un") and (at := self.in_memory(e, env, pre)):
+            return self.memory_value(*at, want)
         if k == "int":
             return self.int_value(e[1], e[2])
         if k == "size_of":
             n = self.rust_size(e[1])
             return Num(n, "usize", n, n), "u64"
-        if k == "bytes":
-            b = e[1]
+        if k == "bytes" or k == "arr" and e[1] and all(x[0] == "int" and x[1] < 256 and x[2] in (None, "u8") for x in e[1]):
+            b = e[1] if k == "bytes" else self.const_bytes(e)
             v = fresh("lit", pre)
             pre.append(f"  let {v} ← stackAlloc {max(8, (len(b) + 7) // 8 * 8)}")
             for i in range(0, len(b), 8):
@@ -2033,6 +2119,10 @@ class Gen:
                     b = f"(AccountView.keyPtr {b})"
                 eq = f"(← pubkeyEq {a} {b})"
                 return (eq if op == "==" else f"(!{eq})"), "bool"
+            if op in ("==", "!=") and ka == kb == "bytes":
+                (p, n), (q, m) = a, b
+                eq = f"(← bytesEq {p} {q} {n})" if n == m else f"(← sliceEq {p} {n} {q} {m})"
+                return (eq if op == "==" else f"(!{eq})"), "bool"
             if op in ("==", "!=") and ka == kb == "bool":
                 return f"({a} {op} {b})", "bool"
             if "wide" in (ka, kb) and {ka, kb} <= {"wide", "u64"}:
@@ -2174,6 +2264,51 @@ class Gen:
                     if fn == e[2] and ty[0] == "named" and self.T.defs.get(ty[1], {}).get("fields") is not None:
                         return ty[1], f"{outer[1]} + {o}"
         return None
+
+    def in_memory(self, e, env, pre):
+        """(address, type) of `x.load()?`, and of a field or an element of it; `pre` gets the call."""
+        if e[0] == "try" and e[1][0] == "call" and e[1][2] in ("load", "load_mut") and not e[1][3]:
+            x = e[1][1]
+            f = next((f for f in env["fields"] if x == ("path", [f["name"]])), None)
+            if not f or not self.loader(f) or f["name"] in env["optional"]:
+                return None
+            at = fresh("at", pre)
+            pre.append(f"  let {at} ← {f['inner']}.{'load' if e[1][2] == 'load' else 'loadMut'} {env['accounts'][f['name']]}")
+            return at, f["inner"]
+        if e[0] == "un" and e[1] in "&*":
+            return self.in_memory(e[2], env, pre)
+        if e[0] not in ("field", "index") or not (at := self.in_memory(e[1], env, pre)):
+            return None
+        p, ty = at
+        if e[0] == "field":
+            if self.T.defs.get(ty, {}).get("fields") is None or e[2] not in (fields := self.memory_fields(ty)):
+                raise Unsupported(f"field {e[2]} of {ty}")
+            of, o = fields[e[2]]
+        else:
+            m = re.fullmatch(r"\[(.+);\s*(\d+)\s*\]", ty)
+            if not m or e[2][0] != "int" or e[2][1] >= int(m.group(2)):
+                raise Unsupported(f"element of {ty}")
+            of = m.group(1).strip()
+            o = e[2][1] * self.rust_size(of)
+        base, _, o0 = p.partition(" + ")
+        return f"{base} + {int(o0 or 0) + o}", of
+
+    def memory_value(self, p, ty, want=None):
+        """The value of type `ty` at the address `p`."""
+        t = parse_ty(ty)
+        if t[0] == "pubkey":
+            return f"({p})", "key"
+        if t[0] == "arr" and t[1] == ("prim", "u8"):
+            return (f"({p})", str(t[2])), "bytes"
+        if t[0] != "prim":
+            raise Unsupported(f"a zero-copy value of type {ty}")
+        base, _, o = p.partition(" + ")
+        word = lambda bits, d=0: f"(← loadU{bits} {base} {int(o or 0) + d})" + ("" if bits == 64 else ".toUInt64")
+        if t[1] in WIDE:
+            return Wide((word(64), word(64, 8)), t[1]), "wide"
+        if t[1] == "bool":  # another byte than 0 and 1 is undefined behavior in Rust
+            return (f"({word(8)} != 0)", "bool") if want == "bool" else (num_cell(word(8), "bool"), "u64")
+        return num_cell(word(8 * PRIM[t[1]]), t[1]), "u64"
 
     def cell_value(self, off, ty, want=None):
         """The value of type `ty` whose cells start at context offset `off`."""
@@ -2345,6 +2480,10 @@ class Gen:
                                   f"  chkSplTokenAccount {a}")
             else:
                 raise Unsupported(f"Account<{inner}>")
+        elif k == "AccountLoader":
+            if P == "0.14":
+                raise Unsupported("AccountLoader in 0.14")
+            out += self.check(ixn, name, "account-loader", "accountOwnedByWrongProgram/Discriminator", f"  {self.chk_account(a, self.loader(f), True, True)}")
         elif k == "InterfaceAccount":
             fn = {"Mint": "chkIfaceMint", "TokenAccount": "chkIfaceTokenAccount"}.get(inner)
             if not fn:
@@ -2426,7 +2565,7 @@ class Gen:
         if k == "dup":  # leaves the field out of the duplicate-mutable check (`validate_ix`)
             return []
         if k == "zeroed":
-            rt = self.record_type(f)
+            rt = self.record_type(f) or self.loader(f)
             own = len(self.disc(self.T.defs[rt], "account")) != 8
             if P["zero"] == "0.14":
                 lines = self.check(ixn, name, "zero", "constraintZero", f"  A014.chkZeroDisc {a}")
@@ -2446,13 +2585,22 @@ class Gen:
                                 env["opened"].add(o["name"])
                                 lines += [f"  if ({other} != 0) then"]
                             lines += [("  " if o.get("optional") else "") + f"  requireA (!(← pubkeyEq (AccountView.keyPtr {a}) (AccountView.keyPtr {other}))) {self.err('constraintZero')}"]
-                lines += [f"  {self.chk_account(a, rt, False)}"]
-            lines += [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
+                lines += [f"  {self.chk_account(a, rt, False, bool(self.loader(f)))}"]
+            if not self.loader(f):
+                lines += [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
             return lines
         if k == "mut":
             return self.check(ixn, name, "mut", "constraintMut", f"  {P['mut']} {a}")
         if k == "signer":
             return self.check(ixn, name, "signer", "constraintSigner", f"  {P['signer']} {a}")
+        if k == "has_one" and self.loader(f):
+            there, pre = self.given(ixn, f, env, c["target"]), []
+            x, kd = self.lower(("field", ("try", ("call", ("path", [name]), "load", [])), c["target"]), env, pre)
+            if kd != "key":
+                raise Unsupported(f"has_one = {c['target']}, of kind {kd}")
+            fail = self.user_err(c["error"]) if c.get("error") else f"(aerr {self.err('constraintHasOne')})"
+            return there + self.check(ixn, name, f"has_one:{c['target']}", "custom" if c.get("error") else "constraintHasOne",
+                                      pre + [f"  SolanaM.require (← pubkeyEq {x} (AccountView.keyPtr {env['accounts'][c['target']]})) {fail}"])
         if k == "has_one":
             rt, off = env["records"][name]
             lay, _ = self.T.layout(rt)
@@ -2529,7 +2677,9 @@ class Gen:
             return self.is_key(ixn, f"AccountView.keyPtr {a}", c["address"], c, name, "address", "constraintAddress", env)
         if k == "owner":  # the account's owner program
             return self.is_key(ixn, f"AccountView.ownerPtr {a}", c["owner"], c, name, "owner", "constraintOwner", env)
-        if k in ("close", "realloc") and self.record_type(f) and self.owner(self.record_type(f)):
+        if k == "realloc" and self.loader(f):
+            raise Unsupported(f"realloc of an AccountLoader<{f['inner']}>")
+        if k in ("close", "realloc") and (rt := self.record_type(f) or self.loader(f)) and self.owner(rt):
             raise Unsupported(f"{k} of an account of another program ({f['inner']})")
         if k == "close":
             there = self.given(ixn, f, env, c["sol_dest"])
@@ -2614,7 +2764,7 @@ class Gen:
             return self.init_token(ixn, f, c, a, env)
         if c["init_kind"] != "program" or c["args"].get("owner"):
             raise Unsupported(f"init of kind {c['init_kind']}" + (" with an owner" if c["args"].get("owner") else ""))
-        rt = self.record_type(f)
+        rt, loader = self.record_type(f) or self.loader(f), bool(self.loader(f))
         if not rt:
             raise Unsupported(f"init of {f['kind']}<{f['inner']}>")
         init_fn = self.p["init_fn"]
@@ -2648,18 +2798,18 @@ class Gen:
         out += there + pre + [f"  let space := {sp}"]
         paid = self.given(ixn, f, env, c["payer"])
         # `try_from_unchecked` of the new account: `&data[8..]` panics (`chkAcc` has its own test)
-        short = [] if least(sp) >= 8 or len(self.disc(self.T.defs[rt], "account")) != 8 else ["  if space < 8 then rustPanic"]
-        rec = f"(ctx + {env['records'][name][1]})"
+        short = [] if loader or least(sp) >= 8 or len(self.disc(self.T.defs[rt], "account")) != 8 else ["  if space < 8 then rustPanic"]
+        load = [] if loader else [f"  {rt}.loadAcc {a} (ctx + {env['records'][name][1]})"]
         if c["if_needed"]:
             out += self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram / discriminator", [
                 f"  if ← isSystemKey (AccountView.ownerPtr {a}) then",
                 *("  " + x for x in paid),
                 f"    {init_fn} {env['system']} {payer} {a} space progId {signer}",
                 *("  " + x for x in short),
-                f"    {self.chk_account(a, rt, False)}",
+                f"    {self.chk_account(a, rt, False, loader)}",
                 "  else",
-                f"    {self.chk_account(a, rt, True)}"])
-            out += [f"  {rt}.loadAcc {a} {rec}"]
+                f"    {self.chk_account(a, rt, True, loader)}"])
+            out += load
             out += self.check(ixn, name, "init-space", "constraintSpace",
                               f"  requireA ((← AccountView.dataLen {a}) == space) {self.err('constraintSpace')}")
             out += self.check(ixn, name, "init-owner", "constraintOwner",
@@ -2670,8 +2820,8 @@ class Gen:
             out += paid + self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram", [
                 f"  {init_fn} {env['system']} {payer} {a} space progId {signer}",
                 *short,
-                f"  {self.chk_account(a, rt, False)}"])
-            out += [f"  {rt}.loadAcc {a} {rec}"]
+                f"  {self.chk_account(a, rt, False, loader)}"])
+            out += load
         return out
 
     def acct_ref(self, expr, env):
@@ -3029,7 +3179,7 @@ class Gen:
         L.append(f"@[noinline] def exit{n} (ctx : Ptr) : SolanaM Unit := do")
         ex = []
         for f in fields:
-            rt = self.record_type(f)
+            rt = self.record_type(f) or self.loader(f)
             close = next((c for c in f["constraints"] if c["kind"] == "close"), None)
             if close:
                 if close["sol_dest"] in env["optional"]:  # tested even when nothing is to be closed
@@ -3045,7 +3195,7 @@ class Gen:
                     ex.append(f"  let {v} ← loadU64 ctx {lay[f['name']]}")
                     if f.get("optional"):
                         ex.append(f"  if {v} != 0 then")
-                    ex.append(f"  {'  ' if f.get('optional') else ''}if !(← anchorIsClosed {v}) then {rt}.exit {v} (ctx + {lay[f['name'] + 'Rec']})")
+                    ex.append(f"  {'  ' if f.get('optional') else ''}if !(← anchorIsClosed {v}) then {rt}.exit {v}" + ("" if self.loader(f) else f" (ctx + {lay[f['name'] + 'Rec']})"))
         L += ex or ["  pure ()"]
         L.append("")
         return L
