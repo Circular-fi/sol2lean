@@ -862,6 +862,13 @@ fn read_cases() -> Vec<Case> {
     ] {
         c("tokens", what, &[n], vec![a, b, One::At(other)], anchor);
     }
+    let elsewhere = One::Owned(spl, Address::new_from_array([9; 32]), [&[0; 44][..], &[6, 1], &[0; 36]].concat());
+    for (what, vault, mint, anchor) in [
+        ("has_one, both", vault(other, None, None), mint(None, None), yes), ("has_one, another owner", vault(low, None, None), mint(None, None), "Custom(6000)"),
+        ("has_one, another mint", vault(other, None, None), elsewhere.clone(), "Custom(2001)"), ("has_one, neither", vault(low, None, None), elsewhere, "Custom(2001)"),
+    ] {
+        c("held", what, &[], vec![vault, mint, One::At(other)], anchor);
+    }
     out
 }
 

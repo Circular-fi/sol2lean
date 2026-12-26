@@ -4134,18 +4134,19 @@ class Gen:
             return self.check(ixn, name, "mut", "constraintMut", f"  {P['mut']} {a}")
         if k == "signer":
             return self.check(ixn, name, "signer", "constraintSigner", f"  {P['signer']} {a}")
-        if k == "has_one" and self.loader(f):
+        if k == "has_one" and (self.loader(f) or self.spl_kind(env, name)):
             there, pre = self.given(ixn, f, env, c["target"]), []
-            x, kd = self.lower(("field", ("try", ("call", ("path", [name]), "load", [])), c["target"]), env, pre)
+            x, kd = self.lower(("field", ("try", ("call", ("path", [name]), "load", [])) if self.loader(f) else ("path", [name]), c["target"]), env, pre)
             if kd != "key":
                 raise Unsupported(f"has_one = {c['target']}, of kind {kd}")
             fail = self.user_err(c["error"]) if c.get("error") else f"(aerr {self.err('constraintHasOne')})"
             return there + self.check(ixn, name, f"has_one:{c['target']}", "custom" if c.get("error") else "constraintHasOne",
                                       pre + [f"  SolanaM.require (← pubkeyEq {x} (AccountView.keyPtr {env['accounts'][c['target']]})) {fail}"])
         if k == "has_one":
-            rt, off = env["records"][name]
-            lay, _ = self.T.layout(rt)
-            o = next(o for fn, _, o in lay if fn == c["target"])
+            rt, off = env["records"].get(name, (None, 0))
+            o = next((o for fn, _, o in self.T.layout(rt)[0] if fn == c["target"]), None) if rt else None
+            if o is None:
+                raise Unsupported(f"has_one = {c['target']} on {f['inner']}")
             tgt = env["accounts"][c["target"]]
             there = self.given(ixn, f, env, c["target"])
             if c.get("error"):  # `has_one = target @ MyError::Variant`: the same test, the program's error

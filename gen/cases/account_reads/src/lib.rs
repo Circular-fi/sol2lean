@@ -14,6 +14,7 @@ pub mod account_reads {
     pub fn info(_ctx: Context<Info>, _what: u8) -> Result<()> { Ok(()) }
     pub fn options(_ctx: Context<Options>, _what: u8) -> Result<()> { Ok(()) }
     pub fn tokens(_ctx: Context<Tokens>, _what: u8) -> Result<()> { Ok(()) }
+    pub fn held(_ctx: Context<Held>) -> Result<()> { Ok(()) }
 }
 #[derive(Accounts)]
 pub struct Sysvars<'info> {
@@ -94,3 +95,13 @@ pub struct Tokens<'info> {
     /// CHECK: any
     pub other: UncheckedAccount<'info>,
 }
+#[derive(Accounts)]
+pub struct Held<'info> {
+    #[account(has_one = mint, has_one = owner @ Wrong::Owner)]
+    pub vault: Account<'info, TokenAccount>,
+    pub mint: Account<'info, Mint>,
+    /// CHECK: its key
+    pub owner: UncheckedAccount<'info>,
+}
+#[error_code]
+pub enum Wrong { Owner }
