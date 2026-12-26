@@ -699,6 +699,9 @@ class Parser:
     def primary(self):
         t = self.take()
         if t == "(":
+            if self.peek() == ")":
+                self.take()
+                return ("tuple", [])
             e = self.expr()
             if self.peek() == self.peek(1) == ".":  # `(1..=9)`
                 self.i += 2
@@ -870,6 +873,9 @@ class Parser:
                 return join(a, self.block())
             self.i = at
         e = self.expr()
+        if e[0] == "try" and self.peek() == ";":  # `f(..)?;`
+            self.take()
+            return ("let", "_", "", e, self.block())
         self.take("}")
         return e
 
@@ -1195,8 +1201,13 @@ def least(x):
     return eval(x) if re.fullmatch(r"[\d+*() ]+", x) else 0
 
 
+# The names of the statements: what they hold when it is not a `UInt64`
+NAMES = {"sc": "Bool", "oe": "Bool", "is": "Bool", "ok": "Bool", "bump": "UInt8"}
+
+
 def fresh(prefix, pre):
     """A name for the next statement of `pre`."""
+    NAMES.setdefault(prefix, "UInt64")
     return f"{prefix}{getattr(pre, 'base', 0) + len(pre)}"
 
 
@@ -1250,7 +1261,7 @@ class Gen:
         self.checks = []  # Report: every emitted check
         self.holes = []   # constraints left to Holes.lean
         self.notes = []
-        self.field_fns = []
+        self.field_fns, self.loops = [], []
         self.validation_codes = set()  # program error codes raised by constraints (`@ MyError`)
         self.proof_stats = {}
 
@@ -2176,7 +2187,8 @@ class Gen:
     def lower(self, e, env, pre, want=None):
         """Lower an expression to (lean, kind); kind ∈ u64, bool, key (32-byte pointer),
         bytes (pointer, length), acct (AccountView), optacct (the same, 0 for `None`), opt (cells: base, offset, type),
-        enum (tag, pointer to its values, type), struct (cells: base, offset, type), vec (pointer, count, bytes, type),
+        enum (tag, pointer to its values, type), struct (cells: base, offset, type), encoded (pointer to a struct as Borsh
+        writes it, type), vec (pointer, count, bytes, type),
         tuple (values), ok (the value of an `Ok`), never (left with an error). `pre` collects statements. With `want="bool"`, the cell of a `bool` (0 or 1) is one."""
         x, kd = self.lower_as_is(e, env, pre, want)
         return (f"({x} != 0)", "bool") if want == "bool" and kd == "u64" and getattr(x, "ty", None) == "bool" else (x, kd)
@@ -2190,7 +2202,7 @@ class Gen:
             opened, env = self.opened(e, env, pre)
             if opened is not e:
                 return self.lower(opened, env, pre, want)
-        if k in ("field", "index", "try", "un") and (at := self.in_memory(e, env, pre)):
+        if k in ("field", "index", "try", "un", "lowered") and (at := self.in_memory(e, env, pre)):
             return self.memory_value(*at, want)
         if k == "lowered":
             return e[1], e[2]
@@ -2317,7 +2329,7 @@ class Gen:
             raise Unsupported(f"name {name}")
         if k == "un" and e[1] == "*":  # of a reference
             x, kd = self.lower(e[2], env, pre, want)
-            if kd not in ("key", "u64", "wide", "bool"):
+            if kd not in ("key", "u64", "wide", "bool", "bytes", "opt", "vec", "enum"):
                 raise Unsupported(f"expression {e}")
             return x, kd
         if k == "field":
@@ -2393,6 +2405,10 @@ class Gen:
                         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
                             return (cell, str(ty[2])), "bytes"  # `[u8; N]`: a pointer to its bytes
                         return self.cell_value(f"{off} + {o}", ty, want)
+            if (t := self.static_type(base, env)) and t[0] == "named" and not rec:
+                x, kd = self.lower(base, env, pre)
+                if kd == "encoded":
+                    return self.encoded_field(*x, f, pre)
             if f == "key":  # `AccountInfo.key`, unless the account's record has a field `key`
                 x, kd = self.lower(base, env, pre)
                 if kd == "acct":
@@ -2403,8 +2419,6 @@ class Gen:
         if k == "call":
             base, meth = e[1], e[2]
             if own := self.own_method(base, meth, env):
-                if self.loader_value(base, env):
-                    self.in_memory(base, env, pre)  # `x.load()?` can fail, whatever the function reads
                 return self.follow(*own, e[3], env, pre, want, this=base)
             env = calm
             if meth in OPTION_FNS and len(e[3]) == OPTION_FNS[meth][0]:
@@ -2415,6 +2429,15 @@ class Gen:
                     raise Unsupported(f"{meth} of something else than a function")
                 some, none = OPTION_FNS[meth][1](e[3], fns)
                 return self.match(base, [(("variant", ["Some"], [(0, ("bind", some[0]))]), None, some[1]), (("wild",), None, none)], env, pre, want)
+            if meth in ("any", "all", "count", "sum") and (of := self.elements(base, env, pre)):
+                return self.loop(meth, *of, e[3], env, pre)
+            if meth == "contains" and len(e[3]) == 1 and base[0] != "range" and (of := self.elements(base, env, pre)):
+                x = ("lowered", *self.lower(e[3][0], env, pre))
+                return self.loop("any", *of, [("closure", ["it"], ("bin", "==", ("path", ["it"]), x))], env, pre)
+            if meth in ("get", "first", "last") and len(e[3]) == (meth == "get") and (of := self.elements(base, env, pre)):
+                return self.element_or_none(meth, of[0], e[3], env, pre)
+            if meth == "is_empty" and not e[3]:
+                return self.lower(("bin", "==", ("call", base, "len", []), ("int", 0, None)), env, pre)
             if meth in NUM_FNS and len(e[3]) == 1:
                 return self.num_method(meth, base, e[3][0], env, pre)
             if meth == "contains" and base[0] == "range" and len(e[3]) == 1:
@@ -2482,7 +2505,7 @@ class Gen:
                         none, kn = (self.key_on_stack("Pubkey::default()", pre), "key") if k == "key" else ("false" if k == "bool" else "0", k)
                     if kn != k:
                         raise Unsupported(f"unwrap_or of {k} and {kn}")
-                    v = fresh("or", pre)
+                    v = fresh("ok" if k == "bool" else "or", pre)
                     pre.append(f"  let {v} ← if (← loadU64 {b} ({o})) == 1 then pure {some} else pure {'(' + none + ')' if k == 'u64' else none}")
                     return Num(v, some.ty) if k == "u64" else v, k
             if meth == "lamports" and not e[3] and (a := self.account_info(base, env)) or meth == "get_lamports" and not e[3] and (a := self.account_info(base, env, True)):
@@ -2674,7 +2697,8 @@ class Gen:
         if not pa and not pb and (a, b) in (("true", "false"), ("false", "true")):
             return cond if a == "true" else f"(!{cond})", "bool"
         words, build = self.joined(b, kb, b, kb) if ka == "never" else self.joined(a, ka, a, ka) if kb == "never" else self.joined(a, ka, b, kb)
-        v, one = fresh("if", pre), len(words) == 1
+        one = len(words) == 1
+        v = fresh("ok" if one and words[0][2] == "Bool" else "if", pre)
         if not one:
             pre.append(f"  let {v} ← stackAlloc {8 * len(words)}")
 
@@ -2767,7 +2791,7 @@ class Gen:
         if not cells and re.fullmatch(r"\(?\(← loadU64 \w+ (\d+|\([^()]*\))\)( != 0\))?", x if isinstance(x, str) else ""):
             return x
         if kd == "bool" and "(" in x or kd == "u64" and getattr(x, "lo", 0) != getattr(x, "hi", 1) and "(" in x:
-            v = fresh("v", pre)
+            v = fresh("is" if kd == "bool" else "v", pre)
             pre.append(f"  let {v} : {'Bool' if kd == 'bool' else 'UInt64'} := {x}")
             return v if kd == "bool" or not isinstance(x, Num) else Num(v, x.ty, x.lo, x.hi)
         return x
@@ -2885,8 +2909,17 @@ class Gen:
             return (v, "0", t[1]), "opt"
         if t[0] == "string" or t == ("vec", ("prim", "u8")):
             return (f"({q} + {off + 4})", f"(← loadU32 {q} {off}).toUInt64"), "bytes"
-        if t[0] == "named" and self.T.named(t[1])["variants"] is not None and not self.T.data(t):
-            return (f"(← loadU8 {q} {off}).toUInt64", None, t[1]), "enum"
+        if t[0] == "vec":
+            self.sized(t[1])
+            return (f"({q} + {off + 4})", f"(← loadU32 {q} {off}).toUInt64", None, t[1]), "vec"
+        if t[0] == "named" and self.T.named(t[1])["variants"] is None:
+            if not off:
+                return (q, t[1]), "encoded"
+            at = fresh("at", pre)
+            pre.append(f"  let {at} := {q} + {off}")
+            return (at, t[1]), "encoded"
+        if t[0] == "named":
+            return (f"(← loadU8 {q} {off}).toUInt64", f"({q} + {off + 1})" if self.T.data(t) else None, t[1]), "enum"
         return self.memory_value(f"{q} + {off}", t)
 
     def element(self, e, env, pre, want):
@@ -2911,6 +2944,144 @@ class Gen:
         pre.append(f"  let {at} := {p} + ({i}) * {self.sized(of)}")
         return self.encoded(at, 0, of, pre)
 
+    def elements(self, e, env, pre):
+        """(pointer, count, type) of the elements that `e` gives, and the functions they go through: ("map" or
+        "filter", closure). `None` for what is not an array or a vector."""
+        fns = []
+        while e[0] == "call" and (e[2] in ("iter", "into_iter", "copied", "cloned", "as_slice", "to_vec") and not e[3] or e[2] in ("map", "filter") and len(e[3]) == 1):
+            if e[3]:
+                f = e[3][0]
+                if f[0] == "path":
+                    f = ("closure", ["it"], ("fn", f[1], [("path", ["it"])]))
+                if f[0] != "closure" or len(f[1]) != 1:
+                    raise Unsupported(f"{e[2]} of something else than a function")
+                fns.insert(0, (e[2], f))
+            e = e[1]
+        t, at = self.static_type(e, env), self.in_memory(e, env, pre)
+        if not at and t and t[0] == "arr" and t[1] != ("prim", "u8"):
+            return (self.cell_of(e, env), str(t[2]), t[1]), fns
+        if at and (m := parse_ty(at[1]))[0] == "arr" and (m[1] == ("pubkey",) or m[1][0] == "prim" and m[1][1] not in WIDE):
+            return (f"({at[0]})", str(m[2]), m[1]), fns  # as Borsh writes them
+        if at or not t or t[0] not in ("arr", "vec"):
+            return None  # not of a `str`, whose `contains` is another
+        x, kd = self.lower(e, env, pre)
+        return ((x[0], x[1], x[3]) if kd == "vec" else (*x, ("prim", "u8"))), fns
+
+    def loop(self, what, of, fns, args, env, pre):
+        """`any`, `all`, `count` or `sum` of these elements: a function of its own that calls itself for the next one.
+        It takes the names it reads as parameters."""
+        if len(args) != (what in ("any", "all")) or args and (args[0][0] != "closure" or len(args[0][1]) != 1):
+            raise Unsupported(f"{what} of something else than a function")
+        (p, n, t), body, calm = of, Pre(pre), {**env, "tried": False, "exits": False}
+        if what == "count" and not fns:
+            return Num(n, "usize", 0, 2**32), "u64"
+        x, test = ("lowered", *self.encoded("p", 0, t, body)), None
+        call = lambda f, q, want=None: self.lower(replaced(f[2], {f[1][0]: x}), calm, q, want)
+        for i, (how, f) in enumerate(fns):
+            if how == "map":
+                x = ("lowered", *call(f, body))
+            elif any(h == "map" for h, _ in fns[i + 1:]):
+                raise Unsupported("map after filter")  # it is not computed for the others
+            else:
+                test = self.then(test, "&&", lambda q: call(f, q, "bool"), body, lazy=True) if test else call(f, body, "bool")[0]
+        if what in ("any", "all"):
+            f = args[0] if what == "any" else ("closure", args[0][1], ("un", "!", args[0][2]))
+            test = self.then(test, "&&", lambda q: call(f, q, "bool"), body, lazy=True) if test else call(f, body, "bool")[0]
+            result, ends = "Bool", ["false"]
+        else:
+            result, ends = "UInt64", ["sum"]
+            if what == "sum" and (test or x[2] != "u64" or getattr(x[1], "ty", None) not in UNSIGNED):
+                raise Unsupported("sum of values that are not unsigned integers")
+            ty = x[1].ty if what == "sum" else "usize"
+        name, prefix = f"loop{len(self.loops)}", lambda x: re.sub(r"\d+$", "", x)
+
+        def outside(text):
+            """The names that this text reads and does not bind, and the parameters for them."""
+            bound = set(re.findall(r"let (\w+)", text))
+            read = [x for x in dict.fromkeys(re.findall(r"\b(?:ctx|progId|[a-z]+\d+)\b", text)) if x not in bound and (x in ("ctx", "progId") or prefix(x) in ("a", *NAMES))]
+            return read, "".join(f"({x} : {NAMES.get(prefix(x), 'UInt64')}) " for x in read)
+        step, asked = [], x[1] if what == "sum" else test
+        if any("stackAlloc" in y for y in body):  # one frame for each element: a loop would use the same bytes again
+            read, params = outside("\n".join([*body, asked]))
+            step = [f"/-- What `{name}` asks of the value at `p`. -/", f"@[noinline] def {name}Of {params}(p : UInt64) : SolanaM {'UInt64' if what == 'sum' else 'Bool'} := do", *body, f"  return {asked}", ""]
+            body = Pre(body)
+            body.clear()
+            v = fresh("n" if what == "sum" else "ok", body)
+            body.append(f"  let {v} ← {' '.join([f'{name}Of', *read, 'p'])}")
+            asked = Num(v, x[1].ty, x[1].lo, x[1].hi) if what == "sum" else v
+        if result == "Bool":
+            more = [f"  if {asked} then return true", "  else"]
+        else:  # a count of values in memory cannot overflow
+            total = self.arith("+", Num("sum", ty), asked, body) if what == "sum" else f"(if {asked} then sum + 1 else sum)" if asked else "sum + 1"
+            more = [f"  let sum : UInt64 := {total}"]
+        size = self.encoded_size("p", 0, t, body)
+        read, params = outside("\n".join([*body, *more]))
+        self.loops.append([*step, f"/-- `{what}` of the `n` values at `p`. -/",
+                           f"def {name} {params}({' '.join(['p', 'n', *ends[result == 'Bool':]])} : UInt64) : SolanaM {result} := do",
+                           f"  if h : n = 0 then return {ends[0]}", "  else", *("  " + y for y in [*body, *more]),
+                           f"    {'  ' * (result == 'Bool')}{' '.join([name, *read, f'(p + {size})', '(n - 1)', *ends[result == 'Bool':]])}", "termination_by n.toNat", "decreasing_by exact fuel_dec h", ""])
+        v = fresh("ok" if result == "Bool" else "n", pre)
+        pre.append(f"  let {v} ← {' '.join([name, *read, f'({p})', f'({n})', *(['0'] if result != 'Bool' else [])])}")
+        return (v if what != "all" else f"(!{v})", "bool") if result == "Bool" else (Num(v, ty), "u64")
+
+    def element_or_none(self, meth, of, args, env, pre):
+        """`x.get(i)`, `x.first()`, `x.last()`: the cells of an option."""
+        p, n, t = of
+        if t != ("pubkey",) and (t[0] != "prim" or t[1] in WIDE):
+            raise Unsupported(f"{meth} of elements of type {t}")
+        n = self.once(Num(n, "usize", 0, 2**32), "u64", pre, cells=True)
+        i, ki = self.lower(args[0], env, pre) if args else (Num("0", "usize", 0, 0) if meth == "first" else Num(f"({n} - 1)", "usize"), "u64")
+        if ki != "u64" or not isinstance(i, Num) or i.ty not in (None, "usize"):
+            raise Unsupported(f"{meth} by a {getattr(i, 'ty', None) or ki}")
+        i, v = self.once(i, "u64", pre, cells=True), fresh("opt", pre)
+        inner = Pre(pre)
+        x, kd = self.encoded(f"({p} + {i} * {self.sized(t)})", 0, t, inner)
+        pre += [f"  let {v} ← stackAlloc 16", f"  storeU64 {v} 0 0", f"  storeU64 {v} 8 0", f"  if {i} < {n} then", *("  " + y for y in inner), f"    storeU64 {v} 0 1", f"    storeU64 {v} 8 {x}"]
+        return (v, "0", t), "opt"
+
+    def encoded_size(self, p, off, t, pre):
+        """The bytes of the value of type `t` that Borsh wrote at `p + off`."""
+        if (n := self.T.fixed(t)) is not None:
+            return Num(n, "usize", n, n)
+        if t[0] in ("string", "vec"):
+            k = 1 if t[0] == "string" else self.sized(t[1])
+            v = fresh("size", pre)
+            pre.append(f"  let {v} : UInt64 := 4 + (← loadU32 {p} {off}).toUInt64 * {k}")
+            return Num(v, "usize", 4, 2**32)
+        if t[0] == "opt":
+            v = fresh("size", pre)
+            pre.append(f"  let {v} : UInt64 := 1 + (← loadU8 {p} {off}).toUInt64 * {self.sized(t[1])}")
+            return Num(v, "usize", 1, 2**32)
+        if t[0] == "named" and self.T.named(t[1])["variants"] is None:
+            at = p
+            for f in self.T.named(t[1])["fields"]:
+                n = self.encoded_size(at, off, parse_ty(f["ty"]), pre)
+                if n.isdigit():
+                    off += int(n)
+                else:
+                    v = fresh("at", pre)
+                    pre.append(f"  let {v} : UInt64 := {at} + {off} + {n}")
+                    at, off = v, 0
+            v = fresh("size", pre)
+            pre.append(f"  let {v} : UInt64 := {at} + {off} - {p}")
+            return Num(v, "usize", 0, 2**32)
+        raise Unsupported(f"the size of a value of type {t}")
+
+    def encoded_field(self, p, name, f, pre):
+        """The field `f` of the struct that Borsh wrote at `p`."""
+        at, off = p, 0
+        for g in self.T.named(name)["fields"]:
+            if g["name"] == f:
+                return self.encoded(at, off, parse_ty(g["ty"]), pre)
+            n = self.encoded_size(at, off, parse_ty(g["ty"]), pre)
+            if n.isdigit():
+                off += int(n)
+            else:
+                v = fresh("at", pre)
+                pre.append(f"  let {v} : UInt64 := {at} + {off} + {n}")
+                at, off = v, 0
+        raise Unsupported(f"field {f} of {name}")
+
     def cell_of(self, e, env):
         """The cell of a field or an argument: for an array, a pointer to its bytes."""
         e = bare(e)
@@ -2929,7 +3100,9 @@ class Gen:
             n = e[1][0]
             return ("named", env["records"][n][0]) if n in env["records"] else env["args"][n][1] if n in env["args"] else None
         if e[0] == "lowered":
-            return ("named", e[1][2]) if e[2] in ("struct", "enum") else None
+            return ("named", e[1][-1]) if e[2] in ("struct", "enum", "encoded", "memory") else ("vec", e[1][3]) if e[2] == "vec" else None
+        if e[0] == "index" and (t := self.static_type(e[1], env)) and t[0] in ("arr", "vec"):
+            return t[1]
         if e[0] == "field" and (t := self.static_type(e[1], env)) and t[0] == "named" and self.T.defs.get(t[1], {}).get("variants", []) is None:
             return next((parse_ty(f["ty"]) for f in self.T.defs[t[1]]["fields"] if f["name"] == e[2]), None)
         return ("named", t) if (t := self.loader_value(e, env)) else None
@@ -2939,6 +3112,14 @@ class Gen:
         e = bare(e)
         if e[0] == "try" and e[1][0] == "call" and e[1][2] in ("load", "load_mut") and not e[1][3]:
             return next((self.loader(f) for f in env["fields"] if e[1][1] == ("path", [f["name"]]) and f["name"] not in env["optional"]), None)
+
+    def loaded(self, e, env, pre):
+        """`e` where `x.load()?` is done, by the caller: what follows only reads it."""
+        if e[0] in ("field", "index"):
+            return (e[0], self.loaded(e[1], env, pre), e[2])
+        if e[0] == "un" and e[1] in "&*":
+            return ("un", e[1], self.loaded(e[2], env, pre))
+        return ("lowered", self.in_memory(e, env, pre), "memory") if e[0] == "try" and self.loader_value(e, env) else e
 
     def own_method(self, base, meth, env):
         """The function of the crate that `base.meth(..)` calls, with its type."""
@@ -2966,10 +3147,10 @@ class Gen:
         if hidden := (free(body) - {*f["params"], "self"}) & {*env["accounts"], *env["args"]}:
             raise Unsupported(f"a function that reads {', '.join(sorted(hidden))}, a name the accounts have too")
         calm, by = {**env, "tried": False}, {}
-        for p, a, ty in zip(f["params"], args, f.get("types") or [""] * len(args)):
-            by |= self.let(p, ty.replace(" ", "").lstrip("&"), a, calm, pre)
         if this is not None:
-            by["self"] = this
+            by["self"] = self.loaded(this, calm, pre)
+        for p, a, ty in zip(f["params"], args, f.get("types") or [""] * len(args)):
+            by |= self.let(p, ty.replace(" ", "").lstrip("&"), self.loaded(a, calm, pre), calm, pre)
         tried = env.get("tried", False)
         x, kd = self.lower(replaced(body, by), {**env, "exits": tried, "tried": tried, "depth": env.get("depth", 0) + 1}, pre, want)
         if kd == "u64" and isinstance(x, Num) and x.ty is None and (ty := f.get("ret", "")) in INTS:
@@ -3204,11 +3385,15 @@ class Gen:
 
     def in_memory(self, e, env, pre):
         """(address, type) of `x.load()?`, and of a field or an element of it; `pre` gets the call."""
+        if e[0] == "lowered" and e[2] == "memory":
+            return e[1]
         if e[0] == "try" and e[1][0] == "call" and e[1][2] in ("load", "load_mut") and not e[1][3]:
             x = e[1][1]
             f = next((f for f in env["fields"] if x == ("path", [f["name"]])), None)
             if not f or not self.loader(f) or f["name"] in env["optional"]:
                 return None
+            if not env.get("exits", True):
+                raise Unsupported("`?` in a function called without `?`")
             at = fresh("at", pre)
             pre.append(f"  let {at} ← {f['inner']}.{'load' if e[1][2] == 'load' else 'loadMut'} {env['accounts'][f['name']]}")
             return at, f["inner"]
@@ -3378,9 +3563,9 @@ class Gen:
         L = [f"/- Generated by tools/s2l_gen.py (profile {self.prof_name}). Do not edit: regenerate. -/",
              f"import Gen.{self.mod}.Types", f"import Gen.{self.mod}.Holes", "", "open LeanSVM", "open Sol2Lean",
              "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}", ""]
-        for ix in self.m["instructions"]:
-            L += self.validate_ix(ix)
-        L += [f"end {self.ns}", ""]
+        self.loops = []
+        fields = [x for ix in self.m["instructions"] for x in self.validate_ix(ix)]
+        L += [*(x for loop in self.loops for x in loop), *fields, f"end {self.ns}", ""]
         return "\n".join(L)
 
     def deser(self, ixn, f, a, env):

@@ -60,6 +60,7 @@ members = [
     "token_constraints",
     "token_constraints_031",
     "tuple_field",
+    "vectors",
     "wide_ints",
     "wrapping_arith",
     "zero_copy",

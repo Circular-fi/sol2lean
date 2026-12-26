@@ -487,6 +487,95 @@ fn number_cases() -> Vec<Case> {
     out
 }
 
+/// vectors: `contains`, `any`, `all`, `sum`, `count`, `get`, … on arrays and vectors.
+fn vector_cases() -> Vec<Case> {
+    const RAW: &str = "Custom(2003)";
+    let said = |s: String| -> &'static str { s.leak() };
+    let mut out = vec![];
+    let [who, owner, other] = [3, 5, 7].map(|b| Address::new_from_array([b; 32]));
+    let vec = |x: Vec<Vec<u8>>| [(x.len() as u32).to_le_bytes().to_vec(), x.concat()].concat();
+    let bytes = |x: &[u8]| vec(x.iter().map(|b| vec![*b]).collect());
+    let keys = |x: &[&Address]| vec(x.iter().map(|k| k.to_bytes().to_vec()).collect());
+    let nums = |x: &[u64]| vec(x.iter().map(|n| n.to_le_bytes().to_vec()).collect());
+    let mark = |k: &Address, n: u16, on: bool| [k.to_bytes().to_vec(), n.to_le_bytes().to_vec(), vec![on as u8]].concat();
+    let row = |tags: &[u16], cap: Option<u32>, m: Vec<u8>, names: &[u8]| {
+        let cap = cap.map_or(vec![0], |c| [vec![1], c.to_le_bytes().to_vec()].concat());
+        [vec(tags.iter().map(|x| x.to_le_bytes().to_vec()).collect()), cap, m, bytes(names)].concat()
+    };
+    // the fields of `State`, in their order: a case replaces some of them
+    let state = |change: Vec<(usize, Vec<u8>)>| {
+        let mut f = [vec![disc("account", "State")], vec![vec![0; 4]; 2], vec![[0i16; 4].map(|x| x.to_le_bytes()).concat()], vec![vec![0; 4]; 8]].concat();
+        change.into_iter().for_each(|(i, x)| f[i + 1] = x);
+        f.concat()
+    };
+    let small = |x: [i16; 4]| vec![(2, x.map(|v| v.to_le_bytes()).concat())];
+    let some = |x: &[Option<u64>]| vec(x.iter().map(|v| v.map_or(vec![0], |n| [vec![1], n.to_le_bytes().to_vec()].concat())).collect());
+    const MAX: u64 = u64::MAX;
+    let k = |x: &[&Address]| vec![(0, keys(x))];
+    let n = |x: &[u64]| vec![(1, nums(x))];
+    let m = |x: &[(&Address, u16, bool)]| vec![(3, vec(x.iter().map(|(k, n, on)| mark(k, *n, *on)).collect()))];
+    let t = |x: &[&str]| vec![(4, vec(x.iter().map(|s| bytes(s.as_bytes())).collect()))];
+    let remote = |x: &[usize]| vec![(5, vec(x.iter().map(|l| bytes(&vec![1; *l])).collect()))];
+    let b = |x: &[u8]| vec![(6, bytes(x))];
+    let modes = |x: &[u8]| vec![(7, bytes(x))];
+    let rows = |x: &[Vec<u8>]| vec![(8, vec(x.to_vec()))];
+    let caps = |x: &[Option<u64>]| vec![(9, some(x))];
+    let grid = |x: &[[u8; 4]]| vec![(10, vec(x.iter().map(|g| g.to_vec()).collect()))];
+    let list: Vec<(u8, u64, Vec<(usize, Vec<u8>)>, &'static str)> = vec![
+        (0, 0, k(&[&who]), "accepted"), (0, 0, k(&[&other, &owner, &who]), "accepted"), (0, 0, k(&[]), RAW), (0, 0, k(&[&other, &owner]), RAW),
+        (1, 0, k(&[&other, &who]), "accepted"), (1, 0, k(&[]), RAW), (1, 0, k(&[&other]), RAW),
+        (2, 5, n(&[]), "accepted"), (2, 5, n(&[6, 7, MAX]), "accepted"), (2, 5, n(&[6, 5, 7]), RAW), (2, 5, n(&[6, 7, 0]), RAW),
+        (3, 5, n(&[]), RAW), (3, 5, n(&[6, 5]), "accepted"), (3, 5, n(&[6, 4]), RAW),
+        (4, 0, n(&[]), "accepted"), (4, 6, n(&[1, 2, 3]), "accepted"), (4, 7, n(&[1, 2, 3]), RAW), (4, 0, n(&[MAX, 1]), PANIC), (4, MAX, n(&[MAX - 1, 1, 0]), "accepted"),
+        (5, 5, n(&[6, 5, 7, 1]), "accepted"), (5, 5, n(&[6, 5, 4]), RAW), (5, 5, n(&[6, 7, 8]), RAW), (5, 5, n(&[]), RAW),
+        (6, 0, small([-3, 0, 1, 2]), "accepted"), (6, 0, small([1, 2, 32767, -3]), "accepted"), (6, 0, small([-3, -4, 0, 0]), RAW), (6, 0, small([-2, 0, 0, 3]), RAW), (6, 0, small([-3, 0, 0, i16::MIN]), RAW),
+        (7, 9, m(&[(&other, 99, true), (&who, 10, true)]), "accepted"), (7, 9, m(&[(&other, 99, true), (&who, 9, true)]), RAW), (7, 9, m(&[(&who, 10, false), (&other, 10, true)]), RAW), (7, 9, m(&[]), RAW),
+        (8, 0, m(&[]), "accepted"), (8, 65540, m(&[(&who, 65535, false), (&other, 5, true)]), "accepted"), (8, 65539, m(&[(&who, 65535, false), (&other, 5, true)]), RAW),
+        (9, 0, t(&["", "alice", "bob"]), "accepted"), (9, 0, t(&["bobby", "bo", "bOb"]), RAW), (9, 0, t(&[]), RAW),
+        (10, 0, remote(&[]), "accepted"), (10, 32, remote(&[0, 20, 0]), "accepted"), (10, 31, remote(&[0, 20, 0]), RAW),
+        (11, 0, t(&[]), "accepted"), (11, 21, t(&["", "alice", "aaaa"]), "accepted"), (11, 22, t(&["", "alice", "aaaa"]), RAW),
+        (12, 9, b(&[1, 9]), "accepted"), (12, 265, b(&[1, 9]), "accepted"), (12, 8, b(&[1, 9]), RAW), (12, 0, b(&[]), RAW),
+        (13, 0, modes(&[0, 1]), "accepted"), (13, 0, modes(&[0, 0]), RAW), (13, 0, modes(&[]), RAW),
+        (14, 0, k(&[&who, &other]), "accepted"), (14, 0, k(&[&other, &who]), RAW), (14, 0, k(&[]), RAW),
+        (15, 0, n(&[]), "accepted"), (15, 1, n(&[]), RAW), (15, 9, n(&[1, 9]), "accepted"), (15, 1, n(&[1, 9]), RAW),
+        (16, 0, n(&[7]), "accepted"), (16, 1, n(&[7]), RAW), (16, 1, n(&[7, 8]), RAW), (16, MAX, n(&[7]), RAW), (16, 1 << 61, n(&[7]), RAW), (16, 2, n(&[1, 1, 7]), "accepted"),
+        (17, 0, vec![], "accepted"), (17, 2, n(&[5, 5]), "accepted"), (17, 1, n(&[5, 5]), RAW), (17, 0, k(&[&who]), RAW),
+        (18, 1, m(&[(&other, 0, true), (&who, 0, true)]), "accepted"), (18, 0, m(&[(&other, 0, true), (&who, 0, true)]), RAW), (18, 2, m(&[(&other, 0, true), (&who, 0, true)]), PANIC),
+        (19, 0, k(&[&owner, &who]), "accepted"), (19, 0, k(&[&owner, &other]), RAW), (19, 0, k(&[]), RAW),
+        (20, 3, n(&[1, 9, 4]), "accepted"), (20, 3, n(&[1, 5, 9]), RAW), (20, 3, n(&[]), RAW), (20, 1, n(&[MAX, 1]), PANIC), (20, 0, n(&[MAX, 1]), "accepted"),
+        (21, 6, small([-1, 0, -5, 5]), "accepted"), (21, 7, small([-1, 0, -5, 5]), RAW), (21, 4, small([-1; 4]), "accepted"), (21, 8, small([1; 4]), "accepted"),
+        (22, 2, rows(&[row(&[], None, mark(&other, 0, false), &[]), row(&[1, 2], Some(5), mark(&who, 0, true), &[8, 9])]), "accepted"),
+        (22, 1, rows(&[row(&[], None, mark(&other, 0, false), &[]), row(&[1, 2], Some(5), mark(&who, 0, true), &[8, 9])]), RAW),
+        (22, 2, rows(&[row(&[1, 2], None, mark(&other, 0, false), &[9]), row(&[1, 2], None, mark(&who, 0, true), &[8])]), RAW), (22, 0, rows(&[]), RAW),
+        (23, 4, [k(&[&other, &owner]), n(&[1, 4])].concat(), "accepted"), (23, 5, [k(&[&other, &owner]), n(&[1, 4])].concat(), RAW), (23, 5, [k(&[&who, &who]), n(&[1, 4])].concat(), "accepted"), (23, 5, [k(&[&who, &owner]), n(&[])].concat(), RAW), (23, 5, vec![], "accepted"),
+        (24, 5, caps(&[Some(1), Some(5)]), "accepted"), (24, 5, caps(&[None, Some(5)]), RAW), (24, 5, caps(&[Some(5), None]), RAW), (24, 5, caps(&[Some(6)]), RAW), (24, 0, caps(&[]), RAW),
+        (25, 0, grid(&[[0; 4], [1, 2, 3, 4]]), "accepted"), (25, 0, grid(&[[1, 2, 3, 5], [2, 3, 4, 1]]), RAW), (25, 0, grid(&[[0, 1, 2, 3], [4, 0, 0, 0]]), RAW),
+        (26, 0, rows(&[]), "accepted"), (26, 5, rows(&[row(&[1], Some(5), mark(&who, 6, true), &[1]), row(&[], Some(5), mark(&who, 6, true), &[])]), "accepted"),
+        (26, 0, rows(&[row(&[1], None, mark(&who, 6, true), &[1]), row(&[], Some(0), mark(&who, 6, true), &[])]), "accepted"),
+        (26, 5, rows(&[row(&[1], Some(5), mark(&who, 6, true), &[1]), row(&[], None, mark(&who, 6, true), &[])]), RAW),
+        (26, 5, rows(&[row(&[1], Some(5), mark(&who, 6, true), &[1]), row(&[], Some(5), mark(&who, 7, true), &[])]), RAW),
+        (26, 0, rows(&[row(&[1], Some(5), mark(&who, 6, true), &[1]), row(&[], None, mark(&who, 6, true), &[])]), RAW),
+        (27, 0, k(&[&who]), "accepted"), (27, 0, k(&[&other]), "Custom(6000)"),
+    ];
+    let mut c = |ix: &'static str, what: String, args: Vec<u8>, list: Vec<One>, anchor: &'static str| {
+        out.push(Case { krate: "vectors", ix, what: said(what), data: [disc("global", ix), args].concat(), acc: Acc::Several(list), anchor, expect: Equal })
+    };
+    for (i, (what, a, change, anchor)) in list.into_iter().enumerate() {
+        c("go", format!("constraint {what}, {a}, list {i}"), [&[what][..], &a.to_le_bytes()].concat(), vec![One::State(state(change)), One::At(who), One::At(owner)], anchor);
+    }
+    let pool = |slots: [u64; 4], owners: [&Address; 2]| [disc("account", "Pool"), slots.map(|x| x.to_le_bytes()).concat(), owners.map(|k| k.to_bytes()).concat()].concat();
+    for (what, a, slots, owners, anchor) in [
+        (0, 4u64, [1, 2, 3, 4], [&who; 2], "accepted"), (0, 5, [1, 2, 3, 4], [&who; 2], RAW), (1, 0, [0; 4], [&other, &who], "accepted"), (1, 0, [0; 4], [&other; 2], RAW),
+        (2, 10, [1, 2, 3, 4], [&who; 2], "accepted"), (2, 11, [1, 2, 3, 4], [&who; 2], RAW), (2, 0, [MAX, 0, 0, 1], [&who; 2], PANIC),
+    ] {
+        c("pool", format!("constraint {what}, {a} in {slots:?}, {}", owners[1] == &who), [&[what][..], &a.to_le_bytes()].concat(), vec![One::State(pool(slots, owners)), One::At(who)], anchor);
+    }
+    for names in [&[][..], &["", "alice", "bob"]] {
+        c("make", format!("the space of {names:?}"), t(names).remove(0).1, vec![One::Pda(vec![b"new".to_vec()], None), One::Payer, One::System], "accepted");
+    }
+    out
+}
+
 /// account_reads: sysvars, the fields of `AccountInfo`, options, what a mint and a token account hold.
 fn read_cases() -> Vec<Case> {
     let key = |k: &str| Address::from_str(k).unwrap();
@@ -1503,7 +1592,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

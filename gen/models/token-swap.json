@@ -1309,7 +1309,7 @@
     "create_pool": "a function whose body is not one expression",
     "deposit_liquidity": "a function whose body is not one expression",
     "swap_exact_tokens_for_tokens": "a function whose body is not one expression",
-    "withdraw_liquidity": "a function whose body is not one expression"
+    "withdraw_liquidity": "declared several times with different values"
   },
   "modules": [
     "constants",

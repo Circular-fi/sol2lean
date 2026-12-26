@@ -64,6 +64,7 @@ pub fn followed(b: &syn::Block) -> bool {
             None => name(&l.pat),
             Some((_, e)) => matches!(e.as_ref(), Expr::Block(b) if matches!(b.block.stmts.as_slice(), [s] if returns(s))),
         }),
+        Stmt::Expr(Expr::Try(_), Some(_)) => true,
         Stmt::Macro(m) => m.mac.path.get_ident().is_some_and(|x| x.to_string().starts_with("require")),
         Stmt::Expr(Expr::If(i), _) => i.else_branch.is_none() && matches!(i.then_branch.stmts.as_slice(), [s] if returns(s)),
         _ => false,

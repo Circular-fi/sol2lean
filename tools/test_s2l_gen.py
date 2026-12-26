@@ -420,7 +420,7 @@ class Refusals(unittest.TestCase):
             with self.assertRaises(Unsupported, msg=expr):
                 of(expr)
 
-    def test_functions(self):
+    def test_names_of_functions(self):
         fns = {"over": {"params": ["x"], "body": "x > 5"}, "S::over": {"params": ["x"], "body": "x > Self :: N"}}
         k = dict(fns=fns, consts={"S::N": {"ty": "u64", "expr": "7"}}, modules=["a", "b"])
         for call, n in (("over", 5), ("a :: over", 5), ("crate :: a :: b :: over", 5), ("S :: over", 7), ("crate :: a :: S :: over", 7)):
@@ -733,6 +733,21 @@ class Refusals(unittest.TestCase):
             self.refused(why, lower, e)
         self.assertIn(f"&&& {1 << 40}", lower("s.n & (1 << 40) != 0"))
 
+    def test_loops(self):
+        one = {"name": "In", "attr": None, "init_space": False, "variants": None, "fields": [{"name": "n", "ty": "u8"}, {"name": "k", "ty": "Pubkey"}, {"name": "s", "ty": "String"}]}
+        rule = {**one, "name": "Rule", "fields": [], "variants": [["Free", []], ["Min", [{"name": "0", "ty": "u64"}]]]}
+        of = lambda e: lower(e, types=[one, rule], fields="v: Vec < u64 >, d: Vec < i64 >, b: Vec < u8 >, t: String, w: Vec < u128 >, i: Vec < In >, r: Vec < Rule >, a: [u16 ; 3], n: u64, one: In, k: Pubkey, o: Vec < Option < u8 > >")
+        for e, why in (("s.t.contains(\"a\")", "method contains"), ("s.d.iter().sum::<i64>() == 1", "not unsigned"), ("s.w.iter().sum::<u128>() == 1", "not unsigned"),
+                       ("s.v.iter().filter(|x| **x > 1).map(|x| *x + 1).sum::<u64>() == 1", "map after filter"), ("s.i.contains(&s.one)", "on encoded and struct"),
+                       ("s.i.iter().any(|x| *x == s.one)", "expression"), ("s.r.contains(&Rule::Free)", "the size of a value"), ("s.a.contains(&s.n)", "types u16 and u64"),
+                       ("s.a.iter().any(|x| *x == 70000)", "beyond u16"), ("s.v.contains(&s.d[0])", "types u64 and i64"), ("s.v.get(s.n) == Some(&3)", "get by a u64"),
+                       ("s.o.get(1) == Some(&None)", "get of elements"), ("s.i[0].k == s.k", "no fixed size"), ("s.v == s.v", "on vec and vec"),
+                       ("s.v.iter().any(|x| { require!(*x == 1, Oops::Unknown); true })", "without `?`"), ("s.v.iter().any(|x| s.v.first()? == x)", "without `?`"),
+                       *((f"s.v.iter().{m}.any(|x| *x == 1)", "method any") for m in ("rev()", "skip(1)", "take(1)")), ("s.v.iter().position(|x| *x == 1) == Some(1)", "method position")):
+            self.refused(why, of, e)
+        for e in ("s.w.contains(&1)", "s.i.iter().any(|x| x.s == s.t)", "s.o.iter().any(|x| x.is_none())", "s.d.contains(&-1)", "s.b.iter().any(|&x| x == 1)"):
+            self.assertRegex(of(e), r"^ok\d+$")
+
     def test_detach(self):
         t = lambda name, attr=None, **fields: {"name": name, "attr": attr, "init_space": False, "variants": None, "fields": [{"name": n, "ty": x} for n, x in fields.items()]}
         kind = {**t("Kind"), "variants": [["A", []], ["B", [{"name": "0", "ty": "Pubkey"}]]]}
@@ -742,6 +757,11 @@ class Refusals(unittest.TestCase):
             "  if (← loadU64 rec 48) == 1 then", "    if (← loadU64 rec 56) == 1 then", "      detachCell (rec + 72) 32", "      detachCell (rec + 80) (← loadU64 rec 96)",
             "  detachCell (rec + 112) (← loadU64 rec 120)"])
         self.assertIn("if n > heapUser - dst then rustPanic", lean)
+
+    def test_every_test_runs(self):
+        with open(__file__) as f:
+            names = re.findall(r"^    def (test_\w+)", f.read(), re.M)
+        self.assertEqual(len(names), len(set(names)), "a test has the name of another, which it hides")
 
 
 if __name__ == "__main__":
