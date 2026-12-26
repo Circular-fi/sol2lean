@@ -26,6 +26,8 @@ members = [
     "float_elements",
     "float_nan",
     "float_order",
+    "hashes",
+    "hashes_032",
     "helper_args",
     "helper_names",
     "imported_ids",

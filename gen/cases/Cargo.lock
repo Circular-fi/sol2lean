@@ -1591,6 +1591,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "hashes"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 1.2.2",
+ "solana-keccak-hasher 3.2.0",
+ "solana-sha256-hasher 3.1.0",
+]
+
+[[package]]
+name = "hashes_032"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 0.32.1",
+ "solana-program 2.3.0",
+]
+
+[[package]]
 name = "heck"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

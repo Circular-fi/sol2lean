@@ -797,6 +797,18 @@ class Refusals(unittest.TestCase):
         self.assertEqual(of("crate::b::fits()", fns=two, modules=["a", "b"], ambiguous={"fits": "twice"}), "false")
         self.refused("fits: twice", of, "fits()", fns=two, modules=["a", "b"], ambiguous={"fits": "twice"})
 
+    def test_hashes(self):
+        # by the whole path, which `gen/src/link.rs` writes
+        for path, syscall in (("solana_program::hash::hash", "sha256"), ("anchor_lang::solana_program::keccak::hash", "keccak256"),
+                              ("solana_sha256_hasher::hash", "sha256"), ("solana_keccak_hasher::hash", "keccak256")):
+            pre = []
+            lower(f"{path}(&s.v).to_bytes() == {path}(&[]).to_bytes()[..]", pre=pre)
+            self.assertEqual(sum(f"let _ ← {syscall} " in x for x in pre), 2, path)
+        for path in ("hash", "keccak::hash", "another_crate::x::hash::hash", "solana_program::blake3::hash", "solana_hash_512::hash"):
+            self.refused("call " + path, lower, f"{path}(&s.v).to_bytes() == {path}(&s.v).to_bytes()")
+        self.refused("hashv of something else than a list", lower, "solana_sha256_hasher::hashv(s.v).to_bytes() == solana_sha256_hasher::hash(&s.v).to_bytes()")
+        self.assertIn("== 3", lower("hash(&s.v)", fns={"hash": {"params": ["x"], "types": ["& [u8]"], "ret": "bool", "body": "x.len() == 3"}}))
+
     def test_own_space(self):
         t = lambda name, ty, own, **more: {"name": name, "attr": "account", "init_space": not own, "variants": None, "fields": [{"name": "x", "ty": ty, **more}]}
         size = lambda consts: program([], types=[t("S", "Vec < Text >", False, max_len=[3]), t("Text", "Vec < u8 >", True)], consts=consts).T.init_space(("named", "S"))

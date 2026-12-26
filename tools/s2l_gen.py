@@ -1274,6 +1274,13 @@ NOT_THROUGH = {"borrow", "clone", "cmp", "deref", "eq", "fmt", "hash", "into", "
 NAMES = {"sc": "Bool", "oe": "Bool", "is": "Bool", "ok": "Bool", "bump": "UInt8"}
 
 
+def hash_of(path):
+    """The syscall of a hash of Solana's crates, by its whole path (`gen/src/link.rs` writes it), or `None`."""
+    if path[-1] not in ("hash", "hashv") or not path[0].startswith(("solana_", "anchor_lang")):
+        return None
+    return {"solana_sha256_hasher": "sha256", "hash": "sha256", "solana_keccak_hasher": "keccak256", "keccak": "keccak256"}.get(path[-2])
+
+
 def fresh(prefix, pre):
     """A name for the next statement of `pre`."""
     NAMES.setdefault(prefix, "UInt64")
@@ -2468,6 +2475,8 @@ class Gen:
                     return self.encoded_field(*x, f, pre)
                 if kd == "tuple" and int(f) < len(x):
                     return x[int(f)]
+                if kd == "bytes" and x[1] == "32" and f == "0":  # a `Hash`
+                    return x, kd
                 if kd != "pda" or f not in "01":
                     raise Unsupported(f"field {f}")
                 return x[int(f)], ("key", "u64")[int(f)]
@@ -2577,7 +2586,7 @@ class Gen:
             if meth == "contains" and base[0] == "range" and len(e[3]) == 1:
                 x = ("lowered", *self.lower(e[3][0], env, pre))
                 return self.lower(("bin", "&&", ("bin", "<=", base[1], x), ("bin", "<=" if base[3] else "<", x, base[2])), env, pre)
-            if meth in ("to_account_info", "as_ref", "[..]", "as_bytes", "clone", "deref", "borrow"):
+            if meth in ("to_account_info", "as_ref", "as_slice", "[..]", "as_bytes", "clone", "deref", "borrow"):
                 return self.lower(base, env, pre, want)
             if meth in ("key", "to_bytes"):
                 x, kd = self.lower(base, env, pre)
@@ -2587,6 +2596,8 @@ class Gen:
                     return x, "key"
                 if kd == "key" and meth == "to_bytes":
                     return (x, "32"), "bytes"
+                if kd == "bytes" and meth == "to_bytes" and x[1] == "32":  # a `Hash`
+                    return x, kd
             if meth == "to_be_bytes":
                 x, kd = self.lower(base, env, pre)
                 ty = getattr(x, "ty", None)
@@ -2701,6 +2712,8 @@ class Gen:
             f, of = self.function(e[1])
             if not f and e[1][-2:] == ["Pubkey", "find_program_address"] and len(e[2]) == 2:
                 return self.find_address(*e[2], env, pre), "pda"
+            if not f and (algorithm := hash_of(e[1])) and len(e[2]) == 1:
+                return self.hashed(algorithm, e[1][-1] == "hashv", e[2][0], env, pre), "bytes"
             if not f and e[1][-1] in ATA_FNS and len(e[2]) == ATA_FNS[e[1][-1]] and e[1][0] not in ("crate", "another_crate"):
                 keys = [self.lower(x, env, pre) for x in e[2]]
                 if any(kd != "key" for _, kd in keys):
@@ -3668,6 +3681,17 @@ class Gen:
         pre += [f"  let {sd} ← stackAlloc {n + 32}", *(f"  seedAt {sd} {i} {p} {ln}" for i, (p, ln) in enumerate(parts)),
                 f"  let {b} ← findPda {sd} {len(parts)} {prog} ({sd} + {n})"]
         return f"({sd} + {n})", Num(f"{b}.toUInt64", "u8")
+
+    def hashed(self, algorithm, many, data, env, pre):
+        """`hash(data)`, `hashv(&[a, b])`: a pointer to the 32 bytes of the hash."""
+        bare = lambda x: bare(x[2]) if x[:2] == ("un", "&") else x
+        if many and bare(data)[0] != "arr":
+            raise Unsupported("hashv of something else than a list")
+        parts = [("0", "0") if bare(x) == ("arr", []) else self.seed_of(x, env, pre) for x in (bare(data)[1] if many else [data])]
+        v, n = fresh("hash", pre), 16 * len(parts)
+        pre += [f"  let {v} ← stackAlloc {32 + n}", *(f"  seedAt ({v} + 32) {i} {p} {ln}" for i, (p, ln) in enumerate(parts)),
+                f"  let _ ← {algorithm} ({v} + 32) {len(parts)} {v}"]
+        return v, "32"
 
     def parsed(self, text, env):
         """An expression of a constraint: what names an account is one name (`pay.house`)."""

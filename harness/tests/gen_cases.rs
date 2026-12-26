@@ -1858,6 +1858,53 @@ fn nested_cases() -> Vec<Case> {
     out
 }
 
+/// hashes, hashes_032: SHA-256 and Keccak-256 of Solana's crates.
+fn hash_cases() -> Vec<Case> {
+    let sha = |x: &[&[u8]]| -> [u8; 32] { Sha256::digest(x.concat()).into() };
+    let keccak = |x: &[&[u8]]| -> [u8; 32] { sha3::Keccak256::digest(x.concat()).into() };
+    let text = |x: &[u8]| [&(x.len() as u32).to_le_bytes()[..], x].concat();
+    let mut out = vec![];
+    let mut c = |ix: &'static str, what: String, args: &[u8], acc: &[One], anchor: &'static str| {
+        for krate in ["hashes", "hashes_032"] {
+            out.push(Case { krate, ix, what: what.clone().leak(), data: [&disc("global", ix)[..], args].concat(), acc: Acc::Several(acc.to_vec()), anchor, expect: Equal })
+        }
+    };
+    let (key, other) = (Address::new_from_array([3; 32]), Address::new_from_array([4; 32]));
+    let state = |root: [u8; 32]| {
+        One::State([&disc("account", "S")[..], &7u64.to_le_bytes(), key.as_ref(), &root, &2u32.to_le_bytes(), &[1; 32], &[2; 32], &text(b"name")].concat())
+    };
+    for data in [&b"abc"[..], b"", &[9; 200]] {
+        let root = [5; 32];
+        let n = data.len();
+        for (what, said) in [
+            (0u8, sha(&[data])), (1, sha(&[data, key.as_ref()])), (2, keccak(&[data])), (3, keccak(&[b"tag", &7u64.to_le_bytes(), data, &[3], other.as_ref()])),
+            (4, keccak(&[&keccak(&[b"a tag", key.as_ref(), &7u64.to_be_bytes()])])), (5, sha(&[&root, &sha(&[data])])), (6, sha(&[data])), (7, keccak(&[])),
+            (8, sha(&[&[1; 32], data])), (8, sha(&[&[2; 32], data])), (8, sha(&[&[3; 32], data])),
+        ] {
+            for (which, said, anchor) in [("", said, "accepted"), (", another hash", { let mut x = said; x[31] ^= 1; x }, "Custom(2003)")] {
+                let anchor = if what == 8 && said == sha(&[&[3; 32], data]) { "Custom(2003)" } else { anchor };
+                c("go", format!("constraint {what} of {n} bytes{which}, {}", said[0]), &[&[what][..], &text(data), &said].concat(), &[state(root), One::At(other)], anchor);
+            }
+        }
+        for (what, k, anchor) in [("the address", Address::new_from_array(sha(&[data])), "accepted"), ("another address", other, "Custom(2003)")] {
+            c("go", format!("{what} of {n} bytes"), &[&[9][..], &text(data), &[0; 32]].concat(), &[state(root), One::At(k)], anchor);
+        }
+        for (what, name, anchor) in [("a function of the program, and a name", &b"name"[..], if n == 3 { "accepted" } else { "Custom(2003)" }), ("another name", b"Name", "Custom(2003)")] {
+            c("go", format!("{what}, {n} bytes"), &[&[11][..], &text(data), &[0; 32]].concat(), &[state(sha(&[name])), One::At(other)], anchor);
+        }
+    }
+    for (what, data, anchor) in [("two equal hashes", [6; 32], "accepted"), ("two hashes", [7; 32], "Custom(2003)")] {
+        c("go", what.into(), &[&[10][..], &text(&data), &[6; 32]].concat(), &[state([0; 32]), One::At(other)], anchor);
+    }
+    let pid: Address = PID.parse().unwrap();
+    let a = |name: &[u8]| Address::find_program_address(&[b"at", &sha(&[name])], &pid).0;
+    let b = |name: &[u8]| Address::find_program_address(&[&keccak(&[name]), a(name).as_ref()], &pid).0;
+    for (what, x, y, anchor) in [("two addresses", a(b"it"), b(b"it"), "accepted"), ("another first one", a(b"is"), b(b"it"), "Custom(2006)"), ("another second one", a(b"it"), b(b"is"), "Custom(2006)")] {
+        c("at", what.into(), &text(b"it"), &[One::At(x), One::At(y)], anchor);
+    }
+    out
+}
+
 #[test]
 fn every_construct_is_translated_or_refused_as_expected() {
     let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
@@ -1867,7 +1914,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

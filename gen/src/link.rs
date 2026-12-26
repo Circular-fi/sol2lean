@@ -25,6 +25,11 @@ const FUNCTIONS: &[&str] = &["get_associated_token_address", "get_associated_tok
 /// And the constants of Solana's crates.
 const VALUES: &[&str] = &["HASH_BYTES", "LAMPORTS_PER_SOL", "MAX_SEEDS", "MAX_SEED_LEN", "PUBKEY_BYTES", "SECP256K1_PUBLIC_KEY_LENGTH", "SECP256K1_SIGNATURE_LENGTH"];
 
+/// And their hashes: `solana_program::hash::hash`, `keccak::hashv`, `solana_sha256_hasher::hash`.
+fn is_hash(path: &[String]) -> bool {
+    matches!(path, [krate, .., last] if (krate == "anchor_lang" || krate.starts_with("solana_")) && (last == "hash" || last == "hashv"))
+}
+
 /// Before a name the generator must not take for one it knows: it comes from a crate that is not read,
 /// or its item is not carried by the model.
 const UNREAD: &str = "another_crate";
@@ -706,7 +711,7 @@ impl Within<'_> {
         match def {
             Some(Def::Elsewhere(p)) if known && !trusted(&p[0]) => Some(unread(&p)),
             // and `use a::B as C`, `a::ID`: the generator knows some of these by their path
-            Some(Def::Elsewhere(p)) => (taken(&p) || id || p.last() != path.last()).then_some(p),
+            Some(Def::Elsewhere(p)) => (taken(&p) || id || is_hash(&p) || p.last() != path.last()).then_some(p),
             // read, but not carried by the model
             Some(Def::Item(c, m, _)) if c > 0 || known => {
                 let p = [vec![self.linker.world.0[c].name.clone()], m, vec![path.last()?.clone()]].concat();
@@ -1519,6 +1524,18 @@ mod tests {
             let called = if uses.starts_with("mod") { format!("own::{ata}") } else { ata.to_string() };
             becomes(&format!("{uses} {}", call(&called)), "", &format!("{uses} {} {more}", call(&found)));
         }
+    }
+
+    #[test]
+    fn a_hash_says_its_algorithm() {
+        let of = |uses: &str, f: &str, found: &str| {
+            becomes(&format!("{uses} fn b(a: &[u8]) -> [u8; 32] {{ {f}(a).to_bytes() }}"), "", &format!("{uses} fn b(a: &[u8]) -> [u8; 32] {{ {found}(a).to_bytes() }}"));
+        };
+        of("use anchor_lang::solana_program::hash::hash;", "hash", "anchor_lang::solana_program::hash::hash");
+        of("use anchor_lang::solana_program::{self, keccak};", "keccak::hashv", "anchor_lang::solana_program::keccak::hashv");
+        of("use anchor_lang::solana_program::{self, keccak};", "solana_program::hash::hash", "anchor_lang::solana_program::hash::hash");
+        of("use anchor_lang::solana_program::keccak as sha; mod hash {}", "sha::hash", "anchor_lang::solana_program::keccak::hash");
+        of("mod solana { pub fn hash(a: &[u8]) -> Hash { H } } use solana::hash;", "hash", "hash");
     }
 
     #[test]
