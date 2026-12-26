@@ -900,8 +900,12 @@ class Gen:
         e = expr.replace(" ", "")
         if is_event_authority(e):
             return self.event_authority()[0]
-        for _ in range(4):  # resolve constants
+        for _ in range(4):  # resolve constants, and functions without parameters
             c = self.const(e.split("::")) if re.fullmatch(r"\w+(::\w+)*", e) else None
+            f = self.m.get("fns", {}).get("::".join(e[:-2].split("::")[-2:])) if re.fullmatch(r"\w+(::\w+)*\(\)", e) else None
+            if f and not f["params"]:
+                e = f["body"].replace(" ", "")
+                continue
             if not c:
                 break
             e = c["expr"].replace(" ", "")
@@ -1018,7 +1022,18 @@ class Gen:
         number of bytes, or the first 8 of a hash of its name."""
         if item.get("discriminator"):
             return self.const_bytes(Parser(item["discriminator"]).parse())
-        return hashlib.sha256(f"{item.get('namespace') or ns}:{item['name']}".encode()).digest()[:8]
+        name = (item.get("of") or item)["name"]
+        return hashlib.sha256(f"{item.get('namespace') or ns}:{name}".encode()).digest()[:8]
+
+    def owner(self, rt):
+        """The words of the program that owns the accounts of type `rt`; `None`: this program."""
+        of = self.T.defs[rt].get("of")
+        if not of:
+            return None
+        if not of["owner"]:
+            raise Unsupported(f"Account<{rt}>: the id of the crate {of['crate']}")
+        w = self.key_const(of["owner"])
+        return None if w == key_words(self.pid) else w
 
     def const_bytes(self, e):
         """The bytes of a constant expression: `[1, 2]`, `b".."`, `&..`, a constant's name."""
@@ -1036,6 +1051,10 @@ class Gen:
     def chk_account(self, a, rt, checked):
         """`Account::try_from` (`checked`) or `try_from_unchecked` of a `#[account]`, up to its body."""
         flag = str(checked).lower()
+        if self.owner(rt):
+            if not checked:
+                raise Unsupported(f"init or zero of an account of another program ({rt})")
+            return f"{rt}.chkOwned {a}"
         if len(self.disc(self.T.defs[rt], "account")) != 8:
             return f"{rt}.chkAcc {a} progId {flag}"
         return f"chkProgramAccount {a} progId acct{rt} 0 {flag}"
@@ -1170,6 +1189,13 @@ class Gen:
             if t["attr"] == "account":
                 d = self.disc(t, "account")
                 L += self.disc_lines(name, d) if len(d) != 8 else []
+                foreign = t.get("of") and (not t["of"]["owner"] or self.owner(name))
+                if t.get("of") and t["of"]["owner"] and foreign:
+                    L += [f"/-- `Account::<{name}>::try_from`, up to the body: the program of the crate `{t['of']['crate']}` owns it, so",
+                          "    `exit` writes nothing back. -/",
+                          f"@[noinline] def {name}.chkOwned (acc : AccountView) : SolanaM Unit := do",
+                          "  let own ← stackAlloc 32", *(f"  storeU64 own {8 * i} {hx(x)}" for i, x in enumerate(self.owner(name))),
+                          f"  {f'chkProgramAccount acc own acct{name} 0 true' if len(d) == 8 else f'{name}.chkAcc acc own true'}", ""]
                 L += [f"/-- Decode the account's body (after the discriminator) into a `{name}` record. -/",
                       f"@[noinline] def {name}.loadAcc (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
                       "  let r ← stackAlloc 24",
@@ -1182,8 +1208,9 @@ class Gen:
                       f"@[noinline] def {name}.tryDeserialize (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
                       f"  requireA ((← AccountView.dataLen acc) >= {len(d)}) {self.err('accountDiscriminatorNotFound')}",
                       f"  requireA ({f'(← AccountView.readDataU64 acc 0) == acct{name}' if len(d) == 8 else f'← {name}.hasDisc (AccountView.dataPtr acc)'}) {self.err('accountDiscriminatorMismatch')}",
-                      f"  {name}.loadAcc acc rec", "",
-                      ] + self.inplace_lines(name, lay, len(d)) + [
+                      f"  {name}.loadAcc acc rec", ""]
+            if t["attr"] == "account" and not foreign:
+                L += self.inplace_lines(name, lay, len(d)) + [
                       f"/-- `exit`: serialize the record (discriminator first) into the account; it must fit.",
                       f"    In place when every borrowed field is already where it goes, else through the scratch. -/",
                       f"@[noinline] def {name}.exit (acc : AccountView) (rec : Ptr) : SolanaM Unit := do",
@@ -2098,12 +2125,13 @@ class Gen:
                 raise Unsupported(f"InterfaceAccount<{inner}>")
             out += self.check(ixn, name, "interface-account", "accountOwnedByWrongProgram/DidNotDeserialize", f"  {fn} {a}")
         elif k == "Program":
-            pk = KNOWN_PROGRAMS.get(inner)
+            given = (self.m.get("programs") or {}).get(inner)
+            pk = None if given else KNOWN_PROGRAMS.get(inner)
             if not pk and inner.replace("_", "").lower() == (self.m.get("name") or "").replace("_", "").lower():
                 pk = self.pid  # `Program<'info, crate::program::Self>`: the program itself
-            if not pk:
+            if not pk and not given:
                 raise Unsupported(f"Program<{inner}>")
-            w = key_words(pk)
+            w = self.key_const(given) if given else key_words(pk)
             if self.p.get("program_default_id_unchecked") and not any(w):
                 # 1.0.0–1.0.1: no key check for an all-zero id (`Program<System>`)
                 out += self.check(ixn, name, "program", "invalidProgramExecutable",
@@ -2281,6 +2309,8 @@ class Gen:
             return self.check(ixn, name, "owner", "constraintOwner",
                               f"  SolanaM.require {test} {self.user_err(c['error'])}" if c.get("error") else
                               f"  requireA {test} {self.err('constraintOwner')}")
+        if k in ("close", "realloc") and self.record_type(f) and self.owner(self.record_type(f)):
+            raise Unsupported(f"{k} of an account of another program ({f['inner']})")
         if k == "close":
             there = self.given(ixn, f, env, c["sol_dest"])
             dest = self.acct_ref(c["sol_dest"], env)
@@ -2787,7 +2817,7 @@ class Gen:
                 if f.get("optional"):
                     ex.append(f"  if (← loadU64 ctx {lay[f['name']]}) != 0 then")
                 ex.append(f"  {'  ' if f.get('optional') else ''}{self.p['close_fn']} (← loadU64 ctx {lay[f['name']]}) (← loadU64 ctx {lay[close['sol_dest']]})")
-            elif rt and self.T.defs[rt].get("attr") != "builtin" and any(c["kind"] in ("mut", "init", "zeroed") for c in f["constraints"]):
+            elif rt and self.T.defs[rt].get("attr") != "builtin" and not self.owner(rt) and any(c["kind"] in ("mut", "init", "zeroed") for c in f["constraints"]):
                 if self.prof_name == "0.14":
                     ex.append(f"  {rt}.exit (← loadU64 ctx {lay[f['name']]}) (ctx + {lay[f['name'] + 'Rec']})")
                 else:

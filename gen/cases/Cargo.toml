@@ -32,6 +32,7 @@ members = [
     "no_log_ix_name",
     "optional_accounts",
     "optional_missing",
+    "other_crates",
     "primitive_consts",
     "program_id",
     "radix_literals",

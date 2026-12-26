@@ -2,11 +2,11 @@
 """Unit tests of tools/s2l_gen.py: what it refuses and what it still translates.
 Run: python3 -I tools/test_s2l_gen.py. The constructs themselves are compared with Anchor's
 ELFs by scripts/gen-cases.sh."""
-import os, re, sys, unittest
+import hashlib, os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, least, log_name, num_cell, parse_ty, profile_of
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, key_words, least, log_name, num_cell, parse_ty, profile_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -333,6 +333,36 @@ class Refusals(unittest.TestCase):
         self.assertEqual(strip_paths(m)["instructions"][0]["args"][0]["ty"], "Option < Pool >")
         m["types"][0]["fields"][0]["ty"] = "Vec < amm :: state :: Pool >"
         self.refused("amm::state::Pool of another crate", strip_paths, m)
+
+    def test_accounts_of_another_program(self):
+        theirs = "SharedSharedSharedSharedSharedSharedSharedS"
+        pool = lambda owner="common_ID": {"name": "CommonPool", "attr": "account", "init_space": True, "fields": [{"name": "n", "ty": "u64"}], "variants": None,
+                                          "of": {"crate": "common", "name": "Pool", "owner": owner}}
+        key = lambda k: {"ty": "Pubkey", "expr": f'pubkey ! ("{k}")'}
+
+        def go(*cs, id=theirs, kind="Account", inner="CommonPool", types=(pool(),), **model):
+            return program([("a", kind, inner, *cs), ("p", "Signer", None), ("s", "Program", "System")], types=types, consts={"common_ID": key(id)}, **model)
+        mut = {"kind": "mut", "error": None}
+        text = lambda g: g.types_lean() + g.validate_lean()
+        lean = text(go(mut))
+        self.assertIn("CommonPool.chkOwned a0", lean)
+        self.assertIn(hashlib.sha256(b"account:Pool").digest()[:8][::-1].hex(), lean)  # its name in its crate
+        self.assertNotIn("CommonPool.exit", lean)
+        # the same id as this program's: an account of its own
+        own = text(go(mut, id=PID))
+        self.assertNotIn("chkOwned", own)
+        self.assertIn("CommonPool.exit", own)
+        seeds = {"list": ['b"x"'], "expr": None, "bump": None, "program": None}
+        init = {"kind": "init", "if_needed": False, "init_kind": "program", "payer": "p", "space": "16", "args": {}, "seeds": seeds}
+        for c in (init, {"kind": "zeroed"}, {"kind": "close", "sol_dest": "p"}, {"kind": "realloc", "space": "16", "payer": "p", "zero": "false"}):
+            self.refused("an account of another program", lambda: text(go(mut, c)))
+            text(go(mut, c, id=PID))
+        self.refused("the id of the crate common", lambda: text(go(types=[pool(None)])))
+        # a program type: by its `Id`, whatever the generator knows under this name
+        amm = lambda **k: text(go(kind="Program", inner="Token", types=(), **k))
+        self.assertIn(f"{key_words(theirs)[0]:016x}", amm(programs={"Token": "common_ID"}))
+        self.assertNotIn(f"{key_words(theirs)[0]:016x}", amm())
+        self.refused("Program<Amm>", lambda: text(go(kind="Program", inner="Amm", types=())))
 
     def test_casts(self):
         cell = lambda i: f"(← loadU64 ctx (8 + {8 * i}))"

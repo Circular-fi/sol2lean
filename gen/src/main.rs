@@ -8,6 +8,7 @@
 mod anchor_feature;
 mod cfg;
 mod known;
+mod link;
 mod model;
 mod v014;
 mod v12;
@@ -140,11 +141,22 @@ fn main() -> anyhow::Result<()> {
     let extra: Vec<_> = opt("--features").iter().flat_map(|x| x.split([',', ' '])).filter(|x| !x.is_empty()).map(String::from).collect();
     let manifest = read(dir.join("Cargo.toml"));
     let (features, passed) = cfg::features(&manifest, &extra, args.iter().any(|a| a == "--no-default-features"))?;
-    let sources = cfg::Sources::of(&dir.join("src"), &features)?;
+    let asked = features.union(&passed).cloned().collect();
+    let sources = cfg::Sources::of(&dir.join("src"), &features, &Default::default())?;
     let lib = sources.0.join("lib.rs");
     let m = match parser.as_str() {
         "0.14" => v014::model(&lib, &anchor)?,
-        _ => v12::model(&lib, &anchor)?,
+        _ => {
+            let (source, links) = link::link(&dir, &lib, &asked, &|d| workspace_root(d).into())?;
+            std::fs::write(&lib, source)?;
+            let mut m = v12::model(&lib, &anchor)?;
+            for t in &mut m.types {
+                t.of = links.types.get(&t.name).map(|(krate, name, owner)| model::Elsewhere { krate: krate.clone(), name: name.clone(), owner: owner.clone() });
+            }
+            m.modules.remove(link::MODULE);
+            m.programs = links.programs;
+            m
+        }
     };
     let mut m = m;
     known::unique_names(&m)?;
@@ -152,8 +164,8 @@ fn main() -> anyhow::Result<()> {
     let lock = lock_file(&dir);
     m.anchor_lock = lock.as_deref().and_then(|l| anchor_lock(l, &anchor));
     m.anchor_syn = m.anchor_lock.as_ref().and_then(|v| anchor_syn(lock.as_deref()?, v).filter(|s| s != v));
-    let root = std::fs::canonicalize(&dir).map(|d| read(workspace_root(&d).join("Cargo.toml"))).unwrap_or_default();
-    let is_on = |feature: &str| anchor_feature::is_on(feature, package_name(&manifest), &manifest, &root, lock.as_deref(), &passed);
+    let users = link::anchor_users(&dir, &asked, &|d| workspace_root(d).into())?;
+    let is_on = |feature: &str| anchor_feature::is_on(feature, &users, lock.as_deref());
     if m.event_cpi.is_none() {
         m.event_cpi = is_on("event-cpi");
     }

@@ -235,6 +235,9 @@ Research code; nothing produced here is audited.
   `--features` and `--no-default-features`. Give the ones the compared ELF was built with. Whether
   anchor-lang has its features `event-cpi` and `allow-missing-optionals` can depend on another crate:
   the generator then asks for `--event-cpi on` or `off`, `--missing-optionals on` or `off`.
+- The model reads the crate and those it depends on by a path, with the features this crate asks of
+  them. It does not read those of a registry or a git repository: a type or a constant of theirs is
+  refused, but for the few of `anchor-spl` and Solana the generator knows.
 - The differential tests what its transactions reach.
 - The replay runs the real Token, Token-2022 and associated-token programs, and rebuilds the token
   accounts and mints its history does not create from the chain's token balances (rules 19 to 22

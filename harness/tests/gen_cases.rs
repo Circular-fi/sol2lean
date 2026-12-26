@@ -20,6 +20,8 @@ use {
 };
 
 const PID: &str = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap";
+/// The id of `other_crates/shared`.
+const THEIRS: &str = "SharedSharedSharedSharedSharedSharedSharedS";
 const TOKEN: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -61,8 +63,12 @@ enum One {
     State(Vec<u8>),
     /// owned by the program, at the PDA of these seeds; not created without data
     Pda(Vec<Vec<u8>>, Option<Vec<u8>>),
+    /// owned by the program `THEIRS`, at the PDA of these seeds for it (none: at any address)
+    Theirs(Vec<Vec<u8>>, Vec<u8>),
     /// the account at this index, again
     Same(usize),
+    /// a program, there
+    Program(&'static str),
     Key(&'static str),
     Payer,
     System,
@@ -84,36 +90,46 @@ fn disc(ns: &str, name: &str) -> Vec<u8> {
     Sha256::digest(format!("{ns}:{name}"))[..8].to_vec()
 }
 
+fn payer() -> Keypair {
+    Keypair::new_from_array([7; 32])
+}
+
 /// The result, and what else must not differ: the `Instruction: …` log, the data of the CPIs, the
 /// return data, the accounts afterwards.
 fn run(elf: &[u8], c: &Case) -> (String, Value) {
     let pid = Address::from_str(PID).unwrap();
     let mut svm = LiteSVM::new();
     svm.add_program(pid, elf).unwrap();
-    let payer = Keypair::new();
+    let payer = payer();
     svm.airdrop(&payer.pubkey(), 1_000_000_000).unwrap();
+    if let Acc::Several(list) = &c.acc {
+        for k in list.iter().filter_map(|x| if let One::Program(k) = x { Some(k) } else { None }) {
+            svm.add_program(Address::from_str(k).unwrap(), elf).unwrap();
+        }
+    }
     let k = Address::new_unique();
-    let mut state = |k: Address, data: &[u8]| {
+    let mut place = |owner: Address, k: Address, data: &[u8]| {
         let lamports = svm.minimum_balance_for_rent_exemption(data.len()).max(10_000_000);
-        svm.set_account(k, Account { lamports, data: data.to_vec(), owner: pid, executable: false, rent_epoch: u64::MAX }).unwrap();
+        svm.set_account(k, Account { lamports, data: data.to_vec(), owner, executable: false, rent_epoch: u64::MAX }).unwrap();
         k
     };
+    let theirs = Address::from_str(THEIRS).unwrap();
     let accounts = match &c.acc {
         Acc::Nothing => vec![],
-        Acc::State(d) => vec![AccountMeta::new(state(k, d), false)],
-        Acc::ReadOnly(d) => vec![AccountMeta::new_readonly(state(k, d), false)],
-        Acc::Pda(seed, d) => vec![AccountMeta::new(state(Address::find_program_address(&[seed], &pid).0, d), false)],
+        Acc::State(d) => vec![AccountMeta::new(place(pid, k, d), false)],
+        Acc::ReadOnly(d) => vec![AccountMeta::new_readonly(place(pid, k, d), false)],
+        Acc::Pda(seed, d) => vec![AccountMeta::new(place(pid, Address::find_program_address(&[seed], &pid).0, d), false)],
         Acc::Unsigned => vec![AccountMeta::new_readonly(k, false)],
         Acc::Payer => vec![AccountMeta::new(payer.pubkey(), true)],
         Acc::Key(s) => vec![AccountMeta::new_readonly(Address::from_str(s).unwrap(), false)],
         Acc::Twice(d) => {
-            let s = AccountMeta::new(state(k, d), false);
+            let s = AccountMeta::new(place(pid, k, d), false);
             vec![s.clone(), s, AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::default(), false)]
         }
         Acc::Init(seed, d) => {
             let pda = Address::find_program_address(&[seed], &pid).0;
             if let Some(d) = d {
-                state(pda, d);
+                place(pid, pda, d);
             }
             vec![AccountMeta::new(pda, false), AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::default(), false)]
         }
@@ -126,13 +142,18 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
             for x in list {
                 metas.push(match x {
                     One::Absent => AccountMeta::new_readonly(pid, false),
-                    One::State(d) => AccountMeta::new(state(Address::new_unique(), d), false),
+                    One::State(d) => AccountMeta::new(place(pid, Address::new_unique(), d), false),
                     One::Pda(seeds, d) => {
                         let k = Address::find_program_address(&seeds.iter().map(|s| &s[..]).collect::<Vec<_>>(), &pid).0;
-                        AccountMeta::new(d.as_ref().map_or(k, |d| state(k, d)), false)
+                        AccountMeta::new(d.as_ref().map_or(k, |d| place(pid, k, d)), false)
+                    }
+                    One::Theirs(seeds, d) => {
+                        let seeds = seeds.iter().map(|s| &s[..]).collect::<Vec<_>>();
+                        let k = if seeds.is_empty() { Address::new_unique() } else { Address::find_program_address(&seeds, &theirs).0 };
+                        AccountMeta::new(place(theirs, k, d), false)
                     }
                     One::Same(i) => metas[*i].clone(),
-                    One::Key(k) => AccountMeta::new_readonly(Address::from_str(k).unwrap(), false),
+                    One::Key(k) | One::Program(k) => AccountMeta::new_readonly(Address::from_str(k).unwrap(), false),
                     One::Payer => AccountMeta::new(payer.pubkey(), true),
                     One::System => AccountMeta::new_readonly(Address::default(), false),
                 });
@@ -201,7 +222,38 @@ fn cases() -> Vec<Case> {
         vec![Key(TOKEN), pda(&seeds, filled(9)), pda(&[n.as_ref(), text], filled(9))]
     };
     let forms = |name: &'static str, what, args: &[u8], list, anchor| c("seed_forms", name, what, ix(name, args), Acc::Several(list), anchor, Equal);
+    // other_crates: `Pool` and the first `Config` are the shared crate's
+    let hash = [1, 2, 3, 4, 5, 6];
+    let params = |kind: u8, hash: &[u8], least: u64| [&[kind], hash, &least.to_le_bytes(), &[9; 6]].concat();
+    let pool = |owner: Address, amount: u64| [disc("account", "Pool"), owner.to_bytes().to_vec(), vec![1], vec![7; 6], amount.to_le_bytes().to_vec()].concat();
+    let config = |v: u64| [disc("account", "Config"), v.to_le_bytes().to_vec()].concat();
+    let pool_at = |hash: &[u8], d: Vec<u8>| Theirs(vec![b"pool".to_vec(), hash.to_vec(), 3u64.to_le_bytes().to_vec()], d);
+    let mine = payer().pubkey();
+    let shared = |ix_: &'static str, what, args: &[u8], list: Vec<One>, anchor| c("other_crates", ix_, what, ix(ix_, args), Acc::Several(list), anchor, Equal);
     vec![
+        shared("pool", "a pool of the other program", &params(1, &hash, 50), vec![Payer, pool_at(&hash, pool(mine, 50))], "accepted"),
+        shared("pool", "a pool of this program", &params(1, &hash, 50), vec![Payer, State(pool(mine, 50))], "Custom(3007)"),
+        shared("pool", "another type", &params(1, &hash, 50), vec![Payer, pool_at(&hash, config(50))], "Custom(3002)"),
+        shared("pool", "one byte short", &params(1, &hash, 50), vec![Payer, pool_at(&hash, pool(mine, 50)[..54].to_vec())], "Custom(3003)"),
+        shared("pool", "kind 2 in the arguments", &params(2, &hash, 50), vec![Payer, pool_at(&hash, pool(mine, 50))], "Custom(102)"),
+        shared("pool", "arguments one byte short", &params(1, &hash, 50)[..20], vec![Payer, pool_at(&hash, pool(mine, 50))], "Custom(102)"),
+        shared("pool", "seeds: another hash", &params(1, &[6; 6], 50), vec![Payer, pool_at(&hash, pool(mine, 50))], "Custom(2006)"),
+        shared("pool", "has_one: SharedError::Zero", &params(1, &hash, 50), vec![Payer, pool_at(&hash, pool(pid, 50))], "Custom(6000)"),
+        shared("pool", "at_least: fewer", &params(1, &hash, 51), vec![Payer, pool_at(&hash, pool(mine, 50))], "Custom(6001)"),
+        shared("pool", "at_least: 999, below their TOP", &params(1, &hash, 50), vec![Payer, pool_at(&hash, pool(mine, 999))], "accepted"),
+        shared("pool", "at_least: their TOP", &params(1, &hash, 50), vec![Payer, pool_at(&hash, pool(mine, 1000))], "Custom(6001)"),
+        shared("pool", "our TOP, our LANES: 7", &params(1, &hash, 0), vec![Payer, pool_at(&hash, pool(mine, 7))], "Custom(2003)"),
+        shared("pool", "8, below Pool::LEAST", &params(1, &hash, 0), vec![Payer, pool_at(&hash, pool(mine, 8))], "Custom(6001)"),
+        shared("pool", "Pool::LEAST", &params(1, &hash, 0), vec![Payer, pool_at(&hash, pool(mine, 10))], "accepted"),
+        shared("configs", "ours is written back, not theirs", &[], vec![State(config(5)), Theirs(vec![], config(8))], "accepted"),
+        shared("configs", "theirs for ours", &[], vec![Theirs(vec![], config(5)), Theirs(vec![], config(8))], "Custom(3007)"),
+        shared("configs", "ours for theirs", &[], vec![State(config(5)), State(config(8))], "Custom(3007)"),
+        shared("programs", "each its own", &[], vec![Program(THEIRS), Key(TOKEN), Theirs(vec![], vec![]), Key(THEIRS)], "accepted"),
+        shared("programs", "another for the shared one", &[], vec![Key(TOKEN), Key(TOKEN), Theirs(vec![], vec![]), Key(THEIRS)], "Custom(3008)"),
+        shared("programs", "the shared one, not executable", &[], vec![Key(THEIRS), Key(TOKEN), Theirs(vec![], vec![]), Key(THEIRS)], "Custom(3009)"),
+        shared("programs", "another for the nested id", &[], vec![Program(THEIRS), Key(THEIRS), Theirs(vec![], vec![]), Key(THEIRS)], "Custom(3008)"),
+        shared("programs", "owner = common::ID", &[], vec![Program(THEIRS), Key(TOKEN), State(vec![]), Key(THEIRS)], "Custom(2004)"),
+        shared("programs", "address = common::id()", &[], vec![Program(THEIRS), Key(TOKEN), Theirs(vec![], vec![]), Key(TOKEN)], "Custom(2012)"),
         opt("read", "both there", vec![some(5), Payer, some(1)], "accepted", Equal),
         opt("read", "both absent", vec![Absent, Absent, some(1)], "accepted", Equal),
         opt("read", "its constraint", vec![some(6), Absent, some(1)], "Custom(2003)", Equal),
@@ -441,7 +493,7 @@ fn cases() -> Vec<Case> {
         c("fallback", "go", "no data", vec![], Acc::State(n(5)), "accepted", Equal),
         c("fallback", "go", "the event tag", [&event_tag[..], &[1]].concat(), Acc::State(n(5)), "Custom(1500)", Equal),
         c("custom_interface", "go", "the Token program", ix("go", &[]), Acc::Key(TOKEN), "Custom(3008)", Refused("Interface<OracleInterface>")),
-        c("imported_names", "go", "3 < 10240, and a::MAX_… = 1", ix("go", &[]), Acc::State(s(&[&3u32.to_le_bytes(), b"abc"])), "accepted", Refused("also imported from another crate")),
+        c("imported_names", "go", "3 < 10240, and a::MAX_… = 1", ix("go", &[]), Acc::State(s(&[&3u32.to_le_bytes(), b"abc"])), "accepted", Refused("MAX_PERMITTED_DATA_INCREASE")),
         c("zero_copy", "zeroed", "an AccountLoader", ix("zeroed", &[]), Acc::State(vec![0; 24]), "accepted", Refused("AccountLoader<Z>")),
         c("no_log_ix_name", "go", "no log of the instruction", ix("go", &[]), Acc::State(n(5)), "accepted", Equal),
         c("instruction_names", "createATA", "logged as CreateAta", ix("createATA", &[]), Acc::State(n(5)), "accepted", Equal),

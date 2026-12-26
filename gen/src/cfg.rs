@@ -5,6 +5,7 @@ use {
     std::{
         collections::BTreeSet,
         path::{Path, PathBuf},
+        sync::atomic::{AtomicUsize, Ordering},
     },
     syn2::{
         self as syn,
@@ -52,12 +53,12 @@ pub fn features(manifest: &str, extra: &[String], no_default: bool) -> anyhow::R
 }
 
 /// Whether the build satisfies a predicate; `None` when it also depends on something else.
-fn holds(p: &Meta, on: &BTreeSet<String>) -> Option<bool> {
+fn holds(p: &Meta, on: &BTreeSet<String>, maybe: &BTreeSet<String>) -> Option<bool> {
     let name = p.path().get_ident()?.to_string();
     match p {
         Meta::List(l) => {
             let args = l.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated).ok()?;
-            let args: Vec<_> = args.iter().map(|x| holds(x, on)).collect();
+            let args: Vec<_> = args.iter().map(|x| holds(x, on, maybe)).collect();
             // `any` is true, and `all` false, as soon as one argument is
             let settles = name == "any";
             match (name.as_str(), args.as_slice()) {
@@ -71,7 +72,7 @@ fn holds(p: &Meta, on: &BTreeSet<String>) -> Option<bool> {
         Meta::NameValue(nv) => {
             let syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(v), .. }) = &nv.value else { return None };
             match name.as_str() {
-                "feature" => Some(on.contains(&v.value())),
+                "feature" => Some(on.contains(&v.value())).filter(|on| *on || !maybe.contains(&v.value())),
                 "target_os" => Some(v.value() == "solana"),
                 _ => None,
             }
@@ -80,13 +81,13 @@ fn holds(p: &Meta, on: &BTreeSet<String>) -> Option<bool> {
     }
 }
 
-struct Strip<'a>(&'a BTreeSet<String>);
+struct Strip<'a>(&'a BTreeSet<String>, &'a BTreeSet<String>);
 
 impl Strip<'_> {
     /// The attribute as the build sees it: none or several; `None` when its element is left out.
     fn attribute(&self, a: Attribute) -> Option<Vec<Attribute>> {
         if a.path().is_ident("cfg") {
-            return match a.parse_args::<Meta>().ok().and_then(|p| holds(&p, self.0)) {
+            return match a.parse_args::<Meta>().ok().and_then(|p| holds(&p, self.0, self.1)) {
                 Some(true) => Some(vec![]),
                 Some(false) => None,
                 None => Some(vec![a]),
@@ -94,7 +95,7 @@ impl Strip<'_> {
         }
         if a.path().is_ident("cfg_attr") {
             let args = a.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated).map(|x| x.into_iter().collect::<Vec<_>>()).unwrap_or_default();
-            return match args.first().and_then(|p| holds(p, self.0)) {
+            return match args.first().and_then(|p| holds(p, self.0, self.1)) {
                 Some(true) => {
                     let each: Option<Vec<_>> = args.into_iter().skip(1).map(|meta| self.attribute(Attribute { meta, ..a.clone() })).collect();
                     each.map(|x| x.concat())
@@ -186,9 +187,9 @@ impl VisitMut for Strip<'_> {
 }
 
 /// The source of a file as the build compiles it.
-fn stripped(source: &str, on: &BTreeSet<String>) -> syn::Result<String> {
+fn stripped(source: &str, on: &BTreeSet<String>, maybe: &BTreeSet<String>) -> syn::Result<String> {
     let mut file = syn::parse_file(source)?;
-    Strip(on).visit_file_mut(&mut file);
+    Strip(on, maybe).visit_file_mut(&mut file);
     Ok(quote::ToTokens::to_token_stream(&file).to_string())
 }
 
@@ -196,9 +197,11 @@ fn stripped(source: &str, on: &BTreeSet<String>) -> syn::Result<String> {
 pub struct Sources(pub PathBuf);
 
 impl Sources {
-    pub fn of(src: &Path, on: &BTreeSet<String>) -> anyhow::Result<Self> {
-        let out = Self(std::env::temp_dir().join(format!("s2l-model-{}", std::process::id())));
-        copy(src, &out.0, on)?;
+    /// `maybe`: features another crate may turn on; what they decide keeps its `cfg`.
+    pub fn of(src: &Path, on: &BTreeSet<String>, maybe: &BTreeSet<String>) -> anyhow::Result<Self> {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let out = Self(std::env::temp_dir().join(format!("s2l-model-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))));
+        copy(src, &out.0, on, maybe)?;
         Ok(out)
     }
 }
@@ -209,16 +212,16 @@ impl Drop for Sources {
     }
 }
 
-fn copy(from: &Path, to: &Path, on: &BTreeSet<String>) -> anyhow::Result<()> {
+fn copy(from: &Path, to: &Path, on: &BTreeSet<String>, maybe: &BTreeSet<String>) -> anyhow::Result<()> {
     std::fs::create_dir_all(to)?;
     for e in std::fs::read_dir(from).map_err(|e| anyhow::anyhow!("{}: {e}", from.display()))? {
         let (p, to) = (e.as_ref().unwrap().path(), to.join(e?.file_name()));
         if p.is_dir() {
-            copy(&p, &to, on)?;
+            copy(&p, &to, on, maybe)?;
         } else if p.extension().is_some_and(|x| x == "rs") {
             let source = std::fs::read_to_string(&p)?;
             // a file the parsers cannot read either is theirs to report, if the crate uses it
-            std::fs::write(&to, stripped(&source, on).unwrap_or(source))?;
+            std::fs::write(&to, stripped(&source, on, maybe).unwrap_or(source))?;
         }
     }
     Ok(())
@@ -260,13 +263,15 @@ mod tests {
             ("target_os = \"solana\"", Some(true)),
             ("not(target_os = \"linux\")", Some(true)),
         ] {
-            assert_eq!(holds(&syn::parse_str(p).unwrap(), &on), v, "{p}");
+            assert_eq!(holds(&syn::parse_str(p).unwrap(), &on, &BTreeSet::new()), v, "{p}");
         }
+        // another crate may turn it on
+        assert_eq!(holds(&syn::parse_str("feature = \"b\"").unwrap(), &on, &["b".to_string()].into()), None);
     }
 
     #[test]
     fn what_the_build_leaves_out() {
-        let same = |a: &str, b: &str| assert_eq!(stripped(a, &on(&["a"])).unwrap(), stripped(b, &on(&[])).unwrap(), "{a}");
+        let same = |a: &str, b: &str| assert_eq!(stripped(a, &on(&["a"]), &on(&[])).unwrap(), stripped(b, &on(&[]), &on(&[])).unwrap(), "{a}");
         same("#[cfg(feature = \"a\")] const X: u8 = 1; #[cfg(not(feature = \"a\"))] const X: u8 = 2;", "const X: u8 = 1;");
         same("#[cfg(test)] mod tests { use super::*; } mod a { #[cfg(feature = \"b\")] fn f() {} }", "mod a {}");
         same("struct S { #[cfg(feature = \"b\")] a: u8, #[cfg(feature = \"a\")] #[x] b: u8 }", "struct S { #[x] b: u8 }");
@@ -278,7 +283,7 @@ mod tests {
         same("#![cfg(feature = \"b\")] struct S;", "");
         // not decided, or not the compiler's to number: left as it is
         for x in ["#[cfg(debug_assertions)] struct S;", "#[error_code] enum E { #[cfg(feature = \"b\")] A, B }"] {
-            assert_eq!(stripped(x, &on(&["a"])).unwrap(), quote::ToTokens::to_token_stream(&syn::parse_file(x).unwrap()).to_string());
+            assert_eq!(stripped(x, &on(&["a"]), &on(&[])).unwrap(), quote::ToTokens::to_token_stream(&syn::parse_file(x).unwrap()).to_string());
         }
     }
 }

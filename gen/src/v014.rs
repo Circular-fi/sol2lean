@@ -206,7 +206,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {
                 known_attrs(&format!("type `{}`", st.ident), &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
-                m.types.push(TypeDef { namespace: None, discriminator: None, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None });
+                m.types.push(TypeDef { of: None, namespace: None, discriminator: None, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None });
             }
         }
     }
@@ -226,6 +226,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             });
         } else if derives(&en.attrs, "AnchorSerialize") || derives(&en.attrs, "AnchorDeserialize") {
             m.types.push(TypeDef {
+                of: None,
                 namespace: None,
                 discriminator: None,
                 name: en.ident.to_string(),

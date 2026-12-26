@@ -55,6 +55,9 @@ pub struct Model {
     pub ambiguous: BTreeMap<String, String>,
     /// the crate's modules: `a::FEE` is a constant of the crate only when `a` is one of them
     pub modules: BTreeSet<String>,
+    /// the types with an `Id` the sources give, for `Program<'info, T>`: the expression of the id
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub programs: BTreeMap<String, String>,
     /// the format strings of the crate's `msg!` calls, in source order (comments skipped)
     #[serde(default)]
     pub logs: Vec<String>,
@@ -164,6 +167,9 @@ pub struct Seeds {
 #[derive(Serialize)]
 pub struct TypeDef {
     pub name: String,
+    /// a type of another crate of the build
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of: Option<Elsewhere>,
     /// `#[derive(InitSpace)]`
     pub init_space: bool,
     /// `#[account]`, `#[event]`, or a plain Borsh type
@@ -178,6 +184,16 @@ pub struct TypeDef {
     pub fields: Vec<Arg>,
     /// enum variants: name and fields (unit variants: empty)
     pub variants: Option<Vec<(String, Vec<Arg>)>>,
+}
+
+#[derive(Serialize)]
+pub struct Elsewhere {
+    #[serde(rename = "crate")]
+    pub krate: String,
+    /// its name there, which its discriminator is made of
+    pub name: String,
+    /// `Owner::owner` of an `#[account]`, a constant: that crate's `ID` (`None`: not known)
+    pub owner: Option<String>,
 }
 
 #[derive(Serialize)]

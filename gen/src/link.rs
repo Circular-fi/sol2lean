@@ -1,0 +1,1090 @@
+//! What a program takes from the crates it depends on by a path: types, constants, one-expression
+//! functions, error enums, program types. Each name is resolved as the compiler does (items, `use`,
+//! re-exports, globs, visibility); what a modelled item names is copied next to the program's items,
+//! under a name of its own. A name of any other crate is left as it is, for the generator to refuse.
+
+use {
+    crate::{anchor_feature::{dependencies, User}, cfg, v12},
+    proc_macro2::{Group, Ident, Span, TokenStream, TokenTree},
+    quote::ToTokens,
+    std::{collections::{BTreeMap, BTreeSet}, path::{Path, PathBuf}, rc::Rc},
+    syn2 as syn,
+    syn::visit_mut::{self, VisitMut},
+};
+
+type Names = Vec<String>;
+
+/// The names the generator gives a meaning to: never those of a copied item.
+const RESERVED: &[&str] = &["Mint", "TokenAccount", "TokenInterface", "ProgramData", "Clock", "Rent", "System", "Token", "Token2022", "AssociatedToken", "Pubkey", "Address",
+    "String", "Vec", "Option", "Box", "Some", "None", "ID", "id", "INIT_SPACE", "DISCRIMINATOR"];
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Space {
+    Type,
+    Value,
+}
+
+/// One name a `use` binds (`None`: a glob) and the path it stands for.
+struct Use {
+    name: Option<String>,
+    path: Names,
+    root: bool,
+    public: bool,
+    decided: bool,
+}
+
+struct Module {
+    items: Vec<syn::Item>,
+    /// how many of them the source has: the others are what its macros declare
+    written: usize,
+    uses: Vec<Use>,
+    /// what its `use path::*` name, by their index in `uses`
+    globs: BTreeMap<usize, Def>,
+}
+
+struct Crate {
+    name: String,
+    modules: BTreeMap<Names, Module>,
+    /// the dependencies read here, by the name the source gives them
+    linked: BTreeMap<String, usize>,
+    others: BTreeSet<String>,
+}
+
+/// What a path names.
+#[derive(Clone)]
+enum Def {
+    Module(usize, Names),
+    /// an item, by its index in its module
+    Item(usize, Names, usize),
+    Variant(usize, Names, usize, String),
+    /// an item of a crate that is not read, by its path from that crate
+    Elsewhere(Names),
+}
+
+#[derive(Default)]
+pub struct Links {
+    /// the copied types: their crate, their name there, and for a `#[account]` the constant of its owner
+    pub types: BTreeMap<String, (String, String, Option<String>)>,
+    /// the types `Program<'info, T>` takes: the expression of their id
+    pub programs: BTreeMap<String, String>,
+}
+
+fn has(attrs: &[syn::Attribute], names: &[&str]) -> bool {
+    attrs.iter().any(|a| a.path().segments.last().is_some_and(|x| names.iter().any(|n| x.ident == n)))
+}
+fn derives(attrs: &[syn::Attribute], names: &[&str]) -> bool {
+    attrs.iter().filter(|a| a.path().is_ident("derive")).any(|a| names.iter().any(|n| a.meta.to_token_stream().to_string().contains(n)))
+}
+/// A type the model describes.
+fn modelled(attrs: &[syn::Attribute]) -> bool {
+    has(attrs, &["account", "event", "zero_copy", "error_code"]) || derives(attrs, &["AnchorSerialize", "AnchorDeserialize"])
+}
+fn single(b: &syn::Block) -> bool {
+    matches!(b.stmts.as_slice(), [syn::Stmt::Expr(_, None)])
+}
+
+fn uses_of(items: &[syn::Item]) -> Vec<Use> {
+    fn walk(t: &syn::UseTree, at: &Names, u: &syn::ItemUse, out: &mut Vec<Use>) {
+        let mut leaf = |name: Option<String>, path: Names| {
+            out.push(Use { name, path, root: u.leading_colon.is_some(), public: matches!(u.vis, syn::Visibility::Public(_)), decided: !has(&u.attrs, &["cfg"]) });
+        };
+        let to = |x: &syn::Ident| if x == "self" { at.clone() } else { [at.clone(), vec![x.to_string()]].concat() };
+        match t {
+            syn::UseTree::Path(p) => walk(&p.tree, &to(&p.ident), u, out),
+            syn::UseTree::Group(g) => g.items.iter().for_each(|t| walk(t, at, u, out)),
+            syn::UseTree::Glob(_) => leaf(None, at.clone()),
+            syn::UseTree::Name(x) => leaf(to(&x.ident).last().cloned(), to(&x.ident)),
+            syn::UseTree::Rename(x) => leaf(Some(x.rename.to_string()), to(&x.ident)),
+        }
+    }
+    let mut out = vec![];
+    for i in items {
+        if let syn::Item::Use(u) = i {
+            // `use self::a::B`: `self` is the module only at the head of the path
+            let (head, tree) = match &u.tree {
+                syn::UseTree::Path(p) if p.ident == "self" => (vec!["self".to_string()], &*p.tree),
+                t => (vec![], t),
+            };
+            walk(tree, &head, u, &mut out);
+        }
+    }
+    out
+}
+
+impl Crate {
+    fn read(name: String, lib: &Path, program: bool) -> anyhow::Result<Self> {
+        let mut found = vec![];
+        let source = std::fs::read_to_string(lib).map_err(|e| anyhow::anyhow!("{}: {e}", lib.display()))?;
+        v12::modules(lib, "crate", syn::parse_file(&source)?.items, &mut found)?;
+        let mut modules = BTreeMap::new();
+        for (path, mut items) in found {
+            let path: Names = if path == "crate" { vec![] } else { path.split("::").map(String::from).collect() };
+            let mut more = vec![];
+            for i in &items {
+                match i {
+                    // what `declare_id!` declares; the program's own id is the generator's
+                    syn::Item::Macro(m) if !(program && path.is_empty()) && m.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") => {
+                        let (id, attrs) = (&m.mac.tokens, &m.attrs);
+                        let id = if syn::parse2::<syn::LitStr>(id.clone()).is_ok() { quote::quote!(pubkey!(#id)) } else { id.clone() };
+                        more.extend([syn::parse2(quote::quote!(#(#attrs)* pub const ID: Pubkey = #id;))?, syn::parse2(quote::quote!(#(#attrs)* pub fn id() -> Pubkey { ID }))?]);
+                    }
+                    // and `#[program]`: `program::Name`, whose id is the crate's
+                    syn::Item::Mod(m) if !program && has(&m.attrs, &["program"]) => {
+                        let name = Ident::new(&camel(&m.ident.to_string()), Span::call_site());
+                        let items = vec![syn::parse2(quote::quote!(pub struct #name;))?, syn::parse2(quote::quote!(impl anchor_lang::Id for #name { fn id() -> Pubkey { crate::ID } }))?];
+                        modules.insert([path.clone(), vec!["program".into()]].concat(), Module { uses: vec![], globs: BTreeMap::new(), written: items.len(), items });
+                        more.push(syn::parse2(quote::quote!(pub mod program {}))?);
+                    }
+                    _ => {}
+                }
+            }
+            let written = items.len();
+            items.extend(more);
+            modules.insert(path, Module { uses: uses_of(&items), globs: BTreeMap::new(), written, items });
+        }
+        Ok(Self { name, modules, linked: BTreeMap::new(), others: BTreeSet::new() })
+    }
+}
+
+/// `my_program` → `MyProgram`, as `#[program]` names its type (heck's upper camel case of a snake case name).
+fn camel(x: &str) -> String {
+    x.split('_').map(|w| w.chars().next().map(|c| c.to_uppercase().to_string() + &w[c.len_utf8()..]).unwrap_or_default()).collect()
+}
+
+struct World(Vec<Crate>);
+
+type Seen = BTreeSet<(usize, Names, String, Space, bool)>;
+
+impl World {
+    /// Where the globs lead: a path may start with a name that another glob brings, so until none is new.
+    fn globs(mut self) -> Self {
+        loop {
+            let mut found = vec![];
+            for (c, m, x) in self.0.iter().enumerate().flat_map(|(c, x)| x.modules.iter().map(move |(m, x)| (c, m, x))) {
+                for (i, u) in x.uses.iter().enumerate().filter(|(i, u)| u.name.is_none() && !x.globs.contains_key(i)) {
+                    found.extend(self.find(c, m, &u.path, u.root, Space::Type).map(|d| (c, m.clone(), i, d)));
+                }
+            }
+            if found.is_empty() {
+                return self;
+            }
+            for (c, m, i, d) in found {
+                self.0[c].modules.get_mut(&m).unwrap().globs.insert(i, d);
+            }
+        }
+    }
+
+    /// An item the model does not have already: of another crate, or of a macro.
+    fn is_new(&self, c: usize, m: &Names, i: usize) -> bool {
+        c > 0 || i >= self.0[c].modules[m].written
+    }
+
+    fn item(&self, c: usize, m: &Names, i: usize) -> &syn::Item {
+        &self.0[c].modules[m].items[i]
+    }
+
+    /// The name `name` of a module. `outside`: seen from another crate, which only sees what is `pub`.
+    fn lookup(&self, c: usize, m: &Names, name: &str, space: Space, outside: bool, seen: &mut Seen) -> Option<Def> {
+        if !seen.insert((c, m.clone(), name.into(), space, outside)) {
+            return None;
+        }
+        let module = self.0[c].modules.get(m)?;
+        let elsewhere = || Def::Elsewhere([vec![self.0[c].name.clone()], m.clone(), vec![name.into()]].concat());
+        for (i, item) in module.items.iter().enumerate() {
+            let (ident, vis, of) = match item {
+                syn::Item::Struct(x) => (&x.ident, &x.vis, Space::Type),
+                syn::Item::Enum(x) => (&x.ident, &x.vis, Space::Type),
+                syn::Item::Type(x) => (&x.ident, &x.vis, Space::Type),
+                syn::Item::Union(x) => (&x.ident, &x.vis, Space::Type),
+                syn::Item::Trait(x) => (&x.ident, &x.vis, Space::Type),
+                syn::Item::Mod(x) => (&x.ident, &x.vis, Space::Type),
+                syn::Item::Const(x) => (&x.ident, &x.vis, Space::Value),
+                syn::Item::Static(x) => (&x.ident, &x.vis, Space::Value),
+                syn::Item::Fn(x) => (&x.sig.ident, &x.vis, Space::Value),
+                _ => continue,
+            };
+            if ident == name && of == space && (!outside || matches!(vis, syn::Visibility::Public(_))) {
+                return Some(match item {
+                    syn::Item::Mod(x) if has(&x.attrs, &["cfg"]) => elsewhere(), // not known to be there
+                    syn::Item::Mod(_) => Def::Module(c, [m.clone(), vec![name.into()]].concat()),
+                    _ => Def::Item(c, m.clone(), i),
+                });
+            }
+        }
+        let visible = |u: &&Use| !outside || u.public;
+        for u in module.uses.iter().filter(visible).filter(|u| u.name.as_deref() == Some(name)) {
+            match self.resolve(c, m, &u.path, u.root, space, seen) {
+                Some(_) if !u.decided => return Some(elsewhere()),
+                None => {}
+                found => return found,
+            }
+        }
+        for (u, to) in module.globs.iter().map(|(i, to)| (&module.uses[*i], to)).filter(|(u, _)| visible(u)) {
+            let found = match to {
+                Def::Module(c2, m2) => self.lookup(*c2, m2, name, space, outside || *c2 != c, seen),
+                Def::Item(c2, m2, i) => match self.item(*c2, m2, *i) {
+                    syn::Item::Enum(e) if space == Space::Value && e.variants.iter().any(|v| v.ident == name) => Some(Def::Variant(*c2, m2.clone(), *i, name.into())),
+                    _ => None,
+                },
+                _ => None, // a crate that is not read: what it exports is not known
+            };
+            if found.is_some() {
+                return if u.decided { found } else { Some(elsewhere()) };
+            }
+        }
+        None
+    }
+
+    /// The path `path` written in module `m` of crate `c`; `root`: with `::` before it.
+    fn resolve(&self, c: usize, m: &Names, path: &[String], root: bool, space: Space, seen: &mut Seen) -> Option<Def> {
+        let krate = |name: &str| match self.0[c].linked.get(name) {
+            Some(i) => Some(Def::Module(*i, vec![])),
+            None if root || self.0[c].others.contains(name) || ["std", "core", "alloc"].contains(&name) => Some(Def::Elsewhere(vec![name.into()])),
+            None => None,
+        };
+        let (mut def, mut i) = match path.first()?.as_str() {
+            name if root => (krate(name)?, 1),
+            "crate" => (Def::Module(c, vec![]), 1),
+            "self" | "super" => {
+                let (mut at, mut i) = (m.clone(), 0);
+                while path.get(i).is_some_and(|x| x == "super" || x == "self" && i == 0) {
+                    if path[i] == "super" {
+                        at.pop()?;
+                    }
+                    i += 1;
+                }
+                (Def::Module(c, at), i)
+            }
+            name => {
+                let of = if path.len() == 1 { space } else { Space::Type };
+                (self.lookup(c, m, name, of, false, seen).or_else(|| if of == Space::Type { krate(name) } else { None })?, 1)
+            }
+        };
+        while i < path.len() {
+            let of = if i + 1 == path.len() { space } else { Space::Type };
+            def = match def {
+                Def::Module(c2, m2) => self.lookup(c2, &m2, &path[i], of, c2 != c, seen)?,
+                Def::Elsewhere(p) => Def::Elsewhere([p, vec![path[i].clone()]].concat()),
+                Def::Item(c2, m2, k) => match self.item(c2, &m2, k) {
+                    syn::Item::Enum(e) if i + 1 == path.len() && e.variants.iter().any(|v| v.ident == path[i]) => Def::Variant(c2, m2, k, path[i].clone()),
+                    _ => return None,
+                },
+                Def::Variant(..) => return None,
+            };
+            i += 1;
+        }
+        Some(def)
+    }
+
+    fn find(&self, c: usize, m: &Names, path: &[String], root: bool, space: Space) -> Option<Def> {
+        self.resolve(c, m, path, root, space, &mut Seen::new())
+    }
+
+    /// The `impl` blocks of the item (of the trait `of`): their module, and the block.
+    fn impls<'a>(&'a self, c: usize, m: &'a Names, i: usize, of: Option<&'a str>) -> impl Iterator<Item = (&'a Names, &'a syn::ItemImpl)> + 'a {
+        self.0[c].modules.iter().flat_map(|(at, x)| x.items.iter().map(move |i| (at, i))).filter_map(move |(at, item)| {
+            let syn::Item::Impl(x) = item else { return None };
+            if x.trait_.as_ref().and_then(|t| t.1.segments.last()).map(|s| s.ident.to_string()).as_deref() != of {
+                return None;
+            }
+            let syn::Type::Path(tp) = &*x.self_ty else { return None };
+            let same = matches!(self.find(c, at, &names(&tp.path), tp.path.leading_colon.is_some(), Space::Type), Some(Def::Item(c2, m2, k)) if (c2, &m2, k) == (c, m, i));
+            same.then_some((at, x))
+        })
+    }
+
+    /// The id of a type for `Program<'info, T>`: the body of its `Id::id`, and the module it is in.
+    fn program_id(&self, c: usize, m: &Names, i: usize) -> Option<(Names, syn::Expr)> {
+        self.impls(c, m, i, Some("Id")).find_map(|(at, x)| {
+            x.items.iter().find_map(|f| match f {
+                syn::ImplItem::Fn(f) if f.sig.ident == "id" => match f.block.stmts.as_slice() {
+                    [syn::Stmt::Expr(e, None)] => Some((at.clone(), e.clone())),
+                    _ => None,
+                },
+                _ => None,
+            })
+        })
+    }
+}
+
+fn names(p: &syn::Path) -> Names {
+    p.segments.iter().map(|x| x.ident.to_string()).collect()
+}
+
+struct Linker {
+    world: Rc<World>,
+    /// the name of each item copied, and of the types only named in a path (`T::LEN`)
+    copied: BTreeMap<(usize, Names, usize), Option<String>>,
+    members: BTreeSet<(String, String)>,
+    /// the names a copy cannot have; those of them that are the program's items or copies
+    taken: BTreeSet<String>,
+    items: BTreeSet<String>,
+    /// the names left as they are that are neither: no copy may have one
+    unread: BTreeSet<String>,
+    out: Vec<syn::Item>,
+    links: Links,
+}
+
+impl Linker {
+    fn unique(&mut self, c: usize, m: &Names, name: &str) -> String {
+        let of = m.last().filter(|_| c == 0 || RESERVED.contains(&name)).unwrap_or(&self.world.0[c].name);
+        let upper = name.chars().next().is_some_and(char::is_uppercase) && name.chars().any(char::is_lowercase);
+        let longer = if upper { camel(of) + name } else { format!("{of}_{name}") };
+        let found = std::iter::once(name.to_string()).chain(std::iter::once(longer.clone())).chain((2..).map(|i| format!("{longer}{i}"))).find(|x| !self.taken.contains(x)).unwrap();
+        self.taken.insert(found.clone());
+        self.items.insert(found.clone());
+        found
+    }
+
+    /// The name of the item's copy; `None`: one that the model does not carry.
+    fn copy(&mut self, c: usize, m: &Names, i: usize) -> Option<String> {
+        let key = (c, m.clone(), i);
+        if let Some(name) = self.copied.get(&key) {
+            return name.clone();
+        }
+        let world = self.world.clone();
+        let mut item = world.item(c, m, i).clone();
+        let program = if let syn::Item::Struct(_) = &item { world.program_id(c, m, i) } else { None };
+        let ident = match &mut item {
+            syn::Item::Struct(x) if modelled(&x.attrs) || program.is_some() => &mut x.ident,
+            syn::Item::Enum(x) if modelled(&x.attrs) => &mut x.ident,
+            syn::Item::Const(x) => &mut x.ident,
+            syn::Item::Fn(x) if single(&x.block) => &mut x.sig.ident,
+            _ => {
+                self.copied.insert(key, None);
+                return None;
+            }
+        };
+        let old = ident.to_string();
+        let name = self.unique(c, m, &old);
+        *ident = Ident::new(&name, Span::call_site());
+        self.copied.insert(key, Some(name.clone()));
+        if let Some((at, mut id)) = program {
+            self.within(c, &at).visit_expr_mut(&mut id);
+            self.links.programs.insert(name.clone(), id.to_token_stream().to_string());
+        }
+        self.within(c, m).item(&mut item);
+        if let syn::Item::Struct(syn::ItemStruct { attrs, .. }) | syn::Item::Enum(syn::ItemEnum { attrs, .. }) = &item {
+            if !modelled(attrs) {
+                return Some(name);
+            }
+            // `#[account]` implements `Owner` with the `crate::ID` of the crate it is in
+            let owner = if has(attrs, &["account"]) { world.find(c, &vec![], &["ID".to_string()], false, Space::Value) } else { None };
+            let owner = if let Some(Def::Item(c2, m2, k)) = owner { self.copy(c2, &m2, k) } else { None };
+            self.links.types.insert(name.clone(), (world.0[c].name.clone(), old, owner));
+        }
+        self.out.push(item);
+        Some(name)
+    }
+
+    /// The copy's name of a type, for one of its associated items, which is copied too.
+    fn member(&mut self, c: usize, m: &Names, i: usize, member: &str) -> String {
+        let name = self.copy(c, m, i).unwrap_or_else(|| {
+            let world = self.world.clone();
+            let old = match world.item(c, m, i) {
+                syn::Item::Struct(x) => x.ident.to_string(),
+                syn::Item::Enum(x) => x.ident.to_string(),
+                _ => "T".into(),
+            };
+            let name = self.unique(c, m, &old);
+            self.copied.insert((c, m.clone(), i), Some(name.clone()));
+            name
+        });
+        if self.members.insert((name.clone(), member.into())) {
+            let world = self.world.clone();
+            for (at, x) in world.impls(c, m, i, None) {
+                for it in &x.items {
+                    let wanted = match it {
+                        syn::ImplItem::Const(k) => k.ident == member,
+                        syn::ImplItem::Fn(f) => f.sig.ident == member && single(&f.block),
+                        _ => false,
+                    };
+                    if wanted {
+                        let (mut it, ty, attrs) = (it.clone(), Ident::new(&name, Span::call_site()), &x.attrs);
+                        self.within(c, at).member(&mut it);
+                        self.out.push(syn::parse_quote!(#(#attrs)* impl #ty { #it }));
+                    }
+                }
+            }
+        }
+        name
+    }
+
+    fn within(&mut self, c: usize, m: &Names) -> Within<'_> {
+        Within { linker: self, c, m: m.clone(), locals: BTreeSet::new() }
+    }
+}
+
+/// The names of one module, rewritten.
+struct Within<'a> {
+    linker: &'a mut Linker,
+    c: usize,
+    m: Names,
+    /// parameters and accounts: they hide the module's names
+    locals: BTreeSet<String>,
+}
+
+impl Within<'_> {
+    /// Where the name would be taken for another's: a path from the crate that has it.
+    fn apart(&mut self, path: &[String], def: Option<Def>) -> Option<Names> {
+        let full = if let Some(Def::Elsewhere(p)) = &def { p } else { path };
+        self.linker.unread.extend(full.iter().rev().take(2).cloned());
+        let taken = |x: &Names| x.iter().rev().take(2).any(|n| self.linker.items.contains(n));
+        match def {
+            // and `use a::B as C`: the generator knows some of these by their path
+            Some(Def::Elsewhere(p)) => (taken(&p) || p.last() != path.last()).then_some(p),
+            // read, but not carried by the model
+            Some(Def::Item(c, m, _)) if c > 0 => {
+                let p = [vec![self.linker.world.0[c].name.clone()], m, vec![path.last()?.clone()]].concat();
+                taken(&p).then_some(p)
+            }
+            None if self.c > 0 && !["Self", "crate", "self", "super"].contains(&path[0].as_str()) => {
+                let p = [vec![self.linker.world.0[self.c].name.clone()], path.to_vec()].concat();
+                taken(&p).then_some(p)
+            }
+            _ => None,
+        }
+    }
+
+    /// The new path of a type, when it changes.
+    fn type_path(&mut self, path: &[String], root: bool) -> Option<Names> {
+        let world = self.linker.world.clone();
+        match world.find(self.c, &self.m, path, root, Space::Type) {
+            Some(Def::Item(c, m, i)) if c > 0 => self.linker.copy(c, &m, i).map(|x| vec![x]).or_else(|| self.apart(path, Some(Def::Item(c, m, i)))),
+            Some(Def::Item(..) | Def::Module(..)) => None,
+            def => self.apart(path, def),
+        }
+    }
+
+    /// The new path of a value, when it changes.
+    fn value_path(&mut self, path: &[String], root: bool) -> Option<Names> {
+        if path.len() == 1 && self.locals.contains(&path[0]) || path[0] == "Self" {
+            return None;
+        }
+        let world = self.linker.world.clone();
+        match world.find(self.c, &self.m, path, root, Space::Value) {
+            Some(Def::Item(c, m, i)) if world.is_new(c, &m, i) => return self.linker.copy(c, &m, i).map(|x| vec![x]).or_else(|| self.apart(path, Some(Def::Item(c, m, i)))),
+            Some(Def::Variant(c, m, i, v)) if c > 0 => return self.linker.copy(c, &m, i).map(|x| vec![x, v]),
+            Some(Def::Elsewhere(p)) => return self.apart(path, Some(Def::Elsewhere(p))),
+            Some(_) => return None,
+            None => {}
+        }
+        // `Type::NAME`
+        if let [of @ .., last] = path {
+            match world.find(self.c, &self.m, of, root, Space::Type) {
+                Some(Def::Item(c, m, i)) if c > 0 => return Some(vec![self.linker.member(c, &m, i, last), last.clone()]),
+                Some(Def::Elsewhere(p)) => return self.apart(path, Some(Def::Elsewhere([p, vec![last.clone()]].concat()))),
+                Some(_) => return None,
+                None => {}
+            }
+        }
+        self.apart(path, None)
+    }
+
+    fn either_path(&mut self, path: &[String]) -> Option<Names> {
+        let is = |space| self.linker.world.find(self.c, &self.m, path, false, space).is_some();
+        if !is(Space::Value) && is(Space::Type) { self.type_path(path, false) } else { self.value_path(path, false) }
+    }
+
+    /// The arguments of an attribute. `keyed`: each starts with a key (`seeds = ..`, `mut`).
+    fn tokens(&mut self, stream: TokenStream, keyed: bool) -> TokenStream {
+        let all: Vec<_> = stream.into_iter().collect();
+        let punct = |i: usize, c: char| matches!(all.get(i), Some(TokenTree::Punct(p)) if p.as_char() == c);
+        let (mut out, mut i, mut start) = (vec![], 0, true);
+        while i < all.len() {
+            match &all[i] {
+                TokenTree::Group(g) => {
+                    let mut new = Group::new(g.delimiter(), self.tokens(g.stream(), false));
+                    new.set_span(g.span());
+                    out.push(new.into());
+                }
+                TokenTree::Ident(_) => {
+                    let (from, mut path) = (i, vec![all[i].to_string()]);
+                    while punct(i + 1, ':') && punct(i + 2, ':') && matches!(all.get(i + 3), Some(TokenTree::Ident(_))) {
+                        i += 3;
+                        path.push(all[i].to_string());
+                    }
+                    let member = from > 0 && (punct(from - 1, '.') && !(from > 1 && punct(from - 2, '.')) || punct(from - 1, '\''));
+                    let root = from > 1 && punct(from - 1, ':') && punct(from - 2, ':');
+                    let named = punct(i + 1, ':') && !punct(i + 2, ':');
+                    let called = punct(i + 1, '!') && !punct(i + 2, '=');
+                    let new = if member || named || called || root || keyed && start { None } else { self.either_path(&path) };
+                    match new {
+                        Some(p) => out.extend(to_path(&p).to_token_stream()),
+                        None => out.extend(all[from..=i].iter().cloned()),
+                    }
+                }
+                t => out.push(t.clone()),
+            }
+            start = punct(i, ',');
+            i += 1;
+        }
+        out.into_iter().collect()
+    }
+
+    fn attributes(&mut self, attrs: &mut [syn::Attribute]) {
+        for a in attrs {
+            // typed arguments: an alias there is the type it stands for
+            if let (true, Ok(mut args)) = (a.path().is_ident("instruction"), ix_args(a)) {
+                args.iter_mut().for_each(|x| if let syn::FnArg::Typed(t) = x { self.visit_type_mut(&mut t.ty) });
+                a.meta = syn::parse_quote!(instruction(#args));
+                continue;
+            }
+            let keyed = has(std::slice::from_ref(a), &["account", "event", "error_code"]);
+            if let (true, syn::Meta::List(l)) = (keyed || has(std::slice::from_ref(a), &["max_len"]), &mut a.meta) {
+                l.tokens = self.tokens(std::mem::take(&mut l.tokens), keyed);
+            }
+        }
+    }
+
+    fn fields(&mut self, fields: &mut syn::Fields) {
+        for f in fields {
+            self.attributes(&mut f.attrs);
+            self.visit_type_mut(&mut f.ty);
+        }
+    }
+
+    fn function(&mut self, sig: &syn::Signature, body: &mut syn::Block) {
+        struct Bound<'a>(&'a mut BTreeSet<String>);
+        impl VisitMut for Bound<'_> {
+            fn visit_pat_ident_mut(&mut self, p: &mut syn::PatIdent) {
+                self.0.insert(p.ident.to_string());
+            }
+        }
+        let before = self.locals.clone();
+        Bound(&mut self.locals).visit_signature_mut(&mut sig.clone());
+        Bound(&mut self.locals).visit_block_mut(&mut body.clone());
+        self.visit_block_mut(body);
+        self.locals = before;
+    }
+
+    fn member(&mut self, i: &mut syn::ImplItem) {
+        match i {
+            syn::ImplItem::Const(k) => {
+                self.visit_type_mut(&mut k.ty);
+                self.visit_expr_mut(&mut k.expr);
+            }
+            syn::ImplItem::Fn(f) if single(&f.block) => self.function(&f.sig, &mut f.block),
+            _ => {}
+        }
+    }
+
+    /// What the model reads of an item.
+    fn item(&mut self, i: &mut syn::Item) {
+        match i {
+            syn::Item::Struct(x) if modelled(&x.attrs) || derives(&x.attrs, &["Accounts"]) => {
+                if derives(&x.attrs, &["Accounts"]) {
+                    self.locals = x.fields.iter().filter_map(|f| f.ident.as_ref()).map(|f| f.to_string()).collect();
+                    for a in x.attrs.iter().filter(|a| a.path().is_ident("instruction")) {
+                        if let Ok(args) = ix_args(a) {
+                            self.locals.extend(args.iter().filter_map(|a| if let syn::FnArg::Typed(t) = a { Some(t.pat.to_token_stream().to_string()) } else { None }));
+                        }
+                    }
+                }
+                self.attributes(&mut x.attrs);
+                self.fields(&mut x.fields);
+                self.locals.clear();
+            }
+            syn::Item::Enum(x) if modelled(&x.attrs) => {
+                self.attributes(&mut x.attrs);
+                x.variants.iter_mut().for_each(|v| self.fields(&mut v.fields));
+            }
+            syn::Item::Const(x) => {
+                self.visit_type_mut(&mut x.ty);
+                self.visit_expr_mut(&mut x.expr);
+            }
+            syn::Item::Fn(x) if single(&x.block) => self.function(&x.sig, &mut x.block),
+            syn::Item::Impl(x) if x.trait_.is_none() => x.items.iter_mut().for_each(|i| self.member(i)),
+            _ => {}
+        }
+    }
+}
+
+/// `#[instruction(..)]`.
+fn ix_args(a: &syn::Attribute) -> syn::Result<syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>> {
+    a.parse_args_with(syn::punctuated::Punctuated::parse_terminated)
+}
+
+fn to_path(p: &[String]) -> syn::Path {
+    syn::parse_str(&p.join("::")).unwrap()
+}
+
+impl VisitMut for Within<'_> {
+    fn visit_type_mut(&mut self, t: &mut syn::Type) {
+        if let syn::Type::Path(syn::TypePath { qself: None, path }) = t {
+            let (segs, root) = (names(path), path.leading_colon.is_some());
+            let world = self.linker.world.clone();
+            // an alias is the type it stands for
+            if let Some(Def::Item(c, m, i)) = world.find(self.c, &self.m, &segs, root, Space::Type) {
+                if let syn::Item::Type(alias) = world.item(c, &m, i) {
+                    if alias.generics.params.is_empty() && !has(&alias.attrs, &["cfg"]) {
+                        let mut to = (*alias.ty).clone();
+                        self.linker.within(c, &m).visit_type_mut(&mut to);
+                        *t = to;
+                        return;
+                    }
+                }
+            }
+            if let Some(new) = self.type_path(&segs, root) {
+                let arguments = path.segments.last().map(|x| x.arguments.clone()).unwrap_or_default();
+                *path = to_path(&new);
+                path.segments.last_mut().unwrap().arguments = arguments;
+            }
+        }
+        visit_mut::visit_type_mut(self, t);
+    }
+
+    fn visit_expr_path_mut(&mut self, e: &mut syn::ExprPath) {
+        if e.qself.is_none() {
+            if let Some(new) = self.value_path(&names(&e.path), e.path.leading_colon.is_some()) {
+                let arguments = e.path.segments.last().map(|x| x.arguments.clone()).unwrap_or_default();
+                e.path = to_path(&new);
+                e.path.segments.last_mut().unwrap().arguments = arguments;
+            }
+        }
+        visit_mut::visit_expr_path_mut(self, e);
+    }
+}
+
+/// `use` without the names that were rewritten where they are used.
+fn unlinked(world: &World, m: &Names, u: &syn::ItemUse) -> Vec<syn::Item> {
+    let kept = |x: &&Use| {
+        let copied = |space| matches!(world.find(0, m, &x.path, x.root, space), Some(Def::Item(c, ..) | Def::Module(c, _) | Def::Variant(c, ..)) if c > 0);
+        !copied(Space::Type) && !copied(Space::Value)
+    };
+    let uses = uses_of(&[syn::Item::Use(u.clone())]);
+    if uses.iter().all(|x| kept(&x)) {
+        return vec![syn::Item::Use(u.clone())];
+    }
+    uses.iter().filter(kept).filter_map(|x| {
+        let (path, vis, attrs, root) = (to_path(&x.path), &u.vis, &u.attrs, &u.leading_colon);
+        let last = x.path.last()?;
+        Some(match &x.name {
+            None => syn::parse_quote!(#(#attrs)* #vis use #root #path::*;),
+            Some(n) if n == last => syn::parse_quote!(#(#attrs)* #vis use #root #path;),
+            Some(n) => {
+                let n = Ident::new(n, Span::call_site());
+                syn::parse_quote!(#(#attrs)* #vis use #root #path as #n;)
+            }
+        })
+    }).collect()
+}
+
+/// The value of `key = "…"` in the text of a dependency or the lines of a table.
+fn value(text: &str, key: &str) -> Option<String> {
+    let mut rest = text;
+    while let Some(i) = rest.find(key) {
+        let before = rest[..i].chars().next_back();
+        let after = rest[i + key.len()..].trim_start();
+        if before.is_none_or(|c| !c.is_alphanumeric() && c != '-' && c != '_') {
+            if let Some(v) = after.strip_prefix('=').map(str::trim_start) {
+                let quote = v.chars().next().filter(|c| ['"', '\''].contains(c));
+                return Some(match quote {
+                    Some(q) => v[1..].split(q).next().unwrap_or("").into(),
+                    None => v.split([',', '}', ' ', '\n']).next().unwrap_or("").into(),
+                });
+            }
+        }
+        rest = &rest[i + key.len()..];
+    }
+    None
+}
+
+fn features_asked(text: &str) -> Vec<String> {
+    let list = text.split_once("features").and_then(|(before, x)| if before.ends_with('-') { x.split_once("features").map(|x| x.1) } else { Some(x) });
+    let list = list.and_then(|x| x.split_once('[')).and_then(|(_, x)| x.split_once(']')).map_or("", |x| x.0);
+    list.split(['"', '\'']).skip(1).step_by(2).map(String::from).collect()
+}
+
+/// A crate of the build: its directory, manifest and features.
+struct Package {
+    dir: PathBuf,
+    manifest: String,
+    asked: BTreeSet<String>,
+    default: bool,
+    /// asked for by what is no part of the build, or not always
+    maybe: BTreeSet<String>,
+    links: Vec<(String, usize)>,
+    /// those of `links` that are not optional
+    always: BTreeSet<usize>,
+    others: BTreeSet<String>,
+}
+
+impl Package {
+    fn name(&self) -> String {
+        self.manifest.lines().find_map(|l| value(l, "name")).unwrap_or_default()
+    }
+
+    fn read(&self, name: String) -> anyhow::Result<Crate> {
+        let list = |x: &BTreeSet<String>| x.iter().cloned().collect::<Vec<_>>();
+        let on = cfg::features(&self.manifest, &list(&self.asked), !self.default)?.0;
+        let maybe = cfg::features(&self.manifest, &list(&self.maybe), true)?.0.difference(&on).cloned().collect();
+        let sources = cfg::Sources::of(&self.dir.join("src"), &on, &maybe)?;
+        Crate::read(name, &sources.0.join("lib.rs"), false)
+    }
+}
+
+/// The program and the crates it is built with that are given by a path; `features`: the program's,
+/// and those they turn on in its dependencies (`crate/feature`).
+fn packages(dir: &Path, features: &BTreeSet<String>, root_of: &dyn Fn(&Path) -> PathBuf) -> anyhow::Result<Vec<Package>> {
+    let read = |d: &Path| std::fs::read_to_string(d.join("Cargo.toml"));
+    let package = |dir: PathBuf, manifest| Package { dir, manifest, asked: BTreeSet::new(), default: false, maybe: BTreeSet::new(), links: vec![], always: BTreeSet::new(), others: BTreeSet::new() };
+    let dir = std::fs::canonicalize(dir)?;
+    let mut all = vec![package(dir.clone(), read(&dir).unwrap_or_default())];
+    all[0].asked = features.clone();
+    // until nothing changes: a crate's features decide those of its dependencies
+    loop {
+        let (before, mut i) = (all.iter().map(|p| (p.asked.len(), p.maybe.len(), p.default)).collect::<Vec<_>>(), 0);
+        while i < all.len() {
+            let (dir, manifest) = (all[i].dir.clone(), all[i].manifest.clone());
+            let shared = root_of(&dir);
+            let workspace = dependencies(&read(&shared).unwrap_or_default(), "workspace.dependencies");
+            let asked: Vec<_> = all[i].asked.iter().cloned().collect();
+            let Ok((_, passed)) = cfg::features(&manifest, &asked, i == 0 || !all[i].default) else {
+                i += 1; // `link` does not read it
+                continue;
+            };
+            let targets = manifest.lines().filter_map(|l| l.trim().strip_prefix("[target.")?.rsplit_once(']').map(|x| format!("target.{}", x.0)));
+            let targets: BTreeSet<_> = targets.filter_map(|t| t.find("dependencies").map(|n| t[..n + 12].to_string())).collect();
+            let tables = [("dependencies".to_string(), true), ("dev-dependencies".into(), false), ("build-dependencies".into(), false)].into_iter().chain(targets.into_iter().map(|t| (t, false)));
+            let (mut links, mut always, mut others) = (vec![], BTreeSet::new(), BTreeSet::new());
+            for (table, sure) in tables {
+                for (key, text) in dependencies(&manifest, &table) {
+                    let inherited = if value(&text, "workspace").as_deref() == Some("true") { workspace.iter().find(|w| w.0 == key) } else { None };
+                    let of = inherited.map_or(&text, |w| &w.1);
+                    let at = value(of, "path").map(|p| if inherited.is_some() { shared.join(p) } else { dir.join(p) }).and_then(|p| std::fs::canonicalize(p).ok());
+                    let ident = key.replace('-', "_");
+                    let Some((at, toml)) = at.and_then(|p| read(&p).ok().map(|t| (p, t))) else {
+                        others.insert(ident);
+                        continue;
+                    };
+                    let lib = toml.split_once("[lib]").map_or("", |x| x.1).lines().take_while(|l| !l.trim_start().starts_with('[')).collect::<Vec<_>>().join("\n");
+                    if value(&lib, "path").is_some_and(|p| p != "src/lib.rs") || !at.join("src/lib.rs").exists() {
+                        others.insert(ident);
+                        continue;
+                    }
+                    let k = all.iter().position(|p| p.dir == at).unwrap_or_else(|| {
+                        all.push(package(at, toml));
+                        all.len() - 1
+                    });
+                    let mut wanted: BTreeSet<_> = features_asked(&text).into_iter().chain(inherited.iter().flat_map(|w| features_asked(&w.1))).collect();
+                    wanted.extend(passed.iter().filter_map(|f| f.replace('?', "").strip_prefix(&format!("{key}/")).map(String::from)));
+                    let off = value(of, "default-features").as_deref() == Some("false") && value(&text, "default-features").as_deref() != Some("true");
+                    if sure {
+                        all[k].asked.extend(wanted);
+                        all[k].default |= !off;
+                        if value(&text, "optional").as_deref() != Some("true") {
+                            always.insert(k);
+                        }
+                        let renamed = value(of, "package").is_some();
+                        links.push((if renamed { ident } else { value(&lib, "name").map_or(ident, |x| x.replace('-', "_")) }, k));
+                    } else {
+                        all[k].maybe.extend(wanted.into_iter().chain((!off).then(|| "default".into())));
+                    }
+                }
+            }
+            (all[i].links, all[i].always, all[i].others) = (links, always, others);
+            i += 1;
+        }
+        if before == all.iter().map(|p| (p.asked.len(), p.maybe.len(), p.default)).collect::<Vec<_>>() {
+            return Ok(all);
+        }
+    }
+}
+
+/// The program and those crates, for what they ask of anchor-lang.
+pub fn anchor_users(dir: &Path, features: &BTreeSet<String>, root_of: &dyn Fn(&Path) -> PathBuf) -> anyhow::Result<Vec<User>> {
+    let all = packages(dir, features, root_of)?;
+    let (mut todo, mut always) = (vec![0], BTreeSet::new());
+    while let Some(i) = todo.pop() {
+        if always.insert(i) {
+            todo.extend(&all[i].always);
+        }
+    }
+    let passed = |p: &Package, asked: &BTreeSet<String>, default: bool| Some(cfg::features(&p.manifest, &asked.iter().cloned().collect::<Vec<_>>(), !default).ok()?.1);
+    Ok(all.iter().enumerate().map(|(i, p)| User {
+        name: p.name(),
+        manifest: p.manifest.clone(),
+        root: std::fs::read_to_string(root_of(&p.dir).join("Cargo.toml")).unwrap_or_default(),
+        passed: passed(p, &p.asked, i > 0 && p.default).unwrap_or_default(), // the program's are in `asked`
+        maybe: passed(p, &p.maybe, false),
+        others: p.others.clone(),
+        always: always.contains(&i),
+    }).collect())
+}
+
+/// The program's sources as one file, with what it takes from the crates given by a path; `lib` is
+/// its `lib.rs` as `cfg::Sources` left it, `features` those of the build, and of its dependencies.
+pub fn link(dir: &Path, lib: &Path, features: &BTreeSet<String>, root_of: &dyn Fn(&Path) -> PathBuf) -> anyhow::Result<(String, Links)> {
+    let packages = packages(dir, features, root_of)?;
+    let mut crates = vec![];
+    // a crate that cannot be read is like any other: its names stay the generator's to refuse
+    let mut unread = BTreeSet::new();
+    for (i, p) in packages.iter().enumerate() {
+        let name = p.name().replace('-', "_");
+        crates.push(if i == 0 { Crate::read(name, lib, true)? } else {
+            p.read(name.clone()).unwrap_or_else(|_| {
+                unread.insert(i);
+                Crate { name, modules: BTreeMap::new(), linked: BTreeMap::new(), others: BTreeSet::new() }
+            })
+        });
+    }
+    for (i, p) in packages.iter().enumerate() {
+        crates[i].others = p.others.clone();
+        for (name, k) in &p.links {
+            if unread.contains(k) {
+                crates[i].others.insert(name.clone());
+            } else {
+                crates[i].linked.insert(name.clone(), *k);
+            }
+        }
+    }
+    let world = Rc::new(World(crates).globs());
+    let mut own_items = BTreeSet::new();
+    for module in world.0[0].modules.values() {
+        own_items.extend(module.items.iter().filter_map(|i| match i {
+            syn::Item::Struct(x) => Some(&x.ident),
+            syn::Item::Enum(x) => Some(&x.ident),
+            syn::Item::Type(x) => Some(&x.ident),
+            syn::Item::Const(x) => Some(&x.ident),
+            syn::Item::Fn(x) => Some(&x.sig.ident),
+            _ => None,
+        }).map(|x| x.to_string()));
+    }
+    let mut taken: BTreeSet<String> = RESERVED.iter().map(|x| x.to_string()).chain(own_items.iter().cloned()).collect();
+    for (c, m, module) in world.0.iter().enumerate().flat_map(|(c, x)| x.modules.iter().map(move |(m, x)| (c, m, x))) {
+        let elsewhere = |u: &&Use| matches!(world.find(c, m, &u.path, u.root, Space::Type), Some(Def::Elsewhere(_)));
+        taken.extend(module.uses.iter().filter(elsewhere).filter_map(|u| u.name.clone()));
+    }
+    // a second time without the names the first left as they are
+    let (_, first) = copies(&world, &taken, &own_items);
+    taken.extend(first.unread);
+    let (mut items, linker) = copies(&world, &taken, &own_items);
+    if !linker.out.is_empty() {
+        let copied = &linker.out;
+        let name = Ident::new(MODULE, Span::call_site());
+        items.push(syn::parse_quote!(pub mod #name { #(#copied)* }));
+    }
+    Ok((quote::quote!(#(#items)*).to_string(), linker.links))
+}
+
+/// The program's items with their names rewritten, and the copies they need.
+fn copies(world: &Rc<World>, taken: &BTreeSet<String>, items: &BTreeSet<String>) -> (Vec<syn::Item>, Linker) {
+    let mut linker = Linker {
+        world: world.clone(),
+        copied: BTreeMap::new(),
+        members: BTreeSet::new(),
+        taken: taken.clone(),
+        items: items.clone(),
+        unread: BTreeSet::new(),
+        out: vec![],
+        links: Links::default(),
+    };
+    let mut own = BTreeMap::new();
+    for (m, module) in &world.0[0].modules {
+        let program = !m.is_empty() && world.0[0].modules[&m[..m.len() - 1].to_vec()].items.iter().any(|i| matches!(i, syn::Item::Mod(x) if x.ident == m[m.len() - 1] && has(&x.attrs, &["program"])));
+        let mut items = vec![];
+        for (i, item) in module.items[..module.written].iter().enumerate() {
+            match item {
+                syn::Item::Use(u) => {
+                    items.extend(unlinked(world, m, u));
+                    continue;
+                }
+                syn::Item::Struct(_) => {
+                    if let Some((at, mut id)) = world.program_id(0, m, i) {
+                        linker.within(0, &at).visit_expr_mut(&mut id);
+                        if let syn::Item::Struct(x) = item {
+                            linker.links.programs.insert(x.ident.to_string(), id.to_token_stream().to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
+            let mut item = item.clone();
+            let mut within = linker.within(0, m);
+            match &mut item {
+                // an instruction: its arguments, its result
+                syn::Item::Fn(f) if program => {
+                    within.attributes(&mut f.attrs);
+                    for a in f.sig.inputs.iter_mut().skip(1) {
+                        if let syn::FnArg::Typed(t) = a {
+                            within.visit_type_mut(&mut t.ty);
+                        }
+                    }
+                    within.visit_return_type_mut(&mut f.sig.output);
+                }
+                item => within.item(item),
+            }
+            items.push(item);
+        }
+        own.insert(m.clone(), items);
+    }
+    (nested(&vec![], &mut own), linker)
+}
+
+/// The module of the copied items.
+pub const MODULE: &str = "s2l_other_crates";
+
+/// The items of a module, those of the modules in it at their place.
+fn nested(m: &Names, all: &mut BTreeMap<Names, Vec<syn::Item>>) -> Vec<syn::Item> {
+    let mut items = all.remove(m).unwrap_or_default();
+    for i in &mut items {
+        if let syn::Item::Mod(x) = i {
+            let inner = nested(&[m.clone(), vec![x.ident.to_string()]].concat(), all);
+            (x.content, x.semi) = (Some((Default::default(), inner)), None);
+        }
+    }
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A directory with these crates (name, manifest after `[package]`, `lib.rs`): the first is the program.
+    fn on_disk<T>(crates: &[(&str, &str, &str)], f: impl FnOnce(&Path) -> T) -> T {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!("s2l-link-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        for (name, manifest, lib) in crates {
+            std::fs::create_dir_all(root.join(name).join("src")).unwrap();
+            std::fs::write(root.join(name).join("Cargo.toml"), format!("[package]\nname = \"{name}\"\n{manifest}")).unwrap();
+            std::fs::write(root.join(name).join("src/lib.rs"), lib).unwrap();
+        }
+        let out = f(&root.join(crates[0].0));
+        std::fs::remove_dir_all(&root).unwrap();
+        out
+    }
+
+    fn build(dir: &Path) -> BTreeSet<String> {
+        let (on, passed) = cfg::features(&std::fs::read_to_string(dir.join("Cargo.toml")).unwrap(), &[], false).unwrap();
+        on.union(&passed).cloned().collect()
+    }
+
+    fn linked(crates: &[(&str, &str, &str)]) -> (String, Links) {
+        on_disk(crates, |dir| link(dir, &dir.join("src/lib.rs"), &build(dir), &|d| d.into()).unwrap())
+    }
+
+    const COMMON: &str = "[dependencies]\napart = \"1\"\ncommon = { path = \"../common\" }\n";
+
+    /// The program `lib`, built with the crate `common`, becomes `expected`.
+    fn becomes(lib: &str, common: &str, expected: &str) -> Links {
+        let (out, links) = linked(&[("p", COMMON, lib), ("common", "[dependencies]\napart = \"1\"\n", common)]);
+        assert_eq!(out, syn::parse_file(expected).unwrap().to_token_stream().to_string());
+        links
+    }
+
+    #[test]
+    fn a_name_is_found_as_the_compiler_finds_it() {
+        // re-exports, globs, a rename, a module of the same name as an item
+        becomes(
+            "use common::{prelude::*, b::N as M}; const A: u64 = N + M + self::own::N + common::b::N; mod own { pub const N: u64 = 9; }",
+            "pub mod prelude { pub use crate::a::*; } mod a { pub const N: u64 = 1; const P: u64 = 2; } pub mod b { pub const N: u64 = super::three(); } fn three() -> u64 { 3 }",
+            "const A: u64 = common_N + common_N2 + self::own::N + common_N2; mod own { pub const N: u64 = 9; }
+             pub mod s2l_other_crates { pub const common_N: u64 = 1; fn three() -> u64 { 3 } pub const common_N2: u64 = three(); }",
+        );
+        // an item before a glob, a glob only for the names the module has not
+        becomes(
+            "use common::*; const N: u64 = 1; const A: u64 = N + K;",
+            "pub const N: u64 = 2; pub const K: u64 = N;",
+            "const N: u64 = 1; const A: u64 = N + K; pub mod s2l_other_crates { pub const common_N: u64 = 2; pub const K: u64 = common_N; }",
+        );
+        // what another crate does not show is not found; within the crate it is
+        becomes(
+            "use common::*; const A: u64 = HIDDEN + SEEN + inner::X;",
+            "const HIDDEN: u64 = 1; pub const SEEN: u64 = HIDDEN; mod inner { pub const X: u64 = 1; } use inner::X as Y;",
+            "const A: u64 = HIDDEN + SEEN + inner::X; pub mod s2l_other_crates { const common_HIDDEN: u64 = 1; pub const SEEN: u64 = common_HIDDEN; }",
+        );
+        // a parameter hides a function's, or a constant's, name
+        becomes(
+            "use common::*; const A: u64 = two(1);",
+            "pub const N: u64 = 2; pub fn two(N: u64) -> u64 { N } pub fn many() -> u64 { let x = N; x }",
+            "const A: u64 = two(1); pub mod s2l_other_crates { pub fn two(N: u64) -> u64 { N } }",
+        );
+        // modules that import each other
+        let crossed: String = (0..12).map(|i| format!("pub mod m{i} {{ use super::*; {} pub const N{i}: u64 = {i}; }}", (0..12).map(|k| format!("pub use super::m{k}::*;")).collect::<String>())).collect();
+        becomes("use common::m0::*; const A: u64 = N11;", &crossed, "const A: u64 = N11; pub mod s2l_other_crates { pub const N11: u64 = 11; }");
+    }
+
+    #[test]
+    fn a_type_keeps_its_crate_and_owner() {
+        let links = becomes(
+            "use common::{S, E, Hash, state as st}; #[derive(Accounts)] #[instruction(h: Hash, e: E)] pub struct A<'info> { #[account(seeds = [h.as_ref(), &st::N.to_le_bytes()], bump, space = size_of::<S>(), constraint = s.n > S::LEAST && e == E::B)] pub s: Account<'info, S>, pub t: Account<'info, st::Pool>, }
+             #[account] pub struct Pool { n: u64 }",
+            "declare_id!(\"11111111111111111111111111111111\"); pub type Hash = [u8; state::N]; pub use other::S; mod other { #[account] pub struct S { pub n: u64 } impl S { pub const LEAST: u64 = 5; pub const LEN: usize = 8; } }
+             pub mod state { pub const N: usize = 4; #[account] pub struct Pool { pub h: super::Hash } } #[derive(AnchorSerialize)] pub enum E { A, B }",
+            "#[derive(Accounts)] #[instruction(h: [u8; N], e: E)] pub struct A<'info> { #[account(seeds = [h.as_ref(), &N.to_le_bytes()], bump, space = size_of::<S>(), constraint = s.n > S::LEAST && e == E::B)] pub s: Account<'info, S>, pub t: Account<'info, CommonPool>, }
+             #[account] pub struct Pool { n: u64 }
+             pub mod s2l_other_crates {
+                pub const N: usize = 4; #[derive(AnchorSerialize)] pub enum E { A, B } pub const common_ID: Pubkey = pubkey!(\"11111111111111111111111111111111\");
+                #[account] pub struct S { pub n: u64 } impl S { pub const LEAST: u64 = 5; } #[account] pub struct CommonPool { pub h: [u8; N] } }",
+        );
+        let of = |krate: &str, name: &str, owner: Option<&str>| (krate.to_string(), name.to_string(), owner.map(String::from));
+        let types = [("CommonPool", of("common", "Pool", Some("common_ID"))), ("E", of("common", "E", None)), ("S", of("common", "S", Some("common_ID")))];
+        assert_eq!(links.types, types.into_iter().map(|(n, x)| (n.to_string(), x)).collect());
+    }
+
+    #[test]
+    fn programs_and_their_ids() {
+        let links = becomes(
+            "use common::program::OurAmm; mod token { declare_id!(\"11111111111111111111111111111111\"); pub struct Tok; impl anchor_lang::Id for Tok { fn id() -> Pubkey { ID } } }
+             const A: Pubkey = common::ID; fn b() -> Pubkey { token::id() } #[derive(Accounts)] pub struct P<'info> { pub amm: Program<'info, OurAmm> } declare_id!(\"SysvarRent111111111111111111111111111111111\"); fn c() -> Pubkey { ID }",
+            "declare_id!(\"SysvarC1ock11111111111111111111111111111111\"); #[program] pub mod our_amm {}",
+            "mod token { declare_id!(\"11111111111111111111111111111111\"); pub struct Tok; impl anchor_lang::Id for Tok { fn id() -> Pubkey { ID } } }
+             const A: Pubkey = common_ID; fn b() -> Pubkey { token_id() } #[derive(Accounts)] pub struct P<'info> { pub amm: Program<'info, OurAmm> } declare_id!(\"SysvarRent111111111111111111111111111111111\"); fn c() -> Pubkey { ID }
+             pub mod s2l_other_crates {
+                pub const common_ID: Pubkey = pubkey!(\"SysvarC1ock11111111111111111111111111111111\"); pub const token_ID: Pubkey = pubkey!(\"11111111111111111111111111111111\");
+                pub fn token_id() -> Pubkey { token_ID } }",
+        );
+        assert_eq!(links.programs, [("OurAmm", "common_ID"), ("Tok", "token_ID")].into_iter().map(|(n, x)| (n.to_string(), x.to_string())).collect());
+    }
+
+    #[test]
+    fn an_unread_name_is_not_taken_for_another() {
+        // of a crate that is not read: by its path when it has the name of an item, or another one
+        becomes(
+            "use apart::{Pool as Mine, Config}; use common::*; use apart::*; #[account] pub struct S { a: Mine, b: Config, c: Holder, d: apart::Kind, e: Few, f: apart::Few } mod inner { #[account] pub struct Config { n: u64 } } const A: u64 = N + M;",
+            "use apart::Mine; #[account] pub struct Holder { pub a: Mine, pub b: Unknown, pub c: Kind } #[account] pub struct Kind { n: u64 } #[account] pub struct Few { n: u64 } const N: u64 = 1; pub const M: u64 = N;",
+            "use apart::{Pool as Mine, Config}; use apart::*; #[account] pub struct S { a: apart::Pool, b: apart::Config, c: Holder, d: apart::Kind, e: CommonFew, f: apart::Few } mod inner { #[account] pub struct Config { n: u64 } } const A: u64 = N + M;
+             pub mod s2l_other_crates {
+                #[account] pub struct CommonKind { n: u64 } #[account] pub struct Holder { pub a: Mine, pub b: Unknown, pub c: CommonKind } #[account] pub struct CommonFew { n: u64 }
+                const common_N: u64 = 1; pub const M: u64 = common_N; }",
+        );
+    }
+
+    #[test]
+    fn features_decide_what_a_crate_has() {
+        let common = "#[cfg(feature = \"wide\")] pub const N: u64 = 3; #[cfg(not(feature = \"wide\"))] pub const N: u64 = 1;";
+        let n = |manifest: &str, shared: &str| {
+            let (out, _) = linked(&[("p", manifest, "const A: u64 = common::N;"), ("shared", shared, common)]);
+            out.rsplit_once("pub const N : u64 = ").map_or(out.clone(), |x| if out.contains("cfg") { out.clone() } else { x.1.split(' ').next().unwrap().into() })
+        };
+        let depends = |more: &str| format!("[dependencies]\ncommon = {{ path = \"../shared\", package = \"shared\"{more} }}\n");
+        let wide = "[features]\nwide = []\n";
+        assert_eq!(n(&depends(""), wide), "1");
+        assert_eq!(n(&depends(", features = [\"wide\"]"), wide), "3");
+        assert_eq!(n(&depends(""), "[features]\ndefault = [\"wide\"]\nwide = []\n"), "3");
+        assert_eq!(n(&depends(", default-features = false"), "[features]\ndefault = [\"wide\"]\nwide = []\n"), "1");
+        assert_eq!(n(&format!("{}[features]\ndefault = [\"common/wide\"]\n", depends("")), wide), "3");
+        assert_eq!(n(&format!("{}[features]\nbig = [\"common/wide\"]\n", depends("")), wide), "1");
+        // a test build may turn it on, for this build too: the condition stays, which the model refuses
+        assert_eq!(n(&format!("{}[dev-dependencies]\ncommon = {{ path = \"../shared\", features = [\"wide\"] }}\n", depends("")), wide), "const A : u64 = N ; pub mod s2l_other_crates { # [cfg (feature = \"wide\")] pub const N : u64 = 3 ; }");
+        // the name of the library, and a crate that is not there
+        assert_eq!(n("[dependencies]\nshared = { path = \"../shared\" }\n", "[lib]\nname = \"common\"\n[features]\nwide = []\n"), "1");
+        assert_eq!(n("[dependencies]\ncommon = { path = \"../gone\" }\n", wide), "const A : u64 = common :: N ;");
+    }
+
+    #[test]
+    fn what_the_crates_ask_of_anchor() {
+        let users = |manifest: &str, given: &str| {
+            let of = |dir: &Path| anchor_users(dir, &build(dir), &|d| d.into()).unwrap();
+            on_disk(&[("p", manifest, ""), ("given", given, "")], of).into_iter().map(|u| (u.name.clone(), u.passed.into_iter().collect::<Vec<_>>().join(" "), u.others.into_iter().collect::<Vec<_>>().join(" "), u.always)).collect::<Vec<_>>()
+        };
+        let user = |name: &str, passed: &str, others: &str, always| (name.to_string(), passed.to_string(), others.to_string(), always);
+        let given = "[features]\nlogs = [\"anchor-lang/event-cpi\"]\n[dependencies]\nanchor-lang = \"1\"\n";
+        for (more, passed, always) in [("", "", true), (", features = [\"logs\"]", "anchor-lang/event-cpi", true), (", optional = true", "", false)] {
+            assert_eq!(users(&format!("[dependencies]\nx-y = \"1\"\ngiven = {{ path = \"../given\"{more} }}\n"), given), [user("p", "", "x_y", true), user("given", passed, "anchor_lang", always)]);
+        }
+        assert_eq!(users("[dev-dependencies]\ngiven = { path = \"../given\", features = [\"logs\"] }\n", given), [user("p", "", "", true), user("given", "", "anchor_lang", false)]);
+    }
+}

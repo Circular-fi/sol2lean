@@ -375,6 +375,16 @@ fn single_expr_fn(sig: &syn::Signature, block: &syn::Block) -> Option<Fn> {
     }
 }
 
+/// `#[borsh(use_discriminant = ..)]` that leaves each variant its position as its tag.
+fn tags_in_order(a: &syn::Attribute, en: &syn::ItemEnum) -> bool {
+    let number = |v: &syn::Variant| v.discriminant.as_ref().map(|(_, e)| s(e).trim_end_matches("u8").parse::<usize>().ok());
+    match s(&a.meta).replace(' ', "").as_str() {
+        "borsh(use_discriminant=false)" => true,
+        "borsh(use_discriminant=true)" => en.variants.iter().enumerate().all(|(i, v)| number(v).is_none_or(|n| n == Some(i))),
+        _ => false,
+    }
+}
+
 /// What the arguments of `#[account(..)]` and `#[event(..)]` change of the discriminator: the namespace
 /// (`#[account("ns")]`; Anchor's own `IdlAccount`: "internal"), or the whole of it (`discriminator = ..`).
 fn discriminator(what: &str, attrs: &[syn::Attribute]) -> anyhow::Result<(Option<String>, Option<String>)> {
@@ -399,7 +409,7 @@ fn discriminator(what: &str, attrs: &[syn::Attribute]) -> anyhow::Result<(Option
 
 /// Every module of the crate: its path (`a::b`; `crate` for the root) and items.
 /// The files are the ones anchor-syn's `CrateContext` reads, which keeps the paths to itself.
-fn modules(file: &Path, path: &str, items: Vec<syn::Item>, out: &mut Vec<(String, Vec<syn::Item>)>) -> anyhow::Result<()> {
+pub fn modules(file: &Path, path: &str, items: Vec<syn::Item>, out: &mut Vec<(String, Vec<syn::Item>)>) -> anyhow::Result<()> {
     for item in &items {
         let syn::Item::Mod(md) = item else { continue };
         let name = md.ident.to_string();
@@ -550,7 +560,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 known_attrs(&what, &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
                 let (namespace, discriminator) = discriminator(&what, &st.attrs)?;
-                m.types.push(TypeDef { namespace, discriminator, name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None });
+                m.types.push(TypeDef { of: None, namespace, discriminator, name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None });
             }
         }
     }
@@ -582,12 +592,14 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 m.more_errors.push(errors);
             }
         } else if derives(&en.attrs, "AnchorSerialize") || derives(&en.attrs, "AnchorDeserialize") {
-            known_attrs(&format!("type `{}`", en.ident), &en.attrs, known::TYPE)?;
+            let attrs: Vec<_> = en.attrs.iter().filter(|a| !(a.path().is_ident("borsh") && tags_in_order(a, en))).cloned().collect();
+            known_attrs(&format!("type `{}`", en.ident), &attrs, known::TYPE)?;
             for v in &en.variants {
                 known_attrs(&format!("variant `{}::{}`", en.ident, v.ident), &v.attrs, known::VARIANT)?;
                 known_fields(&format!("{}::{}", en.ident, v.ident), &v.fields, known::FIELD)?;
             }
             m.types.push(TypeDef {
+                of: None,
                 namespace: None,
                 discriminator: None,
                 name: en.ident.to_string(),
