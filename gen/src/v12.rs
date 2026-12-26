@@ -489,23 +489,24 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             }
         }
     }
-    // `crate::ID` is the root module's `declare_id!`. None that is certain (several, or one under a
-    // `cfg`): left empty, and the generator asks for `--program-id`.
-    let ids = |items: &mut dyn Iterator<Item = &syn::Item>| -> anyhow::Result<Vec<Option<String>>> {
+    // `crate::ID` is the root module's `declare_id!`. None that is certain (several, one under a
+    // `cfg`, one that is no literal: `program_id_from_env!(..)`): left empty, and the generator asks
+    // for `--program-id`.
+    let ids = |items: &mut dyn Iterator<Item = &syn::Item>| -> Vec<Option<String>> {
         let mut out = vec![];
         for item in items {
             if let syn::Item::Macro(mc) = item {
                 if mc.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") {
-                    out.push(cfg_of(&mc.attrs).is_none().then(|| mc.mac.parse_body::<syn::LitStr>().map(|l| l.value())).transpose()?);
+                    out.push(cfg_of(&mc.attrs).is_none().then(|| mc.mac.parse_body::<syn::LitStr>().ok().map(|l| l.value())).flatten());
                 }
             }
         }
-        Ok(out)
+        out
     };
-    let mut found = ids(&mut ctx.root_module().items())?;
+    let mut found = ids(&mut ctx.root_module().items());
     if found.is_empty() {
         for module in ctx.modules() {
-            found.extend(ids(&mut module.items())?);
+            found.extend(ids(&mut module.items()));
         }
     }
     if let [Some(id)] = found.as_slice() {

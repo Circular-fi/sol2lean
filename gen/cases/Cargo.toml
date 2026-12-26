@@ -4,6 +4,7 @@
 resolver = "2"
 members = [
     "account_discriminator",
+    "array_lengths",
     "byte_escapes",
     "cfg_const",
     "cfg_instruction",
@@ -32,6 +33,7 @@ members = [
     "optional_accounts",
     "optional_missing",
     "primitive_consts",
+    "program_id",
     "radix_literals",
     "realloc_large",
     "return_data",

@@ -334,6 +334,33 @@ class Refusals(unittest.TestCase):
         m["types"][0]["fields"][0]["ty"] = "Vec < amm :: state :: Pool >"
         self.refused("amm::state::Pool of another crate", strip_paths, m)
 
+    def test_program_id(self):
+        m = {"anchor": "1.2.2", "name": "t", "program_id": "", "errors": None, "consts": {}, "fns": {}, "types": [], "accounts": {}, "instructions": []}
+        self.refused("pass --program-id", Gen, m, "T")
+        self.assertEqual(Gen(m, "T", program_id=PID).pid, PID)
+
+    def test_array_lengths(self):
+        const = lambda ty, expr: {"ty": ty, "expr": expr}
+        consts = {"N": const("usize", "4"), "W": const("u8", "3"), "FAR": const("u16", "300"), "T::HALF": const("usize", "Self :: FULL / 2"),
+                  "T::FULL": const("usize", "2 * N"), "LOOP": const("usize", "LOOP + 1"), "I": const("i32", "4")}
+
+        def of(ty, **model):
+            """The type as the generator reads it, and its `INIT_SPACE`."""
+            t = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "x", "ty": ty}], "variants": None}
+            g = program([], types=[t], consts=consts, **model).T
+            return parse_ty(g.defs["S"]["fields"][0]["ty"]), g.init_space(("named", "S"))
+        u8, u16 = ("prim", "u8"), ("prim", "u16")
+        for ty, read, space in (("[u8 ; N]", ("arr", u8, 4), 4), ("[u8 ; W as usize + 1]", ("arr", u8, 4), 4), ("[u8 ; crate :: a :: N]", ("arr", u8, 4), 4),
+                                ("[u16 ; T :: HALF]", ("arr", u16, 4), 8), ("[u8 ; 0x_10]", ("arr", u8, 16), 16), ("[u8 ; FAR as usize % 7]", ("arr", u8, 6), 6),
+                                # Anchor's `N + 1 * 2`, `N - 1 * 2`, `(N + 1) * 2`; `N + 1 * (3 * 2)`; `3 * (N + 1 * 2)`
+                                ("[u16 ; N + 1]", ("arr", u16, 5), 6), ("[u16 ; N - 1]", ("arr", u16, 3), 2), ("[u16 ; (N + 1)]", ("arr", u16, 5), 10),
+                                ("[[u16 ; W as usize] ; N + 1]", ("arr", ("arr", u16, 3), 5), 10), ("[[u16 ; N + 1] ; 3]", ("arr", ("arr", u16, 5), 3), 18)):
+            self.assertEqual(of(ty, modules=["a"]), (read, space), ty)
+        # not the crate's constant, not one value, not computed: the type stays refused
+        for ty in ("[u8 ; other :: N]", "[u8 ; T :: NONE]", "[u8 ; FAR as u8 as usize]", "[u8 ; LOOP]", "[u8 ; I as usize]", "[u8 ; N - 5]", "[u8 ; N / 0]", "[u8 ; size_of(N)]", "[u8 ; { N }]"):
+            self.refused("(array length)", of, ty, modules=["a"])
+        self.refused("(array length)", of, "[u8 ; N]", ambiguous={"N": "also imported from another crate (other::N)"})
+
     def test_names_of_the_idl_instructions(self):
         m = {"types": [], "accounts": {}, "instructions": [], "consts": {}}
         self.assertEqual(len(merge_idl(m)["instructions"]), 7)

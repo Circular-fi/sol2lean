@@ -17,7 +17,8 @@ use {
 /// The features of the build: those of `extra` and, unless `no_default`, the manifest's `default`,
 /// with what they enable; and apart, the features of dependencies (`crate/feature`), no `cfg` here.
 pub fn features(manifest: &str, extra: &[String], no_default: bool) -> anyhow::Result<(BTreeSet<String>, BTreeSet<String>)> {
-    if manifest.lines().any(|l| l.starts_with("features.") || l.replace(' ', "").starts_with("features=")) {
+    // as keys of the root table, before any other
+    if manifest.lines().take_while(|l| !l.trim_start().starts_with('[')).any(|l| l.starts_with("features.") || l.replace(' ', "").starts_with("features=")) {
         anyhow::bail!("Cargo.toml: the features are not in a [features] table");
     }
     let lines = manifest.lines().map(|l| l.split('#').next().unwrap_or("").trim());
@@ -238,6 +239,8 @@ mod tests {
         assert_eq!(features(toml, &["dev-net".into()], true).unwrap(), (on(&["dev-net", "limits"]), on(&[])));
         assert_eq!(features("[package]\nname = \"p\"\n", &[], false).unwrap(), (on(&[]), on(&[])));
         assert!(features("features = { default = [\"a\"] }\n", &[], false).is_err());
+        // those of a dependency are not the crate's
+        assert_eq!(features("[features]\ndefault = [\"a\"]\n[dependencies.x]\nfeatures = [\"b\"]\n", &[], false).unwrap(), (on(&["a"]), on(&[])));
     }
 
     #[test]

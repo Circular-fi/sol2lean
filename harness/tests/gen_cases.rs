@@ -169,6 +169,8 @@ fn cases() -> Vec<Case> {
     let two64 = (1u128 << 64).to_le_bytes();
     let big = |v: u128| s(&[&v.to_le_bytes()]);
     let w = |v: u16| s(&[&v.to_le_bytes()]);
+    // 4 + 2 * 3 * 2 + 5 bytes of arrays, a vector of one `[u8; 4]`, a byte
+    let table = |last: u8| [disc("account", "Table"), vec![7; 21], 1u32.to_le_bytes().to_vec(), vec![7; 4], vec![last]].concat();
     let space = |n: u32| [&n.to_le_bytes()[..], &vec![0; n as usize]].concat();
     let c = |krate, ix, what, data, acc, anchor, expect| Case { krate, ix, what, data, acc, anchor, expect };
     const PANIC: &str = "ProgramFailedToComplete";
@@ -368,6 +370,13 @@ fn cases() -> Vec<Case> {
         c("instruction_args", "go", "(a, b) = (2, 1), read as (b)", ix("go", &[2u64.to_le_bytes(), one].concat()), Acc::State(n(5)), "Custom(2003)", Equal),
         c("primitive_consts", "go", "7 < u64::MAX, MAX = 5", ix("go", &[]), Acc::State(n(7)), "accepted", Equal),
         c("primitive_consts", "go", "u64::MAX < u64::MAX", ix("go", &[]), Acc::State(n(u64::MAX)), "Custom(2003)", Equal),
+        c("array_lengths", "go", "the field after the arrays is 9", ix("go", &[1, 2, 3, 4, 9]), Acc::State(table(9)), "accepted", Equal),
+        c("array_lengths", "go", "the field after the arrays is 8", ix("go", &[1, 2, 3, 4, 9]), Acc::State(table(8)), "Custom(2003)", Equal),
+        c("array_lengths", "go", "one byte short", ix("go", &[1, 2, 3, 4, 9]), Acc::State(table(9)[..37].to_vec()), "Custom(3003)", Equal),
+        c("array_lengths", "go", "an argument one byte short", ix("go", &[1, 2, 3, 9]), Acc::State(table(9)), "Custom(102)", Equal),
+        c("array_lengths", "create", "INIT_SPACE is 43", ix("create", &space(43)), Acc::Init(b"new", None), "accepted", Equal),
+        c("array_lengths", "create", "INIT_SPACE is not 51", ix("create", &space(51)), Acc::Init(b"new", None), "Custom(2003)", Equal),
+        c("program_id", "go", "declare_id! of a constant", ix("go", &[]), Acc::Payer, "accepted", Refused("pass --program-id")),
         c("module_consts", "go", "500 > a::FEE", ix("go", &[]), Acc::State(n(500)), "accepted", Equal),
         c("module_consts", "go", "50 > a::FEE (100), b::FEE = 1", ix("go", &[]), Acc::State(n(50)), "Custom(2003)", Equal),
         c("error_enums", "go", "ErrA::Small, not ErrB::Small", ix("go", &[]), Acc::State(n(0)), "Custom(6000)", Equal),

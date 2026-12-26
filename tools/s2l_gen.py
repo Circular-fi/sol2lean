@@ -279,39 +279,37 @@ IDL_VARIANTS = [("idl_create_account", "IdlCreateAccount"), ("idl_create_buffer"
 PATH_PREFIX = re.compile(r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*::\s*)+(?=[A-Za-z_])")
 
 
+def type_fields(model):
+    return [f for t in model["types"] for f in (t.get("fields") or []) + [x for _, fs in t.get("variants") or [] for x in fs]]
+
+
+def retype(model, f):
+    """A copy of the model where `f` rewrote every type: arguments, results, fields, account inners."""
+    m = json.loads(json.dumps(model))
+    args = [a for ix in m["instructions"] for a in ix["args"]] + [a for st in m["accounts"].values() for a in st.get("ix_args") or []]
+    for x in args + type_fields(m):
+        x["ty"] = f(x["ty"])
+    for x, k in [(ix, "returns") for ix in m["instructions"]] + [(x, "inner") for st in m["accounts"].values() for x in st["fields"]]:
+        if x.get(k):
+            x[k] = f(x[k])
+    return m
+
+
 def strip_paths(model):
     """Type names as the crate's types are keyed: `Structs::PriceDataPayload` (a module alias,
     `use crate::structs as Structs`), `crate::state::Vault` → the last segment. Types of one crate
     are unique by name. Only types are rewritten (arguments, record fields, account inners), never
     constraint or constant expressions."""
-    m = json.loads(json.dumps(model))
-    own, ours = {t["name"] for t in m["types"]}, {"crate", "self", "super", *(m.get("modules") or [])}
+    own, ours = {t["name"] for t in model["types"]}, {"crate", "self", "super", *(model.get("modules") or [])}
 
     def strip(ty):
-        for x in PATH_PREFIX.finditer(ty) if m.get("modules") is not None else ():
+        for x in PATH_PREFIX.finditer(ty) if model.get("modules") is not None else ():
             path, name = re.sub(r"\s", "", x.group(0)), re.match(r"\w+", ty[x.end():]).group(0)
             if name in own and path.split("::")[0] not in ours:
                 raise Unsupported(f"type {path}{name} of another crate has the name of one of this crate's")
         return PATH_PREFIX.sub("", ty)
 
-    for ix in m["instructions"]:
-        for a in ix["args"]:
-            a["ty"] = strip(a["ty"])
-        if ix.get("returns"):
-            ix["returns"] = strip(ix["returns"])
-    for st in m["accounts"].values():
-        for a in st.get("ix_args") or []:
-            a["ty"] = strip(a["ty"])
-        for f in st["fields"]:
-            if f.get("inner"):
-                f["inner"] = strip(f["inner"])
-    for t in m["types"]:
-        for f in t.get("fields") or []:
-            f["ty"] = strip(f["ty"])
-        for _, fs in t.get("variants") or []:
-            for f in fs:
-                f["ty"] = strip(f["ty"])
-    return m
+    return retype(model, strip)
 
 
 def merge_idl(model):
@@ -475,8 +473,12 @@ class Types:
             raise Unsupported(f"enum with data {t[1]}")
         return sum(self.cells(parse_ty(f["ty"])) for f in d["fields"])
 
-    def init_space(self, t, max_len=None):
-        """Anchor's `#[derive(InitSpace)]` size of a type (`#[max_len]` for Vec / String)."""
+    def field_space(self, f):
+        return self.init_space(parse_ty(f["ty"]), f.get("max_len"), iter(f.get("lens") or []))
+
+    def init_space(self, t, max_len=None, lens=iter(())):
+        """Anchor's `#[derive(InitSpace)]` size of a type (`#[max_len]` for Vec / String; `lens`: see
+        `array_lengths`, the innermost array first)."""
         ml = list(max_len or [])
         k = t[0]
         if k in ("string", "vec") and not ml:
@@ -488,15 +490,17 @@ class Types:
         if k == "string":
             return 4 + ml[0]
         if k == "vec":
-            return 4 + ml[0] * self.init_space(t[1], ml[1:])
+            return 4 + ml[0] * self.init_space(t[1], ml[1:], lens)
         if k == "opt":
-            return 1 + self.init_space(t[1], ml)
+            return 1 + self.init_space(t[1], ml, lens)
         if k == "arr":
-            return t[2] * self.init_space(t[1], ml)
+            size = self.init_space(t[1], ml, lens)
+            at0, at1 = next(lens, (0, t[2]))
+            return at0 + (at1 - at0) * size
         d = self.named(t[1])
         if d["variants"] is not None:
-            return 1 + max([sum(self.init_space(parse_ty(f["ty"]), f.get("max_len")) for f in fs) for _, fs in d["variants"]] or [0])
-        return sum(self.init_space(parse_ty(f["ty"]), f.get("max_len")) for f in d["fields"])
+            return 1 + max([sum(self.field_space(f) for f in fs) for _, fs in d["variants"]] or [0])
+        return sum(self.field_space(f) for f in d["fields"])
 
     def layout(self, name):
         """[(field, type, cell offset in bytes)] of a named struct."""
@@ -561,7 +565,11 @@ class Parser:
     def expr(self, prec=0):
         ops = [("||",), ("&&",), ("==", "!=", "<", "<=", ">", ">="), ("+", "-"), ("*", "/", "%")]
         if prec == len(ops):
-            return self.unary()
+            e = self.unary()
+            while self.peek() == "as":
+                self.take()
+                e = ("cast", e, self.take())
+            return e
         e = self.expr(prec + 1)
         while self.peek() in ops[prec]:
             op = self.take()
@@ -753,7 +761,8 @@ def fresh(prefix, pre):
 
 class Gen:
     def __init__(self, model, module, program_id=None, drop=(), no_idl=False, event_cpi=None, missing_optionals=None):
-        self.m = model = strip_paths(model)
+        self.m = model  # `const` reads it
+        self.m = model = strip_paths(self.array_lengths(model))
         self.mod = module
         self.ns = f"Gen.{module}"
         self.anchor = anchor_of(model)
@@ -781,7 +790,7 @@ class Gen:
         self.T = Types(model)
         self.pid = program_id or model["program_id"]
         if not self.pid:
-            raise SystemExit("the model has no declare_id!: pass --program-id")
+            raise Unsupported("the program's id is not in the model (no declare_id! with a literal): pass --program-id")
         if model.get("event_cpi", False) is None:
             model["event_cpi"] = event_cpi
         if self.p["event_tag"] and model.get("event_cpi", False) is None:
@@ -836,6 +845,46 @@ class Gen:
                     return self.m["consts"][found[0]]
                 raise Unsupported(f"{n}: {ambiguous[n]}")
         return self.m["consts"].get(name)
+
+    def array_lengths(self, model):
+        """The model with the lengths of its arrays as numbers: `[u8; HASH_BYTES]`, `[u8; 2 * a::N]`. One that
+        cannot be computed stays, and `parse_ty` refuses the types that need it.
+
+        `InitSpace` puts a length as written before `* size`: `[u16; N + 1]` counts for `N + 1 * 2`. A field
+        with such a length has `lens`: per array, what it counts for with elements of 0 and of 1 byte."""
+        length = re.compile(r";\s*([^;\[\]]+?)\s*\]")
+
+        def value(src):
+            try:
+                return self.const_int(Parser(src).parse())
+            except Unsupported:
+                return None
+        m = retype(model, lambda ty: length.sub(lambda x: x.group(0) if value(x.group(1)) is None else f"; {value(x.group(1))}]", ty))
+        for old, new in zip(type_fields(model), type_fields(m)):
+            lens = [(value(f"{x} * 0"), value(x)) for x in length.findall(old["ty"])]
+            if any(at0 for at0, _ in lens):
+                new["lens"] = lens
+        return m
+
+    def const_int(self, e, depth=8):
+        """The value of a constant expression of an unsigned integer type. The crate compiles, so none of its
+        steps overflows."""
+        v = None
+        if e[0] == "int":
+            v = e[1]
+        elif e[0] == "cast":
+            v = self.const_int(e[1], depth)
+            if v > UNSIGNED.get(e[2], -1):
+                raise Unsupported(f"constant {v} as {e[2]}")
+        elif e[0] == "bin" and e[1] in ("+", "-", "*", "/", "%"):
+            a, b = self.const_int(e[2], depth), self.const_int(e[3], depth)
+            v = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: a // b, "%": lambda: a % b}[e[1]]() if b or e[1] not in "/%" else None
+        elif e[0] == "path" and depth and (c := self.const(e[1])) and c["ty"].replace(" ", "") in UNSIGNED:
+            expr = re.sub(r"\bSelf\b", e[1][-2], c["expr"]) if len(e[1]) > 1 else c["expr"]
+            v = self.const_int(Parser(expr).parse(), depth - 1)
+        if v is None or not 0 <= v < 2**64:
+            raise Unsupported(f"constant {e}")
+        return v
 
     def key_const(self, expr):
         """A constant `Pubkey` (`address = …`): the four LE words of its 32 bytes. Accepts the
