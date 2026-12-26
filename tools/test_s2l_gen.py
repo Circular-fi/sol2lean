@@ -6,16 +6,16 @@ import hashlib, os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, key_words, least, log_name, num_cell, parse_ty, profile_of, token_2022_of
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, key_words, least, log_name, num_cell, parse_ty, profile_of, replaced, token_2022_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
 
-def lower(expr, fields="n: u64, k: u8, w: u16, d: i64, big: u128, f: f64, v: Vec < u8 >", pre=None, **model):
+def lower(expr, fields="n: u64, k: u8, w: u16, d: i64, big: u128, f: f64, v: Vec < u8 >", pre=None, types=(), **model):
     """`expr` as a constraint on an account record `s` with these fields."""
     fs = [dict(zip(("name", "ty"), x.strip().split(": "))) for x in fields.split(",")]
     g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {},
-             "types": [{"name": "S", "attr": "account", "init_space": True, "fields": fs, "variants": None}], **model}, "T")
+             "types": [{"name": "S", "attr": "account", "init_space": True, "fields": fs, "variants": None}, *types], **model}, "T")
     env = {"accounts": {"s": "a0"}, "records": {"s": ("S", 8)}, "args": {}, "fields": [], "optional": set(), "opened": set()}
     return g.lower(Parser(expr).parse(), env, [] if pre is None else pre, want="bool")[0]
 
@@ -127,8 +127,8 @@ class Refusals(unittest.TestCase):
         raw = lambda e: {"kind": "raw", "expr": e, "error": None}
         go = lambda *fields, **k: program([*fields, ("system_program", "Program", "System")], types=[s], **k)
         a, b = lambda *cs: ("a", "Account", "S", *cs), ("b?", "Account", "S")
-        # a value the constraint computes from the option itself: left to write by hand
-        for e in ("b . as_ref () . map (| b | b . n) . unwrap_or (0) > 1", "b . n > 1", "b . key () == a . key ()"):
+        # not an expression of Rust: left to write by hand
+        for e in ("b . n > 1", "b . key () == a . key ()"):
             g = go(a(raw(e)), b)
             g.validate_lean()
             self.assertEqual(len(g.holes), 1, e)
@@ -359,9 +359,10 @@ class Refusals(unittest.TestCase):
     def test_casts(self):
         cell = lambda i: f"(← loadU64 ctx (8 + {8 * i}))"
         for e, lean in (("s.k as u64 == s.n", f"({cell(1)} == {cell(0)})"), ("s.n as u8 == s.k", f"(({cell(0)} &&& 0x00000000000000ff) == {cell(1)})"),
-                        ("s.d as u64 == s.n", f"({cell(3)} == {cell(0)})"), ("s.k as i64 == s.d", f"({cell(1)} == {cell(3)})"), ("300 as u16 == s.w", f"(300 == {cell(2)})")):
+                        ("s.d as u64 == s.n", f"({cell(3)} == {cell(0)})"), ("s.k as i64 == s.d", f"({cell(1)} == {cell(3)})"), ("300 as u16 == s.w", f"(300 == {cell(2)})"),
+                        ("(s.n == 1) as u8 == s.k", f"((if ({cell(0)} == 1) then 1 else 0) == {cell(1)})")):
             self.assertEqual(lower(e), lean, e)
-        for e, reason in (("s.n as i32 == 1", "u64 as i32"), ("s.big as u64 == 1", "u128 as u64"), ("(s.n == 1) as u8 == 1", "bool as u8"), ("s.n as f64 == 1", "u64 as f64"),
+        for e, reason in (("s.n as i32 == 1", "u64 as i32"), ("s.big as u64 == 1", "u128 as u64"), ("s.n as f64 == 1", "u64 as f64"),
                           ("s.n as u64 == s.k", "operands of types u64 and u8")):
             self.refused(reason, lower, e)
 
@@ -451,14 +452,14 @@ class Refusals(unittest.TestCase):
             g = program([], types=[t], consts=consts, **model).T
             return parse_ty(g.defs["S"]["fields"][0]["ty"]), g.init_space(("named", "S"))
         u8, u16 = ("prim", "u8"), ("prim", "u16")
-        for ty, read, space in (("[u8 ; N]", ("arr", u8, 4), 4), ("[u8 ; W as usize + 1]", ("arr", u8, 4), 4), ("[u8 ; crate :: a :: N]", ("arr", u8, 4), 4),
+        for ty, read, space in (("[u8 ; N]", ("arr", u8, 4), 4), ("[u8 ; { N }]", ("arr", u8, 4), 4), ("[u8 ; W as usize + 1]", ("arr", u8, 4), 4), ("[u8 ; crate :: a :: N]", ("arr", u8, 4), 4),
                                 ("[u16 ; T :: HALF]", ("arr", u16, 4), 8), ("[u8 ; 0x_10]", ("arr", u8, 16), 16), ("[u8 ; FAR as usize % 7]", ("arr", u8, 6), 6),
                                 # Anchor's `N + 1 * 2`, `N - 1 * 2`, `(N + 1) * 2`; `N + 1 * (3 * 2)`; `3 * (N + 1 * 2)`
                                 ("[u16 ; N + 1]", ("arr", u16, 5), 6), ("[u16 ; N - 1]", ("arr", u16, 3), 2), ("[u16 ; (N + 1)]", ("arr", u16, 5), 10),
                                 ("[[u16 ; W as usize] ; N + 1]", ("arr", ("arr", u16, 3), 5), 10), ("[[u16 ; N + 1] ; 3]", ("arr", ("arr", u16, 5), 3), 18)):
             self.assertEqual(of(ty, modules=["a"]), (read, space), ty)
         # not the crate's constant, not one value, not computed: the type stays refused
-        for ty in ("[u8 ; other :: N]", "[u8 ; T :: NONE]", "[u8 ; FAR as u8 as usize]", "[u8 ; LOOP]", "[u8 ; I as usize]", "[u8 ; N - 5]", "[u8 ; N / 0]", "[u8 ; size_of(N)]", "[u8 ; { N }]"):
+        for ty in ("[u8 ; other :: N]", "[u8 ; T :: NONE]", "[u8 ; FAR as u8 as usize]", "[u8 ; LOOP]", "[u8 ; I as usize]", "[u8 ; N - 5]", "[u8 ; N / 0]", "[u8 ; size_of(N)]"):
             self.refused("(array length)", of, ty, modules=["a"])
         self.refused("(array length)", of, "[u8 ; N]", ambiguous={"N": "also imported from another crate (other::N)"})
 
@@ -677,6 +678,60 @@ class Refusals(unittest.TestCase):
         self.refused("type", lambda: of("Option < () >").types_lean())
         n = {"N": {"ty": "usize", "expr": "4"}}
         self.refused("array length", program, [], types=[{**t, "fields": [{"name": "x", "ty": "([u16 ; N + 1] , u8)"}]}], consts=n)
+
+    def test_functions(self):
+        fn = lambda body, *params, ret="bool": {"params": [n for n, _ in params], "types": [t for _, t in params], "ret": ret, "body": body}
+        n = ("n", "u64")
+
+        def of(f, call="f (s . n)", pre=None, **more):
+            return lower(call, fields="n: u64, k: u8, o: Option < u64 >, t: Pubkey", pre=pre, fns={"f": f, **more})
+        self.assertEqual(of(fn("n > 3", n)), "((← loadU64 ctx (8 + 0)) > 3)")
+        for body, why in (("if n > 3 { true }", "expression"), ("n > { if n > 3 { return true ; } 5 }", "a `return` inside an expression"),
+                          ("{ let x = if n > 3 { return true } else { return false } ; x }", "a `return` inside an expression"), ("{ let mut x = n ; x > 1 }", "expression"),
+                          ("{ require ! (n > 3 , E :: X) ; true }", "in a function called without `?`"), ("Ok (n > 3)", "Ok without `?`"), ("g (n) ?", "in a function called without `?`"),
+                          ("f (n)", "too deep"), ("s . n > n", "a function that reads s"), ("n . pow (2) > 3", "method pow"), ("n + 1 > 3", "the model does not say")):
+            self.refused(why, of, fn(body, n), g=fn("Ok (true)", n))
+        self.refused("`?` on some", of, fn("Some (n)", n), "f (s . n) ? == 3")
+        self.refused("a call with 2 arguments", of, fn("n > 3", n), "f (s . n , 2)")
+        self.refused("a function of ((a , b))", of, fn("a > b", ("(a , b)", "(u64 , u64)")), "f ((s . n , 2))")
+        # what an argument reads is not what a name of the function is
+        t, new = ("path", ["t"]), ("path", ["t'"])
+        for body, out in (("{ let t = b ; a == t }", ("let", "t'", "", ("path", ["b"]), ("bin", "==", t, new))), ("| t | a == t", ("closure", ["t'"], ("bin", "==", t, new))),
+                          ("match b { t if t == a => t , _ => a }", ("match", ("path", ["b"]), [(("bind", "t'"), ("bin", "==", new, t), new), (("wild",), None, t)])),
+                          ("{ let a = a ; a }", ("let", "a", "", t, ("path", ["a"])))):
+            self.assertEqual(replaced(Parser(body).parse(True), {"a": t}), out)
+        # a literal takes the type of the parameter, or of what the function returns
+        pre = []
+        lower("f (200)", pre=pre, fns={"f": fn("n + 100 > 5", ("n", "u8"))}, overflow_checks=True)
+        self.assertIn("addChkMax (200) (100) 255", "".join(pre))
+        self.refused("operands of types u16 and u8", of, fn("300", ret="u16"), "f () == s . k")
+        self.refused("literals beyond u8", lower, "300 == s . k")
+
+    def test_matches(self):
+        unit = {"name": "Mode", "attr": None, "init_space": False, "fields": [], "variants": [["A", []], ["B", []]]}
+        data = {**unit, "name": "Rule", "variants": [["Free", []], ["Min", [{"name": "0", "ty": "u64"}]], ["Named", [{"name": "x", "ty": "String"}, {"name": "y", "ty": "u8"}]]]}
+        of = lambda e, *types, **k: lower(e, fields="m: Mode, r: Rule, q: Rule, n: u64, o: Option < u64 >", types=types or [unit, data], **k)
+        self.assertEqual(of("s.m == Mode::B"), "((← loadU64 ctx (8 + 0 + 0)) == 1)")
+        self.assertEqual(of("matches!(s.m, Mode::B)"), "((← loadU64 ctx (8 + 0 + 0)) == 1)")
+        self.assertIn("== 2)", of("s.r == Rule::Free || s.n == 2"))
+        for e, why in (("s.r == s.q", "of two Rule"), ("s.r == Rule::Min(3)", "call Rule::Min"), ("Rule::Min == s.r", "without its values"), ("s.r as u8 == 1", "Rule as a number"),
+                       ("match s.r { Rule::Named { y, .. } => y == 1, _ => false }", "after one of no fixed size"), ("match s.r { Rule::Other => true, _ => false }", "pattern Rule::Other"),
+                       ("match s.m { A => true, _ => false }", "pattern A on enum"), ("match s.n { 1..=5 => true, _ => false }", "expression"), ("match s.o { Some(1) | None => true, x => x.is_some() }", None),
+                       ("match s.o { Some(x) | None => x == 1, _ => false }", "names in a pattern"), ("if s.n { true } else { false }", "`if` on u64"),
+                       ("if s.n > 1 { s.n } else { s.o } == s.n", "between u64 and opt"), ("if s.n > 1 { panic!(\"no\") } else { panic!(\"{}\", (1)) }", "only fails")):
+            self.refused(why, of, e) if why else of(e)
+        self.refused("of two Mode", of, "s.m == Mode::B", {**unit, "own_eq": True}, data)
+        numbered = {**unit, "discriminants": ["5", None]}
+        self.assertEqual(of("Mode::B as u8 == 6", numbered, data), "(6 == 6)")
+        self.refused("with discriminants of its own", of, "s.m as u8 == 6", numbered, data)
+
+    def test_number_methods(self):
+        for e, why in (("s.d.saturating_sub(1) == 1", "saturating_sub on i64"), ("s.big.min(1) == 1", "min on wide"), ("s.n.min(s.k) == 1", "types u64 and u8"),
+                       ("s.n.checked_pow(2) == Some(1)", "method checked_pow"), ("s.n << s.k == 1", "not constant"), ("s.k << 8 == 1", "too large"), ("s.d >> 1 == 1", "`>>` of i64"),
+                       ("s.d & 1 == 1", "`&` on i64"), ("s.n & s.k == 1", "types u64 and u8"), ("u8::from(s.n) == 1", "u8::from(u64)"), ("i64::try_from(s.d).unwrap() == 1", "try_from(i64)"),
+                       ("s.n.checked_add(1)? == 1", "`?` on opt"), ("s.v[s.k] == 1", "an element by a u8"), ("s.big[0] == 1", "an element of wide"), ("(1 << 31) as u64 == s.n", "on a literal")):
+            self.refused(why, lower, e)
+        self.assertIn(f"&&& {1 << 40}", lower("s.n & (1 << 40) != 0"))
 
     def test_detach(self):
         t = lambda name, attr=None, **fields: {"name": name, "attr": attr, "init_space": False, "variants": None, "fields": [{"name": n, "ty": x} for n, x in fields.items()]}

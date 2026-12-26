@@ -1,4 +1,4 @@
-//! Two helpers of the same name, of which the one called has a body the generator does not translate.
+//! Two helpers of the same name: the generator does not choose.
 use anchor_lang::prelude::*;
 declare_id!("GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap");
 pub mod near {

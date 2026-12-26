@@ -4,6 +4,7 @@
 use {
     crate::model::Model,
     std::collections::BTreeMap,
+    syn2 as syn,
 };
 
 /// Attributes that change nothing the model describes.
@@ -43,6 +44,31 @@ pub fn put<T: PartialEq>(map: &mut BTreeMap<String, T>, ambiguous: &mut BTreeMap
     };
     map.remove(&key);
     ambiguous.insert(key, why);
+}
+
+/// The body of a function that the generator can follow: one expression, or before it `let`s (`let … else
+/// { return … }` too), `require!`s and early `return`s.
+pub fn followed(b: &syn::Block) -> bool {
+    use syn::{Expr, Pat, Stmt};
+    fn name(p: &Pat) -> bool {
+        match p {
+            Pat::Ident(p) => p.by_ref.is_none() && p.mutability.is_none() && p.subpat.is_none(),
+            Pat::Type(p) => name(&p.pat),
+            Pat::Tuple(p) => p.elems.iter().all(name),
+            _ => false,
+        }
+    }
+    let returns = |s: &Stmt| matches!(s, Stmt::Expr(Expr::Return(r), _) if r.expr.is_some());
+    let before = |s: &Stmt| match s {
+        Stmt::Local(l) => l.init.as_ref().is_some_and(|i| match &i.diverge {
+            None => name(&l.pat),
+            Some((_, e)) => matches!(e.as_ref(), Expr::Block(b) if matches!(b.block.stmts.as_slice(), [s] if returns(s))),
+        }),
+        Stmt::Macro(m) => m.mac.path.get_ident().is_some_and(|x| x.to_string().starts_with("require")),
+        Stmt::Expr(Expr::If(i), _) => i.else_branch.is_none() && matches!(i.then_branch.stmts.as_slice(), [s] if returns(s)),
+        _ => false,
+    };
+    b.stmts.split_last().is_some_and(|(last, rest)| (matches!(last, Stmt::Expr(_, None)) || returns(last)) && rest.iter().all(before))
 }
 
 /// Types and accounts structs are keyed by their last path segment.

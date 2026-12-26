@@ -331,6 +331,18 @@ SYSVARS = {
                                                    "first_normal_epoch": (17, "u64"), "first_normal_slot": (25, "u64")}),
     "LastRestartSlot": ("last_restart_slot", 8, [], {"last_restart_slot": (0, "u64")}),
 }
+# The methods of an option that are a `match`: how many arguments; from them, and from the functions among them, the
+# name and the value for `Some`, and the value for `None`
+OPTION_FNS = {
+    "map": (1, lambda a, f: ((f[0][1][0], ("fn", ["Some"], [f[0][2]])), ("path", ["None"]))),
+    "and_then": (1, lambda a, f: ((f[0][1][0], f[0][2]), ("path", ["None"]))),
+    "is_some_and": (1, lambda a, f: ((f[0][1][0], f[0][2]), ("path", ["false"]))),
+    "is_none_or": (1, lambda a, f: ((f[0][1][0], f[0][2]), ("path", ["true"]))),
+    "map_or": (2, lambda a, f: ((f[1][1][0], f[1][2]), a[0])),  # `a[0]`, computed before
+    "map_or_else": (2, lambda a, f: ((f[1][1][0], f[1][2]), f[0][2])),
+    "unwrap_or_else": (1, lambda a, f: (("it", ("path", ["it"])), f[0][2])),
+}
+NUM_FNS = ("min", "max", *(f"{how}_{op}" for how in ("saturating", "checked") for op in ("add", "sub", "mul", "div", "rem")))
 # The account types that dereference to `AccountInfo`
 RAW_ACCOUNTS = ("UncheckedAccount", "AccountInfo", "Signer", "SystemAccount", "Program", "Interface")
 
@@ -613,7 +625,7 @@ class Types:
 # --- Rust expression subset ------------------------------------------------------------------
 
 def tokenize(s):
-    return re.findall(r'b"(?:[^"\\]|\\.)*"|"(?:[^"\\]|\\.)*"|::|==|!=|<=|>=|&&|\|\||[A-Za-z_][A-Za-z0-9_]*|\d\w*|\S', s)
+    return re.findall(r'b"(?:[^"\\]|\\.)*"|"(?:[^"\\]|\\.)*"|::|==|!=|<=|>=|=>|&&|\|\||[A-Za-z_][A-Za-z0-9_]*|\d\w*|\S', s)
 
 
 def int_literal(t):
@@ -639,7 +651,8 @@ BYTE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", "'": "'"
 
 
 class Parser:
-    """`a.b`, `a.f()`, `T::C`, literals, `&x`, `[x]`, `x[..]`, `x as T`, arithmetic, comparisons, `&&`/`||`/`!`."""
+    """`a.b`, `a.f()`, `T::C`, literals, `&x`, `[x]`, `x[..]`, `x as T`, arithmetic, comparisons, `&&`/`||`/`!`,
+    `if`, `match`, `matches!`, closures, and the blocks the model keeps (`known::followed`)."""
 
     def __init__(self, s):
         self.t, self.i, self.src = tokenize(s), 0, s
@@ -654,14 +667,15 @@ class Parser:
         self.i += 1
         return t
 
-    def parse(self):
+    def parse(self, body=False):
+        """The expression; `body`: that of a function, which a `return` can end."""
         e = self.expr()
         if self.peek() is not None:
             raise Unsupported(f"expression {self.src!r}")
-        return e
+        return settled(e, body)
 
     def expr(self, prec=0):
-        ops = [("||",), ("&&",), ("==", "!=", "<", "<=", ">", ">="), ("+", "-"), ("*", "/", "%")]
+        ops = [("||",), ("&&",), ("==", "!=", "<", "<=", ">", ">="), ("|",), ("^",), ("&",), ("<<", ">>"), ("+", "-"), ("*", "/", "%")]
         if prec == len(ops):
             e = self.unary()
             while self.peek() == "as":
@@ -669,8 +683,8 @@ class Parser:
                 e = ("cast", e, self.take())
             return e
         e = self.expr(prec + 1)
-        while self.peek() in ops[prec]:
-            op = self.take()
+        while (op := self.peek() * 2 if self.peek() in ("<", ">") and self.peek(1) == self.peek() else self.peek()) in ops[prec]:
+            self.i += 2 if op in ("<<", ">>") else 1
             e = ("bin", op, e, self.expr(prec + 1))
         return e
 
@@ -686,8 +700,56 @@ class Parser:
         t = self.take()
         if t == "(":
             e = self.expr()
+            if self.peek() == self.peek(1) == ".":  # `(1..=9)`
+                self.i += 2
+                closed = self.peek() == "=" and self.take()
+                e = ("range", e, self.expr(), bool(closed))
+            elif self.peek() == ",":
+                e = ("tuple", [e, *self.args(opened=True)])
+                return e
             self.take(")")
             return e
+        if t in ("|", "||"):
+            names = []
+            while t == "|" and self.peek() != "|":
+                if self.peek() == "&":
+                    self.take()
+                names.append(self.name())
+                if self.peek() == ",":
+                    self.take()
+            if t == "|":
+                self.take("|")
+            return ("closure", names, self.expr())
+        if t == "{":
+            return self.block()
+        if t == "if":
+            return self.if_()
+        if t == "return":
+            return ("return", self.expr())
+        if t == "match":
+            e, arms = self.expr(), []
+            self.take("{")
+            while self.peek() != "}":
+                arms.append((*self.pattern_if(), (self.take("=>"), self.expr())[1]))
+                if self.peek() == ",":
+                    self.take()
+            self.take("}")
+            return ("match", e, arms)
+        if self.peek() == "!" and self.peek(1) == "(" and t in ("panic", "unreachable", "unimplemented", "todo"):
+            self.take()
+            depth = 0
+            while depth or self.peek() == "(":
+                depth += {"(": 1, ")": -1}.get(self.take(), 0)
+            return ("panic",)
+        if self.peek() == "!" and self.peek(1) == "(" and t in ("matches", "err", "error"):
+            self.take()
+            self.take("(")
+            e = self.expr()
+            if t == "matches":
+                self.take(",")
+                e = ("match", e, [(*self.pattern_if(), ("path", ["true"])), (("wild",), None, ("path", ["false"]))])
+            self.take(")")
+            return ("fn", ["Err"], [e]) if t == "err" else e
         if t == "[":
             items = []
             while self.peek() != "]":
@@ -705,7 +767,7 @@ class Parser:
             return ("arr", items)
         if t.startswith('b"'):
             return ("bytes", byte_string(t))
-        if re.fullmatch(r'"[ !#-\[\]-~]*"', t) and self.peek() == "." and self.peek(1) in ("as_bytes", "as_ref"):
+        if re.fullmatch(r'"[ !#-\[\]-~]*"', t):
             return ("bytes", t[1:-1].encode())  # a `str` without escapes
         if t[0].isdigit():
             return ("int", *int_literal(t))
@@ -721,6 +783,163 @@ class Parser:
             return ("path", path)
         raise Unsupported(f"expression {self.src!r}")
 
+    def name(self):
+        t = self.take()
+        if not re.fullmatch(r"[a-z_][A-Za-z0-9_]*", t) or t in ("mut", "ref"):
+            raise Unsupported(f"expression {self.src!r}")
+        return t
+
+    def if_(self):
+        """An `if`, from its condition."""
+        join, a = self.if_then()
+        self.take("else")
+        t = self.take()
+        if t not in ("if", "{"):
+            raise Unsupported(f"expression {self.src!r}")
+        return join(a, self.if_() if t == "if" else self.block())
+
+    def if_then(self):
+        """An `if` up to its `else`: what makes the expression of its two branches, and the first one."""
+        if self.peek() == "let":
+            self.take()
+            p = self.pattern()
+            self.take("=")
+            e = self.expr()
+            join = lambda a, b: ("match", e, [(p, None, a), (("wild",), None, b)])
+        else:
+            c = self.expr()
+            join = lambda a, b: ("if", c, a, b)
+        self.take("{")
+        return join, self.block()
+
+    def block(self):
+        """What is left of a block: ("let", names, type, value, rest), ("require", macro, arguments, rest),
+        ("return", value), or its value."""
+        t, at = self.peek(), self.i
+        if t == "let":
+            self.take()
+            if self.peek() == "(":
+                self.take()
+                names = []
+                while self.peek() != ")":
+                    names.append(self.name())
+                    if self.peek() == ",":
+                        self.take()
+                self.take(")")
+            else:
+                names = self.name() if self.peek(1) in (":", "=") else ""
+            ty = []
+            if self.peek() not in (":", "="):  # `let Some(x) = e else { return y; };`
+                self.i = at + 1
+                p = self.pattern()
+                self.take("=")
+                e = self.expr()
+                self.take("else")
+                self.take("{")
+                other = self.block()
+                self.take(";")
+                return ("match", e, [(p, None, self.block()), (("wild",), None, other)])
+            if self.peek() == ":":
+                self.take()
+                while self.peek() != "=":
+                    ty.append(self.take())
+            self.take("=")
+            e = self.expr()
+            self.take(";")
+            return ("let", names, " ".join(ty), e, self.block())
+        if t and t.startswith("require") and self.peek(1) == "!":
+            self.i += 2
+            args = self.args()
+            self.take(";")
+            return ("require", t, args, self.block())
+        if t == "return":
+            self.take()
+            e = self.expr()
+            if self.peek() == ";":
+                self.take()
+            self.take("}")
+            return ("return", e)
+        if t == "if":
+            self.take()
+            join, a = self.if_then()
+            if self.peek() != "else":  # `if c { return x; }`, then the rest
+                if a[0] != "return":
+                    raise Unsupported(f"expression {self.src!r}")
+                if self.peek() == ";":
+                    self.take()
+                return join(a, self.block())
+            self.i = at
+        e = self.expr()
+        self.take("}")
+        return e
+
+    def pattern_if(self):
+        """The pattern of an arm, and its `if`."""
+        p = self.pattern()
+        if self.peek() != "if":
+            return p, None
+        self.take()
+        return p, self.expr()
+
+    def pattern(self):
+        """("wild",), ("bind", name), ("lit", expression), ("variant", path, [(field, pattern)]), ("tuple", patterns), ("or", patterns)."""
+        some = [self.pattern_one()]
+        while self.peek() == "|":
+            self.take()
+            some.append(self.pattern_one())
+        return some[0] if len(some) == 1 else ("or", some)
+
+    def pattern_one(self):
+        t = self.peek()
+        if t in ("&", "ref"):
+            self.take()
+            return self.pattern_one()
+        if t == "_":
+            self.take()
+            return ("wild",)
+        if t == "(":
+            self.take()
+            of = []
+            while self.peek() != ")":
+                of.append(self.pattern())
+                if self.peek() == ",":
+                    self.take()
+            self.take(")")
+            return ("tuple", of) if len(of) != 1 else of[0]
+        if t in ("true", "false") or not re.fullmatch(r"[A-Za-z_]\w*", t or ""):
+            e = self.unary()
+            if self.peek() == ".":
+                raise Unsupported(f"expression {self.src!r}")
+            return ("lit", e)
+        path = [self.take()]
+        while self.peek() == "::":
+            self.take()
+            path.append(self.take())
+        of = []
+        if self.peek() in ("(", "{"):
+            end = {"(": ")", "{": "}"}[self.take()]
+            while self.peek() != end:
+                if self.peek() == self.peek(1) == ".":  # the last fields
+                    self.i += 2
+                    if self.peek() != end:
+                        raise Unsupported(f"expression {self.src!r}")
+                    break
+                if end == ")":
+                    of.append((len(of), self.pattern()))
+                else:
+                    name = self.name()
+                    if self.peek() == ":":
+                        self.take()
+                        of.append((name, self.pattern()))
+                    else:
+                        of.append((name, ("bind", name)))
+                if self.peek() == ",":
+                    self.take()
+            self.take(end)
+        elif len(path) == 1 and re.match(r"[a-z_]", path[0]):
+            return ("bind", path[0])
+        return ("variant", path, of)
+
     def size_of(self, path):
         """`size_of::<T>()`, from its `<`: the type as text."""
         ty = []
@@ -730,8 +949,8 @@ class Parser:
             raise Unsupported(f"expression {self.src!r}")
         return ("size_of", PATH_PREFIX.sub("", " ".join(ty[1:-1])))
 
-    def args(self):
-        self.take("(")
+    def args(self, opened=False):
+        self.take("," if opened else "(")
         a = []
         while self.peek() != ")":
             a.append(self.expr())
@@ -741,7 +960,7 @@ class Parser:
         return a
 
     def postfix(self, e):
-        while self.peek() in (".", "[", "?"):
+        while self.peek() in (".", "[", "?") and not self.peek() == self.peek(1) == ".":
             t = self.take()
             if t == "?":
                 e = ("try", e)
@@ -757,11 +976,115 @@ class Parser:
                 e = ("index", e, idx)
                 continue
             name = self.take()
+            if name == "sum" and self.peek() == "::":  # `.sum::<usize>()`
+                self.i += 4
             if self.peek() == "(":
                 e = ("call", e, name, self.args())
             else:
                 e = ("field", e, name)
         return e
+
+
+def bound(p):
+    """The names a pattern binds."""
+    if p[0] == "bind":
+        return {p[1]}
+    return set().union(*(bound(x) for x in ([x for _, x in p[2]] if p[0] == "variant" else p[1]))) if p[0] in ("variant", "tuple", "or") else set()
+
+
+def free(e):
+    """The names an expression reads and does not bind."""
+    if not isinstance(e, (tuple, list)) or e and e[0] in ("lowered", "int", "bytes", "size_of"):
+        return set()
+    if e and e[0] == "path":
+        return {e[1][0]} if len(e[1]) == 1 else set()
+    if e and e[0] == "closure":
+        return free(e[2]) - {*e[1]}
+    if e and e[0] == "let":
+        return free(e[3]) | free(e[4]) - ({e[1]} if isinstance(e[1], str) else {*e[1]})
+    if e and e[0] == "match":
+        return free(e[1]).union(*((free(g) | free(x)) - bound(p) for p, g, x in e[2]))
+    return set().union(*map(free, e))
+
+
+def replaced(e, by):
+    """`e` where the names of `by` stand for these expressions. A name bound in `e` that one of them reads is changed."""
+    if not by or not isinstance(e, (tuple, list)) or e and e[0] in ("lowered", "int", "bytes", "size_of"):
+        return e
+    if isinstance(e, list):
+        return [replaced(x, by) for x in e]
+
+    def under(names, *of):
+        inner = {n: x for n, x in by.items() if n not in names and n in set().union(*map(free, of))}
+        taken, new = set().union(*map(free, inner.values())), {}
+        for n in names:
+            while n in taken and (new.get(n, n) in taken or new.get(n, n) in set().union(*map(free, of))):
+                new[n] = new.get(n, n) + "'"
+        return new, [replaced(x, {**inner, **{n: ("path", [m]) for n, m in new.items()}}) for x in of]
+    if e[0] == "path":
+        return by.get(e[1][0], e) if len(e[1]) == 1 else e
+    if e[0] == "closure":
+        new, (body,) = under(e[1], e[2])
+        return ("closure", [new.get(n, n) for n in e[1]], body)
+    if e[0] == "let":
+        one = isinstance(e[1], str)
+        new, (rest,) = under([e[1]] if one else e[1], e[4])
+        return ("let", new.get(e[1], e[1]) if one else [new.get(n, n) for n in e[1]], e[2], replaced(e[3], by), rest)
+    if e[0] == "match":
+        arms = []
+        for p, g, x in e[2]:
+            new, (g, x) = under(bound(p), g or ("wild",), x)
+            arms.append((renamed(p, new), None if g == ("wild",) else g, x))
+        return ("match", replaced(e[1], by), arms)
+    return tuple(replaced(x, by) for x in e)
+
+
+def renamed(p, new):
+    """A pattern whose names are changed."""
+    if p[0] == "bind":
+        return ("bind", new.get(p[1], p[1]))
+    if p[0] == "variant":
+        return ("variant", p[1], [(n, renamed(x, new)) for n, x in p[2]])
+    return (p[0], [renamed(x, new) for x in p[1]]) if p[0] in ("tuple", "or") else p
+
+
+def settled(e, tail):
+    """`e` without its `return`s. They leave the function: only where it ends (`tail`) are they the value they give."""
+    if not isinstance(e, (tuple, list)):
+        return e
+    if isinstance(e, list):
+        return [settled(x, False) for x in e]
+    ends = {"if": (2, 3), "let": (4,), "require": (3,), "closure": (2,)}.get(e and e[0], ())
+    if e and e[0] == "let" and tail and e[3][0] in ("if", "match"):  # `let x = match y { A(z) => z, _ => return false };`
+        of = [(("wild",), None, x) for x in e[3][2:]] if e[3][0] == "if" else e[3][2]
+        goes_on = [i for i, (_, _, x) in enumerate(of) if x[0] != "return"]
+        if len(goes_on) == 1 < len(of):
+            p, g, x = of[goes_on[0]]
+            new = {n: n + "'" for n in bound(p) & free(e[4])}
+            p, x, g = renamed(p, new), *(y and replaced(y, {n: ("path", [m]) for n, m in new.items()}) for y in (x, g))
+            of = [*of[:goes_on[0]], (p, g, ("let", e[1], e[2], x, e[4])), *of[goes_on[0] + 1:]]
+            return settled(("if", e[3][1], of[0][2], of[1][2]) if e[3][0] == "if" else ("match", e[3][1], of), tail)
+    if e and e[0] == "return":
+        if not tail:
+            raise Unsupported("a `return` inside an expression")
+        return settled(e[1], True)
+    if e and e[0] == "match":
+        return ("match", settled(e[1], False), [(p, settled(g, False), settled(x, tail)) for p, g, x in e[2]])
+    return tuple(settled(x, i in ends and (tail or e[0] == "closure")) for i, x in enumerate(e))
+
+
+def place(e):
+    """An expression that only names something: it can be written again where a name stands for it."""
+    while e[0] == "field" or e[0] == "un" and e[1] in "&*" or e[0] == "call" and e[2] in ("to_account_info", "as_ref", "clone", "key") and not e[3]:
+        e = e[2] if e[0] == "un" else e[1]
+    return e[0] == "path" and len(e[1]) == 1 or e[0] == "lowered"
+
+
+def bare(e):
+    """`x` of `&x`, `*x`, `x.as_ref()`, `x.clone()`."""
+    while e[0] == "un" and e[1] in "&*" or e[0] == "call" and e[2] in ("as_ref", "clone") and not e[3]:
+        e = e[2] if e[0] == "un" else e[1]
+    return e
 
 
 # --- Numbers ---------------------------------------------------------------------------------
@@ -831,7 +1154,11 @@ def num_types(a, b, what):
             raise Unsupported(f"{what}: operand of unknown type")
     if a.ty and b.ty and a.ty != b.ty:
         raise Unsupported(f"{what}: operands of types {a.ty} and {b.ty}")
-    return a.ty or b.ty
+    ty = a.ty or b.ty
+    for x in (a, b):  # literals: what they make fits in the type they take
+        if x.ty is None and ty in INTS and not (Num("", ty).lo <= x.lo and x.hi <= Num("", ty).hi):
+            raise Unsupported(f"{what}: literals beyond {ty}")
+    return ty
 
 
 def arith_range(op, a, b):
@@ -993,9 +1320,9 @@ class Gen:
             v = self.const_int(e[1], depth)
             if v > UNSIGNED.get(e[2], -1):
                 raise Unsupported(f"constant {v} as {e[2]}")
-        elif e[0] == "bin" and e[1] in ("+", "-", "*", "/", "%"):
+        elif e[0] == "bin" and e[1] in ("+", "-", "*", "/", "%", "<<", ">>"):
             a, b = self.const_int(e[2], depth), self.const_int(e[3], depth)
-            v = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: a // b, "%": lambda: a % b}[e[1]]() if b or e[1] not in "/%" else None
+            v = {"<<": lambda: a << b if b < 64 else None, ">>": lambda: a >> b if b < 64 else None, "+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: a // b, "%": lambda: a % b}[e[1]]() if b or e[1] not in "/%" else None
         elif e[0] == "path" and depth and (c := self.const(e[1])) and c["ty"].replace(" ", "") in UNSIGNED:
             expr = re.sub(r"\bSelf\b", e[1][-2], c["expr"]) if len(e[1]) > 1 else c["expr"]
             v = self.const_int(Parser(expr).parse(), depth - 1)
@@ -1848,24 +2175,55 @@ class Gen:
     # --- expressions ---
     def lower(self, e, env, pre, want=None):
         """Lower an expression to (lean, kind); kind ∈ u64, bool, key (32-byte pointer),
-        bytes (pointer, length), acct (AccountView), optacct (the same, 0 for `None`). `pre` collects
-        statements. With `want="bool"`, the cell of a `bool` (0 or 1) is one."""
+        bytes (pointer, length), acct (AccountView), optacct (the same, 0 for `None`), opt (cells: base, offset, type),
+        enum (tag, pointer to its values, type), struct (cells: base, offset, type), vec (pointer, count, bytes, type),
+        tuple (values), ok (the value of an `Ok`), never (left with an error). `pre` collects statements. With `want="bool"`, the cell of a `bool` (0 or 1) is one."""
         x, kd = self.lower_as_is(e, env, pre, want)
         return (f"({x} != 0)", "bool") if want == "bool" and kd == "u64" and getattr(x, "ty", None) == "bool" else (x, kd)
 
     def lower_as_is(self, e, env, pre, want):
         k = e[0]
+        if env.get("tried") and k not in ("try", "fn", "call", "if", "match", "let", "require"):
+            env = {**env, "tried": False}  # `tried`: an `Err` here is one of the instruction (`f(x)?`)
+        calm = {**env, "tried": False}
         if k in ("field", "call", "try"):
             opened, env = self.opened(e, env, pre)
             if opened is not e:
                 return self.lower(opened, env, pre, want)
         if k in ("field", "index", "try", "un") and (at := self.in_memory(e, env, pre)):
             return self.memory_value(*at, want)
+        if k == "lowered":
+            return e[1], e[2]
         if k == "int":
             return self.int_value(e[1], e[2])
         if k == "size_of":
             n = self.rust_size(e[1])
             return Num(n, "usize", n, n), "u64"
+        if k == "if":
+            c, kd = self.lower(e[1], calm, pre, "bool")
+            if kd != "bool":
+                raise Unsupported(f"`if` on {kd}")
+            return self.choose(c, *(lambda p, x=x: self.lower(x, env, p, want) for x in e[2:4]), pre)
+        if k == "match":
+            return self.match(e[1], e[2], env, pre, want)
+        if k == "let":
+            return self.lower(replaced(e[4], self.let(e[1], e[2], e[3], calm, pre)), env, pre, want)
+        if k == "require":
+            if not env.get("exits", True):
+                raise Unsupported(f"{e[1]}! in a function called without `?`")
+            op = {"require": None, "require_keys_eq": "==", "require_eq": "==", "require_keys_neq": "!=", "require_neq": "!=", "require_gt": ">", "require_gte": ">="}.get(e[1], "")
+            if op == "" or len(e[2]) != (2 if op is None else 3):
+                raise Unsupported(f"{e[1]}! of {len(e[2])} arguments")
+            c, kd = self.lower(e[2][0] if op is None else ("bin", op, *e[2][:2]), calm, pre, "bool")
+            if kd != "bool":
+                raise Unsupported(f"{e[1]}! on {kd}")
+            pre.append(f"  SolanaM.require {c} {self.error_of(e[2][-1])}")
+            return self.lower(e[3], env, pre, want)
+        if k == "panic":
+            pre.append("  rustPanic")
+            return None, "never"
+        if k == "tuple":
+            return [self.lower(x, env, pre) for x in e[1]], "tuple"
         if k == "bytes" or k == "arr" and e[1] and all(x[0] == "int" and x[1] < 256 and x[2] in (None, "u8") for x in e[1]):
             b = e[1] if k == "bytes" else self.const_bytes(e)
             v = fresh("lit", pre)
@@ -1878,6 +2236,10 @@ class Gen:
         if k == "cast":
             x, kd = self.lower(e[1], env, pre)
             ty = e[2]
+            if kd == "enum":
+                x, kd = self.discriminant(x), "u64"
+            if kd == "bool":
+                x, kd = Num(f"(if {x} then 1 else 0)", "u8", 0, 1), "u64"
             if kd != "u64" or not isinstance(x, Num) or x.ty is None and x.lo != x.hi or ty not in UNSIGNED and ty not in SIGNED:
                 raise Unsupported(f"{getattr(x, 'ty', None) or kd} as {ty}")
             if (0 if ty in UNSIGNED else -SIGNED[ty] - 1) <= x.lo and x.hi <= {**UNSIGNED, **SIGNED}[ty]:
@@ -1886,7 +2248,24 @@ class Gen:
                 raise Unsupported(f"{x.ty} as {ty}")  # its cell would need the sign extended
             return Num(x if PRIM.get(ty, 8) == 8 else f"({x} &&& {hx(UNSIGNED[ty])})", ty), "u64"
         if k == "try":  # `expr?`: the lowered helpers fail with the error themselves
-            return self.lower(e[1], env, pre, want)
+            x = e[1]
+            if not env.get("exits", True):
+                raise Unsupported("`?` in a function called without `?`")
+            if x[0] == "call" and x[2] in ("ok_or", "ok_or_else", "map_err") and len(x[3]) == 1:
+                fail = x[3][0]
+                if x[2] != "ok_or":
+                    fail = fail[2] if fail[0] == "closure" else None
+                v, kd = self.lower(x[1], calm, pre)
+                if kd != "opt" or fail is None:
+                    raise Unsupported(f"{x[2]} on {kd}")
+                pre.append(f"  SolanaM.require ((← loadU64 {v[0]} ({v[1]})) == 1) {self.error_of(fail)}")
+                return self.cell_value_at(v[0], f"{v[1]} + 8", v[2], want)
+            v, kd = self.lower(x, {**env, "tried": True}, pre, want)
+            if kd == "ok":
+                return v
+            if kd != "never" and not (x[0] == "call" and x[2] == "programdata_address"):
+                raise Unsupported(f"`?` on {kd}")  # of an option: it would leave the function with `None`
+            return v, kd
         if k == "un" and e[1] == "!":
             x, kd = self.lower(e[2], env, pre, want="bool")
             if kd != "bool":
@@ -1901,8 +2280,6 @@ class Gen:
             return self.arith("-", int_num(0, x.ty), x, pre), "u64"
         if k == "path":
             p = e[1]
-            if len(p) == 1 and p[0] in env.get("subst", {}):
-                return env["subst"][p[0]]
             if len(p) == 2 and p[1] == "INIT_SPACE" and p[0] in self.T.defs and self.T.defs[p[0]].get("init_space"):
                 n = self.T.init_space(("named", p[0]))
                 return Num(n, "usize", n, n), "u64"
@@ -1914,6 +2291,10 @@ class Gen:
                 return env["accounts"][p[0]], "optacct" if p[0] in env["optional"] else "acct"
             if len(p) == 1 and p[0] in env["args"]:
                 return self.arg_value(p[0], env)
+            if len(p) > 1 and (of := self.T.defs.get(p[-2])) and of["variants"] is not None and (at := next((i for i, v in enumerate(of["variants"]) if v[0] == p[-1]), None)) is not None:
+                if of["variants"][at][1]:
+                    raise Unsupported(f"{p[-2]}::{p[-1]} without its values")
+                return (str(at), None, p[-2]), "enum"
             name = "::".join(p)
             # a known address (`spl_token::native_mint::ID`, the program's `ID`), or a constant one
             c = None if p[-1] == "ID" else self.const(p)
@@ -1941,9 +2322,11 @@ class Gen:
             return x, kd
         if k == "field":
             base, f = e[1], e[2]
-            if base[0] == "fn" and f in ("0", "1"):
+            if base[0] in ("fn", "call", "lowered", "try", "if", "match", "let", "tuple") and f in ("0", "1", "2", "3") and not self.struct_at(base, env):
                 x, kd = self.lower(base, env, pre)
-                if kd != "pda":
+                if kd == "tuple" and int(f) < len(x):
+                    return x[int(f)]
+                if kd != "pda" or f not in "01":
                     raise Unsupported(f"field {f}")
                 return x[int(f)], ("key", "u64")[int(f)]
             if base[0] == "path" and len(base[1]) == 1 and base[1][0] in env["optional"]:
@@ -2009,16 +2392,34 @@ class Gen:
                             return num_cell(cell, ty[1]), "u64"
                         if ty[0] == "arr" and ty[1] == ("prim", "u8"):
                             return (cell, str(ty[2])), "bytes"  # `[u8; N]`: a pointer to its bytes
-                        if ty[0] in ("string", "vec", "named", "opt"):
-                            return self.cell_value(f"{off} + {o}", ty, want)
-                        raise Unsupported(f"field {acc}.{f} of type {ty}")
+                        return self.cell_value(f"{off} + {o}", ty, want)
             if f == "key":  # `AccountInfo.key`, unless the account's record has a field `key`
                 x, kd = self.lower(base, env, pre)
                 if kd == "acct":
                     return f"(AccountView.keyPtr {x})", "key"
             raise Unsupported(f"field {f}")
+        if k == "index":
+            return self.element(e, env, pre, want)
         if k == "call":
             base, meth = e[1], e[2]
+            if own := self.own_method(base, meth, env):
+                if self.loader_value(base, env):
+                    self.in_memory(base, env, pre)  # `x.load()?` can fail, whatever the function reads
+                return self.follow(*own, e[3], env, pre, want, this=base)
+            env = calm
+            if meth in OPTION_FNS and len(e[3]) == OPTION_FNS[meth][0]:
+                fns = [x if x[0] == "closure" else ("closure", ["x"], ("fn", x[1], [("path", ["x"])])) if x[0] == "path" else None for x in e[3]]
+                if meth == "map_or":
+                    fns[0], e = ("",), (*e[:3], [("lowered", *self.lower(e[3][0], env, pre)), e[3][1]])
+                if None in fns:
+                    raise Unsupported(f"{meth} of something else than a function")
+                some, none = OPTION_FNS[meth][1](e[3], fns)
+                return self.match(base, [(("variant", ["Some"], [(0, ("bind", some[0]))]), None, some[1]), (("wild",), None, none)], env, pre, want)
+            if meth in NUM_FNS and len(e[3]) == 1:
+                return self.num_method(meth, base, e[3][0], env, pre)
+            if meth == "contains" and base[0] == "range" and len(e[3]) == 1:
+                x = ("lowered", *self.lower(e[3][0], env, pre))
+                return self.lower(("bin", "&&", ("bin", "<=", base[1], x), ("bin", "<=" if base[3] else "<", x, base[2])), env, pre)
             if meth in ("to_account_info", "as_ref", "as_bytes", "clone", "deref", "borrow"):
                 return self.lower(base, env, pre, want)
             if meth in ("key", "to_bytes"):
@@ -2113,8 +2514,20 @@ class Gen:
                     n = int(x[1]) if x[1].isdigit() else None
                     return Num(x[1], "usize", n or 0, 2**32 if n is None else n), "u64"
                 if kd == "vec":  # `Vec<T>::len()`: the element count
-                    return Num(x, "usize", 0, 2**32), "u64"
+                    return Num(x[1], "usize", 0, 2**32), "u64"
             raise Unsupported(f"method {meth}")
+        called, env = env, calm
+        if k == "fn" and e[1] in (["Ok"], ["Err"]) and len(e[2]) == 1:
+            if not called.get("tried"):
+                raise Unsupported(f"{e[1][0]} without `?`")
+            if e[1] == ["Ok"]:
+                return self.lower(e[2][0], env, pre, want), "ok"
+            pre.append(f"  SolanaM.fail {self.error_of(e[2][0])}")
+            return None, "never"
+        if k == "fn" and e[1][-2:] in (["cmp", "min"], ["cmp", "max"]) and e[1][0] in ("std", "core", "cmp") and len(e[2]) == 2 and "cmp" not in (self.m.get("modules") or []):
+            return self.num_method(e[1][-1], *e[2], env, pre)
+        if k == "fn" and len(e[1]) == 2 and e[1][0] in INTS and e[1][1] in ("from", "try_from") and len(e[2]) == 1:
+            return self.convert(e[1][0], e[1][1] == "try_from", e[2][0], env, pre)
         if k == "fn" and e[1][-1] == "Some" and e[1][:-1][-1:] in ([], ["Option"], ["COption"]) and len(e[2]) == 1:
             return self.lower(e[2][0], env, pre), "some"
         if k == "fn" and e[1][-2:] == ["Pubkey", "default"] and not e[2]:
@@ -2125,8 +2538,8 @@ class Gen:
                 return self.key_on_stack(name + "()", pre), "key"
             # keyed by its name, whatever its module; by its type and its name
             of, mods = [x for x in e[1][:-1] if x not in ("crate", "self", "super")], self.m.get("modules")
-            bare = all(not x[:1].isupper() and (mods is None or x in mods) for x in of)
-            key = e[1][-1] if bare else "::".join(e[1][-2:])
+            of_module = all(not x[:1].isupper() and (mods is None or x in mods) for x in of)
+            key = e[1][-1] if of_module else "::".join(e[1][-2:])
             if key in (self.m.get("ambiguous") or {}):
                 raise Unsupported(f"{key}: {self.m['ambiguous'][key]}")
             f = self.m.get("fns", {}).get(key)
@@ -2141,12 +2554,8 @@ class Gen:
                 v = fresh("ata", pre)
                 pre += [f"  let {v} ← stackAlloc 32", f"  ataAddress {' '.join(x for x, _ in keys)} {v}"]
                 return v, "key"
-            if f and len(f["params"]) == len(e[2]):
-                sub = dict(env.get("subst", {}))
-                for prm, arg in zip(f["params"], e[2]):
-                    sub[prm] = self.lower(arg, env, pre)
-                body = f["body"] if bare else re.sub(r"\bSelf\b", of[-1], f["body"])
-                return self.lower(Parser(body).parse(), {**env, "subst": sub}, pre, want)
+            if f:
+                return self.follow(f, None if of_module else of[-1], e[2], called, pre, want)
             raise Unsupported(f"call {name}")
         if k == "arr" and len(e[1]) == 1:
             x, kd = self.lower(e[1][0], env, pre)
@@ -2156,24 +2565,24 @@ class Gen:
                 return (v, "1"), "bytes"
         if k == "bin" and e[1] in ("&&", "||"):
             a, ka = self.lower(e[2], env, pre, want="bool")
-            pre_b = Pre(pre)
-            b, kb = self.lower(e[3], env, pre_b, want="bool")
-            if ka != "bool" or kb != "bool":
+            if ka != "bool":
+                raise Unsupported(f"`{e[1]}` on {ka}")
+            return self.then(a, e[1], lambda p: self.lower(e[3], env, p, want="bool"), pre), "bool"
+        if k == "bin" and e[1] in ("<<", ">>", "&", "|", "^"):
+            a, ka = self.lower(e[2], env, pre)
+            b, kb = self.lower(e[3], env, pre)
+            if ka == kb == "bool" and e[1] in "&|^":
+                return f"({a} {dict(zip('&|^', ('&&', '||', '!=')))[e[1]]} {b})", "bool"
+            if ka != "u64" or kb != "u64":
                 raise Unsupported(f"`{e[1]}` on {ka} and {kb}")
-            if not pre_b:
-                return f"({a} {e[1]} {b})", "bool"
-            # the right operand needs statements (an `unwrap`, an option comparison, …): run them
-            # only when Rust would evaluate it
-            v = fresh("sc", pre)
-            body = ["    " + x for x in pre_b] + [f"      pure ({b} : Bool)"]
-            if e[1] == "&&":
-                pre += [f"  let {v} ← if {a} then do"] + body + ["    else pure false"]
-            else:
-                pre += [f"  let {v} ← if {a} then pure true else do"] + body
-            return v, "bool"
+            return self.bits(e[1], a, b), "u64"
         if k == "bin" and e[1] in ("==", "!="):
             a, ka = self.lower(e[2], env, pre)
             b, kb = self.lower(e[3], env, pre)
+            if ka == kb == "enum" and a[2] == b[2]:
+                if self.T.defs[a[2]].get("own_eq") or all(x[1] or not x[0].isdigit() and self.T.data(("named", x[2])) for x in (a, b)):
+                    raise Unsupported(f"`{e[1]}` of two {a[2]}")
+                return f"({a[0]} {e[1]} {b[0]})", "bool"  # one of them holds no value: the tags say it all
             if {ka, kb} == {"opt", "some"}:
                 (ob, oo, inner), (x, kx) = (a, b) if ka == "opt" else (b, a)
                 if inner == ("pubkey",) and kx in ("key", "acct"):
@@ -2188,14 +2597,19 @@ class Gen:
                 v = fresh("oe", pre)
                 pre += [f"  let {v} ← if (← loadU64 {ob} ({oo})) == 1 then do", f"      {test}", "    else pure false"]
                 return (v if e[1] == "==" else f"(!{v})"), "bool"
+            if ka == kb == "opt" and a[2] == b[2] and (a[2] == ("pubkey",) or a[2][0] == "prim" and a[2][1] not in WIDE):
+                (p, i, of), (q, j, _) = a, b
+                x, y = f"(← loadU64 {p} ({i} + 8))", f"(← loadU64 {q} ({j} + 8))"
+                v, test = fresh("oe", pre), f"pubkeyEq {x} {y}" if of == ("pubkey",) else f"pure ({num_cell(x, of[1])} == {num_cell(y, of[1])})"
+                pre += [f"  let {v} ← if (← loadU64 {p} ({i})) == 1 then do", f"      if (← loadU64 {q} ({j})) == 1 then {test} else pure false",
+                        f"    else pure ((← loadU64 {q} ({j})) != 1)"]
+                return (v if e[1] == "==" else f"(!{v})"), "bool"
             if {ka, kb} == {"opt", "none"}:
                 ob, oo, _ = a if ka == "opt" else b
                 return f"((← loadU64 {ob} ({oo})) {'!=' if e[1] == '==' else '=='} 1)", "bool"
             if {ka, kb} == {"bool", "u64"}:  # a `bool` cell next to a computed one
                 (a, ka), (b, kb) = self.lower(("lowered", a, ka), env, pre, "bool"), self.lower(("lowered", b, kb), env, pre, "bool")
             e = ("bin", e[1], ("lowered", a, ka), ("lowered", b, kb))
-        if k == "lowered":
-            return e[1], e[2]
         if k == "bin":
             op = e[1]
             a, ka = self.lower(e[2], env, pre)
@@ -2229,6 +2643,419 @@ class Gen:
             if op in ("+", "-", "*", "/", "%"):
                 return self.arith(op, a, b, pre), "u64"
         raise Unsupported(f"expression {e}")
+
+    def then(self, a, op, right, pre, lazy=False):
+        """`a && b` or `a || b`, where `right(statements)` lowers `b`: its statements (an `unwrap`, an option
+        comparison, …) run only when Rust would evaluate it. `lazy`: so do its reads."""
+        pre_b = Pre(pre)
+        b, kb = right(pre_b)
+        if kb != "bool":
+            raise Unsupported(f"`{op}` on {kb}")
+        if not pre_b and not (lazy and re.search(r"← (?!loadU64 (?:ctx|opt\d+|co\d+) )", b)):
+            return f"({a} {op} {b})"
+        v = fresh("sc", pre)
+        body = ["    " + x for x in pre_b] + [f"      pure ({b} : Bool)"]
+        if op == "&&":
+            pre += [f"  let {v} ← if {a} then do"] + body + ["    else pure false"]
+        else:
+            pre += [f"  let {v} ← if {a} then pure true else do"] + body
+        return v
+
+    def choose(self, cond, first, second, pre):
+        """The value of `first(statements)` when `cond`, else that of `second(statements)`; the statements of the
+        other one do not run."""
+        sides = []
+        for f in (first, second):
+            p = Pre(pre)
+            sides.append((p, *f(p)))
+        (pa, a, ka), (pb, b, kb) = sides
+        if ka == kb == "never":
+            raise Unsupported("an `if` that only fails")
+        if not pa and not pb and (a, b) in (("true", "false"), ("false", "true")):
+            return cond if a == "true" else f"(!{cond})", "bool"
+        words, build = self.joined(b, kb, b, kb) if ka == "never" else self.joined(a, ka, a, ka) if kb == "never" else self.joined(a, ka, b, kb)
+        v, one = fresh("if", pre), len(words) == 1
+        if not one:
+            pre.append(f"  let {v} ← stackAlloc {8 * len(words)}")
+
+        def side(p, kd, i):
+            lines = ["    " + x for x in p]
+            if kd == "never" and one:
+                lines.append(f"      pure ({'false' if words[0][2] == 'Bool' else 0} : {words[0][2]})")
+            if kd != "never":
+                lines += [f"      pure ({words[0][i]} : {words[0][2]})"] if one else [
+                    f"      storeU64 {v} {8 * n} {w[i] if w[2] != 'Bool' else f'(if {w[i]} then 1 else 0)'}" for n, w in enumerate(words)]
+            return lines or ["      pure ()"]
+        pre += [f"  let {v} ← if {cond} then do" if one else f"  if {cond} then", *(x if one else x[2:] for x in side(pa, ka, 0)),
+                "    else do" if one else "  else", *(x if one else x[2:] for x in side(pb, kb, 1))]
+        return build([v] if one else [f"((← loadU64 {v} {8 * n}) != 0)" if w[2] == "Bool" else f"(← loadU64 {v} {8 * n})" for n, w in enumerate(words)], pre)
+
+    def joined(self, a, ka, b, kb):
+        """Two values as the words of one: [(the first's, the second's, Lean type)], and what makes a value of the words."""
+        as_bool = lambda x, kd: (f"({x} != 0)", "bool") if kd == "u64" and getattr(x, "ty", None) == "bool" else (x, kd)
+        if "bool" in (ka, kb):
+            (a, ka), (b, kb) = as_bool(a, ka), as_bool(b, kb)
+        if ka == "acct" and kb in ("acct", "key") or kb == "acct" and ka == "key":
+            a, b = (f"(AccountView.keyPtr {x})" if kd == "acct" else x for x, kd in ((a, ka), (b, kb)))
+            if ka == kb:
+                raise Unsupported("an `if` between two accounts")
+            ka = kb = "key"
+        if ka == kb == "bool":
+            return [(a, b, "Bool")], lambda w, pre: (w[0], "bool")
+        if ka == kb == "key":
+            return [(a, b, "UInt64")], lambda w, pre: (w[0], "key")
+        if ka == kb == "ok":
+            words, build = self.joined(*a, *b)
+            return words, lambda w, pre: (build(w, pre), "ok")
+        if ka == kb == "u64":
+            ty = num_types(a, b, "`if`")
+            return [(a, b, "UInt64")], lambda w, pre: (Num(w[0], ty, min(a.lo, b.lo), max(a.hi, b.hi)), "u64")
+        if ka == kb == "bytes":
+            if a[1] == b[1] and a[1].isdigit():
+                return [(a[0], b[0], "UInt64")], lambda w, pre: ((w[0], a[1]), "bytes")
+            return [(a[0], b[0], "UInt64"), (a[1], b[1], "UInt64")], lambda w, pre: ((w[0], w[1]), "bytes")
+        if ka == kb == "tuple" and len(a) == len(b):
+            parts = [self.joined(*x, *y) for x, y in zip(a, b)]
+
+            def build(w, pre):
+                out = []
+                for words, make in parts:
+                    out.append(make(w[:len(words)], pre))
+                    w = w[len(words):]
+                return out, "tuple"
+            return [x for words, _ in parts for x in words], build
+        if ka == kb == "enum" and a[2] == b[2] and not self.T.data(("named", a[2])):
+            return [(a[0], b[0], "UInt64")], lambda w, pre: ((w[0], None, a[2]), "enum")
+        if {ka, kb} <= {"opt", "some", "none"}:
+            of = {x[2] if kd == "opt" else ("pubkey",) if x[1] in ("key", "acct") else ("prim", x[0].ty) if x[1] == "u64" and x[0].ty else ("prim", "bool") if x[1] == "bool" else None
+                  for x, kd in ((a, ka), (b, kb)) if kd != "none"}
+            t = of.pop() if len(of) == 1 else None
+            if t is None or t != ("pubkey",) and not (t[0] == "prim" and t[1] not in WIDE):
+                raise Unsupported(f"an `if` between {ka} and {kb}")
+            word = {"key": lambda x: x, "acct": lambda x: f"(AccountView.keyPtr {x})", "u64": lambda x: x, "bool": lambda x: f"(if {x} then 1 else 0)"}
+            cells = lambda x, kd: (f"(← loadU64 {x[0]} ({x[1]}))", f"(← loadU64 {x[0]} ({x[1]} + 8))") if kd == "opt" else ("0", "0") if kd == "none" else ("1", word[x[1]](x[0]))
+            (ta, va), (tb, vb) = cells(a, ka), cells(b, kb)
+
+            def build(w, pre):
+                v = fresh("opt", pre)
+                pre += [f"  let {v} ← stackAlloc 16", f"  storeU64 {v} 0 {w[0]}", f"  storeU64 {v} 8 {w[1]}"]
+                return (v, "0", t), "opt"
+            return [(ta, tb, "UInt64"), (va, vb, "UInt64")], build
+        raise Unsupported(f"an `if` between {ka} and {kb}")
+
+    def let(self, names, ty, e, env, pre):
+        """What the names of a `let` stand for."""
+        if isinstance(names, list):
+            x, kd = self.lower(e, env, pre)
+            if kd != "tuple" or len(x) != len(names):
+                raise Unsupported(f"`let` of {len(names)} names on {kd}")
+            return {n: ("lowered", *v) for n, v in zip(names, x) if n != "_"}
+        while e[0] == "un" and e[1] in "&*" and place(e):
+            e = e[2]  # what the name stands for is used through the reference, or not, all the same
+        root = e
+        while root[0] in ("field", "un", "call"):
+            root = root[2] if root[0] == "un" else root[1]
+        if place(e) and ty not in INTS and (root[0] == "lowered" or root[1][0] in env["accounts"] or root[1][0] in env["args"]):
+            return {names: e}
+        x, kd = self.lower(e, env, pre)
+        if kd == "u64" and ty in INTS and isinstance(x, Num) and x.ty is None:
+            x, kd = (widen(x, ty), "wide") if ty in WIDE else (Num(x, ty, x.lo, x.hi), kd)
+        return {names: ("lowered", self.once(x, kd, pre), kd)}
+
+    def once(self, x, kd, pre, cells=False):
+        """A value that is read several times, computed once: one that is only a cell stays as it is, but with `cells`."""
+        if not cells and re.fullmatch(r"\(?\(← loadU64 \w+ (\d+|\([^()]*\))\)( != 0\))?", x if isinstance(x, str) else ""):
+            return x
+        if kd == "bool" and "(" in x or kd == "u64" and getattr(x, "lo", 0) != getattr(x, "hi", 1) and "(" in x:
+            v = fresh("v", pre)
+            pre.append(f"  let {v} : {'Bool' if kd == 'bool' else 'UInt64'} := {x}")
+            return v if kd == "bool" or not isinstance(x, Num) else Num(v, x.ty, x.lo, x.hi)
+        return x
+
+    def error_of(self, e):
+        """The error `e` makes: `MyError::X`, `MyError::X.into()`, `error!(MyError::X)`."""
+        while e[0] == "call" and e[2] == "into" and not e[3]:
+            e = e[1]
+        if e[0] != "path":
+            raise Unsupported(f"error {e}")
+        return self.user_err("::".join(e[1]))
+
+    def match(self, e, arms, env, pre, want):
+        """`match e { … }`: `arms` as (pattern, guard, value). The last one has no test: a `match` leaves nothing out."""
+        calm, x = {**env, "tried": False}, bare(e)
+        if x[0] == "path" and len(x[1]) == 1 and x[1][0] in env["optional"]:
+            name = x[1][0]
+            env["opened"].add(name)
+            v, there = (name, "optacct"), {**env, "optional": env["optional"] - {name}}
+        else:
+            v, there = self.lower(e, calm, pre), env
+            v = self.once(*v, pre), v[1]
+
+        def arm(i, p):
+            pattern, guard, value = arms[i]
+            test, names = self.pattern(pattern, *v, env)
+            if i == len(arms) - 1 and guard is None:
+                return self.lower(replaced(value, names(p)), there, p, want)
+            c = test(p) if test else "true"
+            if guard is not None:
+                c = self.then(c, "&&", lambda q: self.lower(replaced(guard, names(q)), {**there, "tried": False}, q, "bool"), p, lazy=True)
+            return self.choose(c, lambda q: self.lower(replaced(value, names(q)), there, q, want), lambda q: arm(i + 1, q), p)
+        return arm(0, pre)
+
+    def pattern(self, p, x, kd, env):
+        """The test of a pattern on a value (`None`: it always matches), and what its names stand for: two functions of
+        the statements they add. The names are only read once the test has passed."""
+        nothing = lambda pre: {}
+        if p[0] == "wild":
+            return None, nothing
+        if p[0] == "bind":
+            if kd == "optacct":
+                raise Unsupported("a name for an optional account")
+            return None, lambda pre: {p[1]: ("lowered", x, kd)}
+        if p[0] == "lit" or p[0] == "variant" and not p[2] and kd == "u64":  # a constant
+            of = p[1] if p[0] == "lit" else ("path", p[1])
+            return lambda pre: self.lower(("bin", "==", ("lowered", x, kd), of), env, pre)[0], nothing
+        if p[0] == "or":
+            tests = [self.pattern(q, x, kd, env)[0] for q in p[1]]
+            if bound(p) or None in tests:
+                raise Unsupported("names in a pattern with `|`")
+
+            def either(pre):
+                c = tests[0](pre)
+                for t in tests[1:]:
+                    c = self.then(c, "||", lambda q, t=t: (t(q), "bool"), pre)
+                return c
+            return either, nothing
+        if p[0] == "tuple" and kd == "tuple" and len(x) == len(p[1]):
+            return self.patterns([(q, lambda pre, v=v: v) for q, v in zip(p[1], x)], None, env)
+        if p[0] != "variant":
+            raise Unsupported(f"a pattern on {kd}")
+        path, fields = p[1], p[2]
+        if kd == "optacct" and path in (["Some"], ["None"]):
+            a = env["accounts"][x]
+            if path == ["None"]:
+                return lambda pre: f"({a} == 0)", nothing
+            if fields[0][1][0] not in ("bind", "wild"):
+                raise Unsupported("a pattern on an optional account")
+            return lambda pre: f"({a} != 0)", lambda pre: {fields[0][1][1]: ("path", [x])} if fields[0][1][0] == "bind" else {}
+        if kd == "opt" and path[-1] in ("Some", "None") and path[-2:-1] in ([], ["Option"], ["COption"]):
+            b, o, inner = x
+            is_some = f"((← loadU64 {b} ({o})) {'==' if path[-1] == 'Some' else '!='} 1)"
+            return self.patterns([(q, lambda pre: self.cell_value_at(b, f"{o} + 8", inner)) for _, q in fields], is_some, env)
+        if kd == "enum" and len(path) > 1 and path[-2] == x[2]:
+            variants = self.T.defs[x[2]]["variants"]
+            at = next((i for i, v in enumerate(variants) if v[0] == path[-1]), None)
+            if at is None:
+                raise Unsupported(f"pattern {'::'.join(path)}")
+            values = {i if f["name"].isdigit() else f["name"]: (sum(self.sized(parse_ty(g["ty"])) for g in variants[at][1][:i]), parse_ty(f["ty"]))
+                      for i, f in enumerate(variants[at][1])} if any(q[0] != "wild" for _, q in fields) else {}
+            return self.patterns([(q, lambda pre, n=n: self.encoded(x[1], *values[n], pre)) for n, q in fields if q[0] != "wild"], f"({x[0]} == {at})", env)
+        raise Unsupported(f"pattern {'::'.join(path)} on {kd}")
+
+    def patterns(self, parts, first, env):
+        """`pattern` for several values, each a function of the statements that read it, after the test `first`."""
+        def test(pre):
+            c = first
+            for q, value in parts:
+                if self.pattern(q, *value(Pre([])), env)[0]:
+                    one = lambda p, q=q, value=value: (self.pattern(q, *value(p), env)[0](p), "bool")
+                    c = one(pre)[0] if c is None else self.then(c, "&&", one, pre, lazy=True)
+            return c
+
+        def names(pre):
+            return {n: v for q, value in parts for n, v in self.pattern(q, *value(pre), env)[1](pre).items()}
+        some = first is not None or any(self.pattern(q, *value(Pre([])), env)[0] for q, value in parts)
+        return test if some else None, names
+
+    def sized(self, t):
+        n = self.T.fixed(t)
+        if n is None:
+            raise Unsupported("a value after one of no fixed size")
+        return n
+
+    def encoded(self, p, off, t, pre):
+        """The value of type `t` that Borsh wrote at `p + off`."""
+        q = fresh("at", pre)
+        pre.append(f"  let {q} := {p}")
+        if t[0] == "opt" and (t[1] == ("pubkey",) or t[1][0] == "prim" and t[1][1] not in WIDE):
+            v = fresh("opt", pre)
+            word = f"({q} + {off + 1})" if t[1] == ("pubkey",) else f"(← loadU{8 * PRIM[t[1][1]]} {q} {off + 1})" + ("" if PRIM[t[1][1]] == 8 else ".toUInt64")
+            pre += [f"  let {v} ← stackAlloc 16", f"  storeU64 {v} 0 (← loadU8 {q} {off}).toUInt64", f"  storeU64 {v} 8 0",
+                    f"  if (← loadU64 {v} 0) == 1 then storeU64 {v} 8 {word}"]
+            return (v, "0", t[1]), "opt"
+        if t[0] == "string" or t == ("vec", ("prim", "u8")):
+            return (f"({q} + {off + 4})", f"(← loadU32 {q} {off}).toUInt64"), "bytes"
+        if t[0] == "named" and self.T.named(t[1])["variants"] is not None and not self.T.data(t):
+            return (f"(← loadU8 {q} {off}).toUInt64", None, t[1]), "enum"
+        return self.memory_value(f"{q} + {off}", t)
+
+    def element(self, e, env, pre, want):
+        """`x[i]`, of an array or a vector whose elements have a fixed size."""
+        t = self.static_type(e[1], env)
+        x, kd = self.lower(e[1], env, pre) if not t or t[0] != "arr" or t[1] == ("prim", "u8") else (None, "arr")
+        if kd == "arr":
+            of, n = t[1], str(t[2])
+            p = self.cell_of(e[1], env)
+        elif kd == "bytes":
+            (p, n), of = x, ("prim", "u8")
+        elif kd == "vec":
+            p, n, _, of = x
+        else:
+            raise Unsupported(f"an element of {kd}")
+        i, ki = self.lower(e[2], env, pre)
+        if ki != "u64" or not isinstance(i, Num) or i.ty not in (None, "usize"):
+            raise Unsupported(f"an element by a {getattr(i, 'ty', None) or ki}")
+        if not (n.isdigit() and i.hi < int(n)):
+            pre.append(f"  if ({i}) >= {n} then rustPanic")
+        at = fresh("el", pre)
+        pre.append(f"  let {at} := {p} + ({i}) * {self.sized(of)}")
+        return self.encoded(at, 0, of, pre)
+
+    def cell_of(self, e, env):
+        """The cell of a field or an argument: for an array, a pointer to its bytes."""
+        e = bare(e)
+        if e[0] == "path" and len(e[1]) == 1 and e[1][0] in env["args"]:
+            return f"(← loadU64 ctx {env['args'][e[1][0]][0]})"
+        if e[0] == "field" and (of := self.struct_at(e[1], env)):
+            o = next((o for fn, _, o in self.T.layout(of[0])[0] if fn == e[2]), None)
+            if o is not None:
+                return f"(← loadU64 ctx ({of[1]} + {o}))"
+        raise Unsupported(f"an array that is neither a field nor an argument: {e}")
+
+    def static_type(self, e, env):
+        """The type of a value the accounts or the arguments hold, `None` for any other."""
+        e = bare(e)
+        if e[0] == "path" and len(e[1]) == 1 and e[1][0] not in env["optional"]:
+            n = e[1][0]
+            return ("named", env["records"][n][0]) if n in env["records"] else env["args"][n][1] if n in env["args"] else None
+        if e[0] == "lowered":
+            return ("named", e[1][2]) if e[2] in ("struct", "enum") else None
+        if e[0] == "field" and (t := self.static_type(e[1], env)) and t[0] == "named" and self.T.defs.get(t[1], {}).get("variants", []) is None:
+            return next((parse_ty(f["ty"]) for f in self.T.defs[t[1]]["fields"] if f["name"] == e[2]), None)
+        return ("named", t) if (t := self.loader_value(e, env)) else None
+
+    def loader_value(self, e, env):
+        """`T` when `e` is `x.load()?`, for an `AccountLoader<T>`."""
+        e = bare(e)
+        if e[0] == "try" and e[1][0] == "call" and e[1][2] in ("load", "load_mut") and not e[1][3]:
+            return next((self.loader(f) for f in env["fields"] if e[1][1] == ("path", [f["name"]]) and f["name"] not in env["optional"]), None)
+
+    def own_method(self, base, meth, env):
+        """The function of the crate that `base.meth(..)` calls, with its type."""
+        t = self.static_type(base, env)
+        if not t or t[0] != "named":
+            return None
+        key, x = f"{t[1]}::{meth}", bare(base)
+        if x[0] == "path" and meth in ("key", "to_account_info", "to_account_infos", "to_account_metas", "as_ref", "clone", "reload", "exit", "close", "get_lamports", "into_inner", "set_inner", "deref", "fmt"):
+            return None  # the account's own come first
+        if key in (self.m.get("ambiguous") or {}):
+            raise Unsupported(f"{key}: {self.m['ambiguous'][key]}")
+        f = self.m.get("fns", {}).get(key)
+        return (f, t[1]) if f else None
+
+    def follow(self, f, of, args, env, pre, want, this=None):
+        """The value of the crate's function `f` (of the type `of`) for these arguments: what they name takes the
+        place of its parameters, and what they compute is computed once."""
+        if this is None and len(args) == len(f["params"]) + 1 and re.search(r"\bself\b", f["body"]):
+            this, args = args[0], args[1:]
+        if len(args) != len(f["params"]) or any(not re.fullmatch(r"\w+", p) for p in f["params"]):
+            raise Unsupported(f"a call with {len(args)} arguments of a function of ({', '.join(f['params'])})")
+        if env.get("depth", 0) > 8:
+            raise Unsupported("functions that call each other too deep")
+        body = Parser(re.sub(r"\bSelf\b", of, f["body"]) if of else f["body"]).parse(body=True)
+        if hidden := (free(body) - {*f["params"], "self"}) & {*env["accounts"], *env["args"]}:
+            raise Unsupported(f"a function that reads {', '.join(sorted(hidden))}, a name the accounts have too")
+        calm, by = {**env, "tried": False}, {}
+        for p, a, ty in zip(f["params"], args, f.get("types") or [""] * len(args)):
+            by |= self.let(p, ty.replace(" ", "").lstrip("&"), a, calm, pre)
+        if this is not None:
+            by["self"] = this
+        tried = env.get("tried", False)
+        x, kd = self.lower(replaced(body, by), {**env, "exits": tried, "tried": tried, "depth": env.get("depth", 0) + 1}, pre, want)
+        if kd == "u64" and isinstance(x, Num) and x.ty is None and (ty := f.get("ret", "")) in INTS:
+            return (widen(x, ty), "wide") if ty in WIDE else (Num(x, ty, x.lo, x.hi), kd)
+        return x, kd
+
+    def discriminant(self, x):
+        """`E::A as u8`, `state as u8`: the number of the variant."""
+        d = self.T.defs[x[2]]
+        if self.T.data(("named", x[2])):
+            raise Unsupported(f"{x[2]} as a number")
+        numbers, n = [], -1
+        for said in d.get("discriminants") or [None] * len(d["variants"]):
+            n = n + 1 if said is None else self.const_int(Parser(said).parse())
+            numbers.append(n)
+        if x[0].isdigit():
+            return int_num(numbers[int(x[0])])
+        if numbers != list(range(len(numbers))):
+            raise Unsupported(f"{x[2]} as a number, with discriminants of its own")
+        return Num(x[0], "u8" if len(numbers) <= 256 else "u64", 0, len(numbers) - 1)
+
+    def bits(self, op, a, b):
+        """`a & b`, `a << n`, …, of unsigned integers."""
+        if op in ("<<", ">>"):
+            ty, top = a.ty, UNSIGNED.get(a.ty, 2**64 - 1)
+            if b.lo != b.hi or not 0 <= b.lo < top.bit_length() or a.ty not in (None, *UNSIGNED):
+                raise Unsupported(f"`{op}` of {ty} by a number that is not constant, or too large")
+            if a.lo == a.hi:
+                v = a.lo << b.lo if op == "<<" else a.lo >> b.lo
+                if a.ty is None and 2**31 <= v < 2**32:
+                    raise Unsupported(f"`{op}` on a literal")  # an `i32`, negative, or what the other operand is
+                return Num(v & top, ty, v & top, v & top)
+            v = f"({a} {op * 1}{op[0]} {b})"
+            return Num(f"({v} &&& {hx(top)})" if op == "<<" and top < 2**64 - 1 else v, ty, 0, None if op == "<<" else a.hi >> b.lo)
+        ty = num_types(a, b, f"`{op}`")
+        if ty not in (None, *UNSIGNED):
+            raise Unsupported(f"`{op}` on {ty}")
+        return Num(f"({a} { {'&': '&&&', '|': '|||', '^': '^^^'}[op]} {b})", ty, 0, min(a.hi, b.hi) if op == "&" else 2 ** max(a.hi, b.hi).bit_length() - 1)
+
+    def num_method(self, meth, a, b, env, pre):
+        """`a.min(b)`, `a.saturating_sub(b)`, `a.checked_add(b)` (an option), …"""
+        (a, ka), (b, kb) = self.lower(a, env, pre), self.lower(b, env, pre)
+        if ka != "u64" or kb != "u64":
+            raise Unsupported(f"{meth} on {ka} and {kb}")
+        ty = num_types(a, b, meth)
+        a, b = self.once(a, ka, pre, cells=True), self.once(b, kb, pre, cells=True)
+        if meth in ("min", "max"):
+            less = f"(sLt ({a}) ({b}))" if ty in SIGNED else f"(({a}) < ({b}))"
+            pick = min if meth == "min" else max
+            return Num(f"(if {less} then {a if meth == 'min' else b} else {b if meth == 'min' else a})", ty, pick(a.lo, b.lo), pick(a.hi, b.hi)), "u64"
+        if ty not in UNSIGNED:
+            raise Unsupported(f"{meth} on {ty}")
+        (how, op), top = meth.split("_"), UNSIGNED[ty]
+        lo, hi = arith_range({"add": "+", "sub": "-", "mul": "*", "div": "/", "rem": "%"}[op], a, b)
+        fits = {"add": f"({a} + {b} >= {a} && {a} + {b} <= {top})", "sub": f"({b} <= {a})", "mul": f"({a} == 0 || ({a} * {b}) / {a} == {b} && {a} * {b} <= {top})",
+                "div": f"({b} != 0)", "rem": f"({b} != 0)"}[op]
+        value = f"({a} { {'add': '+', 'sub': '-', 'mul': '*', 'div': '/', 'rem': '%'}[op]} {b})"
+        if how == "saturating":
+            if op not in ("add", "sub", "mul"):
+                raise Unsupported(meth)
+            return Num(f"(if {fits} then {value} else {0 if op == 'sub' else top})", ty, max(lo, 0), min(max(hi, 0), top)), "u64"
+        return self.option(fits, value, ty, pre)
+
+    def option(self, some, value, ty, pre):
+        """The cells of an `Option<ty>`."""
+        v = fresh("opt", pre)
+        pre += [f"  let {v} ← stackAlloc 16", f"  storeU64 {v} 0 (if {some} then 1 else 0)", f"  storeU64 {v} 8 0", f"  if {some} then storeU64 {v} 8 {value}"]
+        return (v, "0", ("prim", ty)), "opt"
+
+    def convert(self, ty, can_fail, e, env, pre):
+        """`u64::from(x)`; `u8::try_from(x)`, read as an option."""
+        x, kd = self.lower(e, env, pre)
+        if kd == "bool" and not can_fail:
+            x, kd = Num(f"(if {x} then 1 else 0)", "bool", 0, 1), "u64"
+        if kd == "u64" and ty == "u128" and getattr(x, "ty", None) in (*UNSIGNED, "bool") and not can_fail:
+            return Wide((x, "0"), ty), "wide"
+        if kd != "u64" or getattr(x, "ty", None) is None or x.ty in SIGNED or ty in WIDE:
+            raise Unsupported(f"{ty}::{'try_' * can_fail}from({getattr(x, 'ty', None) or kd})")
+        top = {**UNSIGNED, **SIGNED}[ty]
+        if not can_fail:
+            if x.hi > top:
+                raise Unsupported(f"{ty}::from({x.ty})")
+            return Num(x, ty, x.lo, x.hi), "u64"
+        v = fresh("n", pre)
+        pre.append(f"  let {v} : UInt64 := {x}")
+        return self.option(f"({v} <= {top})", v, ty, pre)
 
     def arith(self, op, a, b, pre):
         """`a op b` as Rust computes it: in `UInt64` when no value can overflow the operands' type or
@@ -2356,6 +3183,10 @@ class Gen:
     def struct_at(self, e, env):
         """(struct type, context offset) when `e` names a struct value held in context cells: an
         account record, a struct argument, or a struct field of either."""
+        if e[0] == "lowered":
+            return (e[1][2], e[1][1]) if e[2] == "struct" and e[1][0] == "ctx" else None
+        if e[0] == "un" and e[1] in "&*":
+            return self.struct_at(e[2], env)
         if e[0] == "path" and len(e[1]) == 1:
             n = e[1][0]
             if n in env["records"] and n not in env["optional"]:
@@ -2392,22 +3223,26 @@ class Gen:
             of, o = fields[e[2]]
         else:
             m = re.fullmatch(r"\[(.+);\s*(\d+)\s*\]", ty)
-            if not m or e[2][0] != "int" or e[2][1] >= int(m.group(2)):
+            try:
+                i = self.const_int(e[2])
+            except Unsupported:
+                i = None
+            if not m or i is None or i >= int(m.group(2)):
                 raise Unsupported(f"element of {ty}")
             of = m.group(1).strip()
-            o = e[2][1] * self.rust_size(of)
+            o = i * self.rust_size(of)
         base, _, o0 = p.partition(" + ")
         return f"{base} + {int(o0 or 0) + o}", of
 
     def memory_value(self, p, ty, want=None):
-        """The value of type `ty` at the address `p`."""
-        t = parse_ty(ty)
+        """The value of type `ty` (its text, or what `parse_ty` made of it) at the address `p`."""
+        t = ty if isinstance(ty, tuple) else parse_ty(ty)
         if t[0] == "pubkey":
             return f"({p})", "key"
         if t[0] == "arr" and t[1] == ("prim", "u8"):
             return (f"({p})", str(t[2])), "bytes"
         if t[0] != "prim":
-            raise Unsupported(f"a zero-copy value of type {ty}")
+            raise Unsupported(f"a value in memory of type {ty}")
         base, _, o = p.partition(" + ")
         word = lambda bits, d=0: f"(← loadU{bits} {base} {int(o or 0) + d})" + ("" if bits == 64 else ".toUInt64")
         if t[1] in WIDE:
@@ -2424,7 +3259,7 @@ class Gen:
         """The value of type `ty` whose cells start at `base + off` (an option: its cells, kind opt)."""
         if ty[0] == "opt":
             return (base, off, ty[1]), "opt"
-        cell = lambda d: f"(← loadU64 {base} ({off} + {d}))"
+        cell = lambda d: f"(← loadU64 {base} {int(off) + d})" if off.isdigit() else f"(← loadU64 {base} ({off} + {d}))"
         if ty[0] == "pubkey":
             return cell(0), "key"
         if ty[0] == "prim":
@@ -2438,27 +3273,16 @@ class Gen:
         if ty[0] == "string" or (ty[0] == "vec" and ty[1] == ("prim", "u8")):
             return (cell(0), cell(16)), "bytes"
         if ty[0] == "vec":
-            return cell(8), "vec"  # cells [ptr, count, byte length]: the count
+            return (cell(0), cell(8), cell(16), ty[1]), "vec"
+        if ty[0] == "named" and self.T.named(ty[1])["variants"] is not None:
+            return (cell(0), cell(8) if self.T.data(ty) else None, ty[1]), "enum"
+        if ty[0] == "named":
+            return (base, off, ty[1]), "struct"
         raise Unsupported(f"value of type {ty}")
 
     def arg_value(self, name, env):
         off, ty = env["args"][name]
-        if ty[0] == "pubkey":
-            return f"(← loadU64 ctx {off})", "key"
-        if ty[0] == "vec" and ty[1] != ("prim", "u8"):
-            # `Vec<T>` of anything but bytes: its `len()` is the element count (cells [ptr, count,
-            # byte length]), as for a record field (`cell_value_at`)
-            return f"(← loadU64 ctx {off + 8})", "vec"
-        if ty[0] in ("string", "vec"):
-            return (f"(← loadU64 ctx {off})", f"(← loadU64 ctx {off + 16})"), "bytes"
-        if ty[0] == "arr" and ty[1] == ("prim", "u8"):
-            # `[u8; N]`: one cell, a pointer to its N bytes
-            return (f"(← loadU64 ctx {off})", str(ty[2])), "bytes"
-        if ty[0] == "prim":
-            if ty[1] in WIDE:
-                return Wide((f"(← loadU64 ctx {off})", f"(← loadU64 ctx {off + 8})"), ty[1]), "wide"
-            return num_cell(f"(← loadU64 ctx {off})", ty[1]), "u64"
-        raise Unsupported(f"argument {name}")
+        return self.cell_value(str(off), ty)
 
     def find_address(self, seeds, program, env, pre):
         """`Pubkey::find_program_address(&[..], &program)`: a pointer to the address, and the bump."""

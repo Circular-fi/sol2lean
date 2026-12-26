@@ -364,16 +364,18 @@ fn fields_of(fs: &syn::Fields) -> Vec<Arg> {
         .collect()
 }
 
-/// A function whose body is one expression: its parameters and that expression.
+/// A function whose body can be followed: its parameters and that expression, or that block.
 fn function(m: &mut Model, key: String, sig: &syn::Signature, block: &syn::Block, cfg: Option<String>) {
-    let params = sig.inputs.iter().filter_map(|a| match a { syn::FnArg::Typed(p) => Some(s(&p.pat)), _ => None }).collect();
-    match block.stmts.as_slice() {
-        [syn::Stmt::Expr(e, None)] => known::put(&mut m.fns, &mut m.ambiguous, key, Fn { params, body: s(e) }, cfg),
+    let typed = || sig.inputs.iter().filter_map(|a| match a { syn::FnArg::Typed(p) => Some(p), _ => None });
+    let (params, types) = (typed().map(|p| s(&p.pat)).collect(), typed().map(|p| s(&p.ty)).collect());
+    let ret = match &sig.output { syn::ReturnType::Type(_, t) => s(t), _ => String::new() };
+    if known::followed(block) {
+        let body = if let [syn::Stmt::Expr(e, None)] = block.stmts.as_slice() { s(e) } else { s(block) };
+        known::put(&mut m.fns, &mut m.ambiguous, key, Fn { params, types, ret, body }, cfg);
+    } else {
         // another of this name, in another module, is not it
-        _ => {
-            m.fns.remove(&key);
-            m.ambiguous.entry(key).or_insert_with(|| "a function whose body is not one expression".into());
-        }
+        m.fns.remove(&key);
+        m.ambiguous.entry(key).or_insert_with(|| "a function whose body is not one expression".into());
     }
 }
 
@@ -574,7 +576,7 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
                 known_attrs(&what, &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
                 let (namespace, discriminator) = discriminator(&what, &st.attrs)?;
-                m.types.push(TypeDef { of: None, namespace, discriminator, repr: repr(&st.attrs), zero_copy: zero_copy(&st.attrs).is_some(), name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None, discriminants: None });
+                m.types.push(TypeDef { of: None, namespace, discriminator, repr: repr(&st.attrs), zero_copy: zero_copy(&st.attrs).is_some(), name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None, discriminants: None, own_eq: false });
             }
         }
     }
@@ -625,6 +627,7 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
                 fields: vec![],
                 variants: Some(en.variants.iter().map(|v| (v.ident.to_string(), fields_of(&v.fields))).collect()),
                 discriminants: numbers.iter().any(|x| x.is_some()).then_some(numbers),
+                own_eq: !derives(&en.attrs, "PartialEq"),
             });
         }
     }

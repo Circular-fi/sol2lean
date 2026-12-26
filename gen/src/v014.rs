@@ -214,7 +214,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {
                 known_attrs(&format!("type `{}`", st.ident), &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
-                m.types.push(TypeDef { of: None, namespace: None, discriminator: None, repr: repr(&st.attrs), zero_copy: false, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None, discriminants: None });
+                m.types.push(TypeDef { of: None, namespace: None, discriminator: None, repr: repr(&st.attrs), zero_copy: false, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None, discriminants: None, own_eq: false });
             }
         }
     }
@@ -245,6 +245,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 fields: vec![],
                 variants: Some(en.variants.iter().map(|v| (v.ident.to_string(), fields_of(&v.fields))).collect()),
                 discriminants: en.variants.iter().any(|v| v.discriminant.is_some()).then(|| en.variants.iter().map(|v| v.discriminant.as_ref().map(|(_, e)| s(e))).collect()),
+                own_eq: !derives(&en.attrs, "PartialEq"),
             });
         }
     }

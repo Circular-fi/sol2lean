@@ -595,6 +595,10 @@
       "params": [
         "context"
       ],
+      "types": [
+        "Context < RefundOffer >"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: refund_offer :: withdraw_and_close_vault_for_refund (context)"
     },
     "send_offered_tokens_to_vault": {
@@ -602,20 +606,48 @@
         "context",
         "token_a_offered_amount"
       ],
+      "types": [
+        "& Context < MakeOffer >",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "transfer_tokens (& context . accounts . maker_token_account_a , & context . accounts . vault , & token_a_offered_amount , & context . accounts . token_mint_a , & context . accounts . maker , & context . accounts . token_program ,)"
     },
     "send_wanted_tokens_to_maker": {
       "params": [
         "ctx"
       ],
+      "types": [
+        "& Context < TakeOffer >"
+      ],
+      "ret": "Result < () >",
       "body": "transfer_tokens (& ctx . accounts . taker_token_account_b , & ctx . accounts . maker_token_account_b , & ctx . accounts . offer . token_b_wanted_amount , & ctx . accounts . token_mint_b , & ctx . accounts . taker , & ctx . accounts . token_program ,)"
+    },
+    "transfer_tokens": {
+      "params": [
+        "from",
+        "to",
+        "amount",
+        "mint",
+        "authority",
+        "token_program"
+      ],
+      "types": [
+        "& InterfaceAccount < 'info , TokenAccount >",
+        "& InterfaceAccount < 'info , TokenAccount >",
+        "& u64",
+        "& InterfaceAccount < 'info , Mint >",
+        "& Signer < 'info >",
+        "& Interface < 'info , TokenInterface >"
+      ],
+      "ret": "Result < () >",
+      "body": "{ let transfer_accounts = TransferChecked { from : from . to_account_info () , mint : mint . to_account_info () , to : to . to_account_info () , authority : authority . to_account_info () , } ; let cpi_context = CpiContext :: new (token_program . key () , transfer_accounts) ; transfer_checked (cpi_context , * amount , mint . decimals) }"
     }
   },
   "ambiguous": {
     "make_offer": "a function whose body is not one expression",
     "save_offer": "a function whose body is not one expression",
     "take_offer": "a function whose body is not one expression",
-    "transfer_tokens": "a function whose body is not one expression",
     "withdraw_and_close_vault": "a function whose body is not one expression",
     "withdraw_and_close_vault_for_refund": "a function whose body is not one expression"
   },

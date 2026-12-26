@@ -74,6 +74,8 @@ fn is_off(x: &Option<bool>) -> bool {
 #[derive(Serialize, PartialEq)]
 pub struct Fn {
     pub params: Vec<String>,
+    pub types: Vec<String>,
+    pub ret: String,
     pub body: String,
 }
 
@@ -197,6 +199,9 @@ pub struct TypeDef {
     /// the `= 5` of each variant, when one has any: they change the values the enum leaves free
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discriminants: Option<Vec<Option<String>>>,
+    /// an enum that does not derive `PartialEq`: a `==` of its values is not known
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_eq: bool,
 }
 
 #[derive(Serialize)]

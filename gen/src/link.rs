@@ -1,10 +1,10 @@
-//! What a program takes from the crates it depends on by a path: types, constants, one-expression
+//! What a program takes from the crates it depends on by a path: types, constants, short
 //! functions, error enums, program types. Each name is resolved as the compiler does (items, `use`,
 //! re-exports, globs, visibility); what a modelled item names is copied next to the program's items,
 //! under a name of its own. A name of any other crate is left as it is, for the generator to refuse.
 
 use {
-    crate::{anchor_feature::{dependencies, User}, cfg, v12},
+    crate::{anchor_feature::{dependencies, User}, cfg, known::followed, v12},
     proc_macro2::{Group, Ident, Span, TokenStream, TokenTree},
     quote::ToTokens,
     std::{collections::{BTreeMap, BTreeSet}, path::{Path, PathBuf}, rc::Rc},
@@ -42,9 +42,10 @@ fn is_id(path: &[String]) -> bool {
     path.last().is_some_and(|x| x == "ID" || x == "id")
 }
 
-/// A value the generator knows by its name: an id, or a function of `anchor-spl`.
+/// A value the generator knows by its name: an id, a sysvar's `get`, or a function of `anchor-spl`.
 fn is_known(path: &[String]) -> bool {
-    is_id(path) || path.last().is_some_and(|x| FUNCTIONS.contains(&x.as_str()))
+    let sysvar = matches!(path, [.., of, get] if get == "get" && ["Clock", "Rent"].contains(&of.as_str()));
+    is_id(path) || sysvar || path.last().is_some_and(|x| FUNCTIONS.contains(&x.as_str()))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -108,10 +109,6 @@ fn derives(attrs: &[syn::Attribute], names: &[&str]) -> bool {
 fn modelled(attrs: &[syn::Attribute]) -> bool {
     has(attrs, &["account", "event", "zero_copy", "error_code"]) || derives(attrs, &["AnchorSerialize", "AnchorDeserialize"])
 }
-fn single(b: &syn::Block) -> bool {
-    matches!(b.stmts.as_slice(), [syn::Stmt::Expr(_, None)])
-}
-
 fn uses_of(items: &[syn::Item]) -> Vec<Use> {
     fn walk(t: &syn::UseTree, at: &Names, u: &syn::ItemUse, out: &mut Vec<Use>) {
         let mut leaf = |name: Option<String>, path: Names| {
@@ -398,7 +395,7 @@ impl Linker {
             syn::Item::Struct(x) if modelled(&x.attrs) || program.is_some() => &mut x.ident,
             syn::Item::Enum(x) if modelled(&x.attrs) => &mut x.ident,
             syn::Item::Const(x) => &mut x.ident,
-            syn::Item::Fn(x) if single(&x.block) => &mut x.sig.ident,
+            syn::Item::Fn(x) if followed(&x.block) => &mut x.sig.ident,
             _ => {
                 self.copied.insert(key, None);
                 return None;
@@ -445,7 +442,7 @@ impl Linker {
                 for it in &x.items {
                     let wanted = match it {
                         syn::ImplItem::Const(k) => k.ident == member,
-                        syn::ImplItem::Fn(f) => f.sig.ident == member && single(&f.block),
+                        syn::ImplItem::Fn(f) => f.sig.ident == member && followed(&f.block),
                         _ => false,
                     };
                     if wanted {
@@ -631,7 +628,7 @@ impl Within<'_> {
                 self.visit_type_mut(&mut k.ty);
                 self.visit_expr_mut(&mut k.expr);
             }
-            syn::ImplItem::Fn(f) if single(&f.block) => self.function(&f.sig, &mut f.block),
+            syn::ImplItem::Fn(f) if followed(&f.block) => self.function(&f.sig, &mut f.block),
             _ => {}
         }
     }
@@ -660,7 +657,7 @@ impl Within<'_> {
                 self.visit_type_mut(&mut x.ty);
                 self.visit_expr_mut(&mut x.expr);
             }
-            syn::Item::Fn(x) if single(&x.block) => self.function(&x.sig, &mut x.block),
+            syn::Item::Fn(x) if followed(&x.block) => self.function(&x.sig, &mut x.block),
             syn::Item::Impl(x) if x.trait_.is_none() => x.items.iter_mut().for_each(|i| self.member(i)),
             _ => {}
         }
@@ -703,6 +700,20 @@ impl VisitMut for Within<'_> {
 
     fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
         m.tokens = self.tokens(std::mem::take(&mut m.tokens), false);
+    }
+
+    fn visit_pat_mut(&mut self, p: &mut syn::Pat) {
+        let path = match p {
+            syn::Pat::TupleStruct(x) => Some(&mut x.path),
+            syn::Pat::Struct(x) => Some(&mut x.path),
+            _ => None,
+        };
+        if let Some(path) = path {
+            if let Some(new) = self.value_path(&names(path), path.leading_colon.is_some()) {
+                *path = to_path(&new);
+            }
+        }
+        visit_mut::visit_pat_mut(self, p);
     }
 
     fn visit_expr_path_mut(&mut self, e: &mut syn::ExprPath) {
@@ -1115,6 +1126,25 @@ mod tests {
     }
 
     #[test]
+    fn what_a_function_body_names() {
+        // in patterns too; a sysvar is Solana's, whatever has its name
+        becomes(
+            "use common::{E, f}; #[derive(AnchorSerialize)] pub enum M { A(u8) } fn g(e: &E) -> u8 { let x = f(e); if x == 3 { return 0; } match e { E::A(n) => *n, E::B { k } => *k, _ => x } } fn h(m: &M) -> u8 { match m { M::A(n) => *n } }",
+            "#[derive(AnchorSerialize)] pub enum E { A(u8), B { k: u8 }, C } pub fn f(e: &E) -> u8 { let n = 1; require!(matches!(e, E::A(_)), Oops::X); if let E::C = e { 5 } else { n } } pub fn long() { loop {} }",
+            "#[derive(AnchorSerialize)] pub enum M { A(u8) } fn g(e: &E) -> u8 { let x = f(e); if x == 3 { return 0; } match e { E::A(n) => *n, E::B { k } => *k, _ => x } } fn h(m: &M) -> u8 { match m { M::A(n) => *n } }
+             pub mod s2l_other_crates {
+                #[derive(AnchorSerialize)] pub enum E { A(u8), B { k: u8 }, C } pub fn f(e: &E) -> u8 { let n = 1; require!(matches!(e, E::A(_)), Oops::X); if let E::C = e { 5 } else { n } } }",
+        );
+        becomes(
+            "#[derive(AnchorSerialize)] pub enum E { A(u8) } fn g(e: &common::E) -> u8 { match e { common::E::A(n) => *n } }",
+            "#[derive(AnchorSerialize)] pub enum E { A(u8) }",
+            "#[derive(AnchorSerialize)] pub enum E { A(u8) } fn g(e: &common::E) -> u8 { match e { common_E::A(n) => *n } } pub mod s2l_other_crates { #[derive(AnchorSerialize)] pub enum common_E { A(u8) } }",
+        );
+        becomes("use apart::Clock; fn now() -> u64 { Clock::get().slot }", "", "use apart::Clock; fn now() -> u64 { another_crate::apart::Clock::get().slot }");
+        becomes("use anchor_lang::prelude::Clock; fn now() -> u64 { Clock::get().slot }", "", "use anchor_lang::prelude::Clock; fn now() -> u64 { Clock::get().slot }");
+    }
+
+    #[test]
     fn an_unread_name_is_not_taken_for_another() {
         // of a crate that is not read: by its path when it has the name of an item, or another one
         becomes(
@@ -1140,9 +1170,9 @@ mod tests {
         );
         // a module, or a type, with the name of a known program; a function the model has not
         becomes(
-            &format!("{own} mod memo {{ pub const ID: Pubkey = K; }} mod clock {{ pub fn id() -> Pubkey {{ let x = K; x }} }} struct Token; const A: [Pubkey; 3] = [memo::ID, clock::id(), Token::id()];"),
+            &format!("{own} mod memo {{ pub const ID: Pubkey = K; }} mod clock {{ pub fn id() -> Pubkey {{ let mut x = K; x }} }} struct Token; const A: [Pubkey; 3] = [memo::ID, clock::id(), Token::id()];"),
             "",
-            &format!("{own} mod memo {{ pub const ID: Pubkey = K; }} mod clock {{ pub fn id() -> Pubkey {{ let x = K; x }} }} struct Token; const A: [Pubkey; 3] = [memo_ID, another_crate::p::clock::id(), crate::Token::id()];
+            &format!("{own} mod memo {{ pub const ID: Pubkey = K; }} mod clock {{ pub fn id() -> Pubkey {{ let mut x = K; x }} }} struct Token; const A: [Pubkey; 3] = [memo_ID, another_crate::p::clock::id(), crate::Token::id()];
                       pub mod s2l_other_crates {{ pub const memo_ID: Pubkey = K; }}"),
         );
         // a name that is nowhere: of the crates whose globs are there
@@ -1165,7 +1195,7 @@ mod tests {
             (format!("use apart::{ata};"), format!("another_crate::apart::{ata}"), ""),
             ("use apart::*;".into(), format!("another_crate::{ata}"), ""),
             (format!("mod own {{ pub fn {ata}(a: Pubkey, b: Pubkey) -> Pubkey {{ b }} }}"), format!("own_{ata}"), "pub mod s2l_other_crates { pub fn own_get_associated_token_address(a: Pubkey, b: Pubkey) -> Pubkey { b } }"),
-            (format!("mod own {{ pub fn {ata}(a: Pubkey, b: Pubkey) -> Pubkey {{ let c = b; c }} }}"), format!("another_crate::p::own::{ata}"), ""),
+            (format!("mod own {{ pub fn {ata}(a: Pubkey, b: Pubkey) -> Pubkey {{ let mut c = b; c }} }}"), format!("another_crate::p::own::{ata}"), ""),
         ] {
             let called = if uses.starts_with("mod") { format!("own::{ata}") } else { ata.to_string() };
             becomes(&format!("{uses} {}", call(&called)), "", &format!("{uses} {} {more}", call(&found)));

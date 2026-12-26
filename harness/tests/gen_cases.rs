@@ -196,6 +196,297 @@ fn camel(s: &str) -> String {
     s.split('_').map(|p| p[..1].to_uppercase() + &p[1..]).collect()
 }
 
+/// control_flow: functions of the program, `if`, `match`, `let`, closures, enums.
+fn flow_cases() -> Vec<Case> {
+    let [who, owner, other] = [3, 200, 5].map(|b| Address::new_from_array([b; 32]));
+    let some = |x: Option<Vec<u8>>| x.map_or(vec![0], |x| [vec![1], x].concat());
+    let key = |k: Address| k.to_bytes().to_vec();
+    let state = |phase: u8, rule: &[u8], n: u64, cap: Option<u64>, next: Option<Address>| {
+        [&disc("account", "State"), &[phase][..], rule, &n.to_le_bytes(), &some(cap.map(|x| x.to_le_bytes().to_vec())), &some(next.map(key))].concat()
+    };
+    let (yes, no) = ("accepted", "Custom(2003)");
+    let (small, closed, no_key) = ("Custom(6000)", "Custom(6001)", "Custom(6002)");
+    let mut out = vec![];
+    let mut c = |name: &'static str, what: &'static str, args: Vec<u8>, list: Vec<One>, anchor: &'static str| {
+        out.push(Case { krate: "control_flow", ix: name, what, data: [disc("global", name), args].concat(), acc: Acc::Several(list), anchor, expect: Equal })
+    };
+    let args = |what: u8, n: u64| [&[what][..], &n.to_le_bytes()].concat();
+
+    let min = |x: u64| [&[1][..], &x.to_le_bytes()].concat();
+    let range = |lo: u16, hi: u64| [&[2][..], &lo.to_le_bytes(), &hi.to_le_bytes()].concat();
+    let only = |on: u8, k: Option<Address>| [vec![3, on], some(k.map(key))].concat();
+    let both = |phase: u8, x: u32| [&[4, phase][..], &x.to_le_bytes()].concat();
+    for (what, rule, n, anchor) in [
+        ("a rule without a value", vec![0], 0, yes),
+        ("Min(5), 5", min(5), 5, yes),
+        ("Min(5), 4", min(5), 4, no),
+        ("Range from 7, by its guard", range(7, 9), 9, yes),
+        ("Range from 7, not between", range(7, 9), 8, no),
+        ("Range 6..9, 6", range(6, 9), 6, yes),
+        ("Range 6..9, 8", range(6, 9), 8, yes),
+        ("Range 6..9, 9", range(6, 9), 9, no),
+        ("Range 6..9, 5", range(6, 9), 5, no),
+        ("Only, this key", only(1, Some(who)), 0, yes),
+        ("Only, another key", only(1, Some(owner)), 0, no),
+        ("Only, on without a key", only(1, None), 0, no),
+        ("Only, off without a key", only(0, None), 0, yes),
+        ("Only, off with this key", only(0, Some(who)), 0, no),
+        ("Both, 10", both(1, 10), 0, yes),
+        ("Both, 11", both(1, 11), 0, no),
+        ("Both, the last phase", both(2, 100), 0, yes),
+    ] {
+        c("go", what, args(0, n), vec![One::State(state(0, &rule, 0, None, None)), One::At(who), One::At(owner)], anchor);
+    }
+    // the phase, the state's own number, `cap`, `next`, and the arguments
+    type Go = (&'static str, u8, u8, u64, Option<u64>, Option<Address>, u64, &'static str);
+    let go: Vec<Go> = vec![
+        ("require!, too small", 1, 0, 0, Some(20), None, 3, small),
+        ("an early return", 1, 0, 0, Some(20), None, 50, no),
+        ("Ok(true)", 1, 0, 0, Some(20), None, 10, yes),
+        ("Ok(false)", 1, 0, 0, Some(20), None, 15, no),
+        ("a subtraction that overflows", 1, 0, 0, Some(20), None, 21, PANIC),
+        ("Err", 1, 2, 0, Some(20), None, 10, closed),
+        ("require! before Err", 1, 2, 0, Some(20), None, 3, small),
+        ("the return before Err", 1, 2, 0, Some(20), None, 50, no),
+        ("the subtraction before Err", 1, 2, 0, Some(20), None, 21, PANIC),
+        ("if, the option", 2, 0, 500, Some(20), None, 20, yes),
+        ("else if", 2, 0, 101, None, None, 100, yes),
+        ("else", 2, 0, 100, None, None, 3, yes),
+        ("else, another number", 2, 0, 100, None, None, 100, no),
+        ("matches!, the first", 3, 0, 0, None, None, 0, yes),
+        ("matches!, the second", 3, 1, 0, None, None, 0, yes),
+        ("matches!, neither", 3, 2, 0, None, None, 0, no),
+        ("match, the first arm", 4, 0, 0, None, None, 1, yes),
+        ("match, the second arm", 4, 1, 0, None, None, 10, yes),
+        ("match, the last arm", 4, 2, 0, None, None, 100, yes),
+        ("match, another arm", 4, 2, 0, None, None, 10, no),
+        ("let else, there", 5, 0, 0, None, Some(owner), 0, yes),
+        ("let else, not there", 5, 0, 0, None, None, 0, no),
+        ("a name of the function that is an account's", 6, 0, 0, None, None, 0, no),
+        ("a name of a closure that is an account's", 7, 0, 0, None, Some(owner), 0, yes),
+        ("the same, another key", 7, 0, 0, None, Some(who), 0, no),
+        ("the same, no key", 7, 0, 0, None, None, 0, no),
+        ("map_or, None", 8, 0, 0, None, None, 0, yes),
+        ("map_or, None and 1", 8, 0, 0, None, None, 1, no),
+        ("map_or, this key", 8, 0, 0, None, Some(who), 1, yes),
+        ("map_or, another key", 8, 0, 0, None, Some(owner), 0, no),
+        ("is_some_and", 9, 0, 0, None, Some(who), 0, yes),
+        ("is_none_or, the key", 9, 0, 0, None, Some(owner), 0, yes),
+        ("is_none_or, None", 9, 0, 0, None, None, 0, yes),
+        ("is_some_and and is_none_or, neither", 9, 0, 0, None, Some(other), 0, no),
+        ("map", 10, 0, 0, Some(4), None, 5, yes),
+        ("map, not applied", 10, 0, 0, Some(4), None, 4, no),
+        ("map, None", 10, 0, 0, None, None, 4, yes),
+        ("map, an addition that overflows", 10, 0, 0, Some(u64::MAX), None, 0, PANIC),
+        ("and_then", 11, 0, 0, Some(9), None, 4, yes),
+        ("and_then, None inside", 11, 0, 0, Some(4), None, 77, yes),
+        ("and_then, None", 11, 0, 0, None, None, 77, yes),
+        ("and_then, not the default", 11, 0, 0, Some(9), None, 77, no),
+        ("ok_or, None", 12, 0, 0, None, None, 0, no_key),
+        ("ok_or, this key", 12, 0, 0, None, Some(who), 0, yes),
+        ("ok_or, another key", 12, 0, 0, None, Some(owner), 0, no),
+        ("ok_or_else, None", 13, 0, 0, None, None, 0, no_key),
+        ("ok_or_else, the number", 13, 0, 0, Some(8), None, 8, yes),
+        ("ok_or_else, another number", 13, 0, 0, Some(8), None, 9, no),
+        ("a pair, odd", 14, 0, 9, None, None, 4, yes),
+        ("a pair, even", 14, 0, 8, None, None, 5, yes),
+        ("a pair, even without the 1", 14, 0, 8, None, None, 4, no),
+        ("match of a pair, both", 15, 0, 0, Some(7), None, 7, yes),
+        ("match of a pair, both and another number", 15, 0, 0, Some(7), None, 1, no),
+        ("match of a pair, None", 15, 0, 0, None, None, 0, yes),
+        ("match of a pair, None and another number", 15, 0, 0, None, None, 2, no),
+        ("match of a pair, the guard", 15, 1, 0, Some(11), None, 1, yes),
+        ("match of a pair, the guard and the last arm", 15, 1, 0, Some(11), None, 2, no),
+        ("match of a pair, not the guard", 15, 1, 0, Some(10), None, 2, yes),
+        ("match of a pair, the last arm", 15, 2, 0, None, None, 2, yes),
+        ("an enum as a number", 16, 1, 0, None, None, 1, yes),
+        ("an enum as a number, not the last", 16, 2, 0, None, None, 2, no),
+        ("match of a number, 0", 17, 1, 0, None, None, 0, yes),
+        ("match of a number, 1", 17, 1, 0, None, None, 1, yes),
+        ("match of a number, 2", 17, 0, 0, None, None, 2, yes),
+        ("match of a number, 2 in another phase", 17, 1, 0, None, None, 2, no),
+        ("match of a number, a constant", 17, 1, 0, None, None, 3, yes),
+        ("match of a number, a constant in another phase", 17, 0, 0, None, None, 3, no),
+        ("match of a number, 4", 17, 1, 0, None, None, 4, no),
+        ("matches! with a guard", 20, 0, 0, None, Some(who), 0, yes),
+        ("matches! with a guard, another key", 20, 0, 0, None, Some(owner), 0, no),
+        ("matches! with a guard, None", 20, 0, 0, None, None, 0, no),
+        ("== None or Some, None", 21, 0, 0, None, None, 1, yes),
+        ("== None or Some, not None", 21, 0, 0, None, Some(who), 1, no),
+        ("== None or Some, the key", 21, 0, 0, None, Some(who), 0, yes),
+        ("== None or Some, no key", 21, 0, 0, None, None, 0, no),
+        ("== None or Some, another key", 21, 0, 0, None, Some(owner), 0, no),
+        ("ok_or in a function, None", 22, 0, 0, None, None, 0, no_key),
+        ("ok_or in a function, this key", 22, 0, 0, None, Some(who), 0, yes),
+        ("a panic!, not reached", 24, 0, 0, None, None, 1, yes),
+        ("a panic!, not reached, another number", 24, 0, 0, None, None, 2, no),
+        ("a panic!", 24, 1, 0, None, None, 1, PANIC),
+        ("a u8 parameter, 0", 25, 0, 0, None, None, 0, no),
+        ("a u8 parameter, 200", 25, 0, 0, None, None, 2, yes),
+        ("a u8 parameter that overflows", 25, 0, 0, None, None, 3, PANIC),
+        ("map_or computes its default first", 26, 0, 0, Some(7), None, 7, PANIC),
+        ("map_or, the value", 26, 0, 5, Some(7), None, 7, yes),
+        ("map_or, the default", 26, 0, 5, None, None, 4, yes),
+        ("a name of a closure that is an argument's", 27, 0, 5, Some(5), None, 6, yes),
+        ("the same, another number", 27, 0, 6, Some(5), None, 5, no),
+    ];
+    for (what, w, phase, own, cap, next, n, anchor) in go {
+        c("go", what, args(w, n), vec![One::State(state(phase, &[0], own, cap, next)), One::At(who), One::At(owner)], anchor);
+    }
+    for (what, w, anchor) in [("the function's name, the same key", 6, yes), ("let else, the other key", 5, yes)] {
+        c("go", what, args(w, 0), vec![One::State(state(0, &[0], 0, None, None)), One::At(who), One::Same(1)], anchor);
+    }
+    for (what, w, rule, n, anchor) in [
+        ("== a variant without a value", 18, vec![0], 0, yes),
+        ("!= a variant without a value", 18, min(5), 1, yes),
+        ("== a variant without a value, another", 18, min(5), 0, no),
+        ("if let", 19, min(4), 4, yes),
+        ("if let, another number", 19, min(4), 9, no),
+        ("if let, else", 19, vec![0], 9, yes),
+        ("if let, else for a variant with a value", 19, range(4, 4), 4, no),
+        ("a return in a let, not taken", 23, min(4), 8, yes),
+        ("a return in a let, not taken, another number", 23, min(4), 1000, no),
+        ("a return in a let", 23, vec![0], 1000, yes),
+        ("a multiplication that overflows", 23, min(1 << 63), 0, PANIC),
+    ] {
+        c("go", what, args(w, n), vec![One::State(state(0, &rule, 0, None, None)), One::At(who), One::At(owner)], anchor);
+    }
+
+    let pool = |n: u64| One::State([&disc("account", "Pool"), &n.to_le_bytes()[..], &[1; 32]].concat());
+    c("pool", "a function of a zero-copy account", 6u64.to_le_bytes().to_vec(), vec![pool(7)], yes);
+    c("pool", "a function of a zero-copy account, not above", 7u64.to_le_bytes().to_vec(), vec![pool(7)], no);
+    c("pool", "a function of another account", 7u64.to_le_bytes().to_vec(), vec![One::State(state(0, &[0], 9, None, None))], "Custom(3002)");
+
+    let plain = |phase: u8, n: u64, next: Option<Address>| One::State(state(phase, &[0], n, None, next));
+    for (what, w, there, n, anchor) in [
+        ("map_or, no account", 0, None, 3, yes),
+        ("map_or, no account and another number", 0, None, 4, no),
+        ("map_or, an account", 0, Some((0, 9, None)), 4, yes),
+        ("map_or, an account with another number", 0, Some((0, 8, None)), 3, no),
+        ("match, an account", 1, Some((0, 101, None)), 100, yes),
+        ("match, an account in another phase", 1, Some((1, 101, None)), 100, no),
+        ("match, an account with another limit", 1, Some((0, 101, None)), 5, no),
+        ("match, no account", 1, None, 5, yes),
+        ("match, no account and another number", 1, None, 100, no),
+        ("if let, an account", 2, Some((0, 0, None)), 0, yes),
+        ("if let, an account with a key", 2, Some((0, 0, Some(other))), 9, no),
+        ("if let, no account", 2, None, 9, yes),
+        ("if let, no account and another number", 2, None, 0, no),
+        ("is_some_and, an account", 3, Some((0, 6, None)), 5, yes),
+        ("is_some_and, an account not above", 3, Some((0, 5, None)), 5, no),
+        ("is_some_and, no account", 3, None, 0, no),
+    ] {
+        c("maybe", what, args(w, n), vec![there.map_or(One::Absent, |(p, n, k)| plain(p, n, k)), plain(0, 9, None)], anchor);
+    }
+
+    let pid = Address::from_str(PID).unwrap();
+    let at = |phase: u8, k: Address| vec![b"at".to_vec(), vec![phase], key(k)];
+    let bump = |seeds: &[Vec<u8>]| vec![Address::find_program_address(&seeds.iter().map(|s| &s[..]).collect::<Vec<_>>(), &pid).1];
+    for (what, phase, n, next, seeds, to, anchor) in [
+        ("seeds and address, no key", 1, 6, None, at(1, who), who, yes),
+        ("seeds and address, a key", 2, 5, Some(other), at(2, other), other, yes),
+        ("seeds of another phase", 1, 6, None, at(2, who), who, "Custom(2006)"),
+        ("seeds of the other key", 1, 6, Some(other), at(1, who), who, "Custom(2006)"),
+        ("the address of the other branch", 1, 6, Some(other), at(1, other), other, small),
+        ("an error in the address", 1, 5, None, at(1, who), who, no_key),
+    ] {
+        c("address", what, bump(&seeds), vec![plain(phase, n, next), One::At(who), One::Pda(seeds, None), One::At(to)], anchor);
+    }
+    for (what, phase) in [("98 bytes", 0), ("108 bytes", 2)] {
+        c("make", what, vec![phase], vec![One::Pda(vec![b"new".to_vec()], None), One::Payer, One::System], yes);
+    }
+    out
+}
+
+/// number_fns: the methods of the integers, bit operations, ranges, elements.
+fn number_cases() -> Vec<Case> {
+    const MAX: u64 = u64::MAX;
+    let said = |s: String| -> &'static str { s.leak() };
+    let mut out = vec![];
+    // what each constraint compares `r` with, or the error
+    let value = |what: u8, a: u64, b: u64| -> Result<u64, &'static str> {
+        Ok(match what {
+            0 => a.min(b),
+            1 => a.max(b),
+            2 => (a as i64).min(b as i64) as u64,
+            3 => (a as i64).max(b as i64) as u64,
+            5 => a.saturating_sub(b),
+            6 => a.saturating_add(b),
+            7 => a.saturating_mul(b),
+            8 => (a as u32).saturating_sub(b as u32) as u64,
+            9 => (a as u32).saturating_add(b as u32) as u64,
+            10 => (a as u8).saturating_mul(b as u8) as u64,
+            11 => a.checked_add(b).unwrap_or(0),
+            12 => a.checked_sub(b).unwrap_or(0),
+            13 => a.checked_mul(b).unwrap_or(0),
+            14 => a.checked_div(b).unwrap_or(0),
+            15 => a.checked_rem(b).unwrap_or(0),
+            16 => (a as u16).checked_mul(b as u16).unwrap_or(0) as u64,
+            18 => return a.checked_sub(b).ok_or(PANIC),
+            19 => return a.checked_sub(b).ok_or("Custom(6001)"),
+            20 => return a.checked_add(b).ok_or("Custom(2003)"),
+            21 => u8::try_from(a).unwrap_or(9) as u64,
+            22 => return i64::try_from(a).map(|x| x as u64).map_err(|_| PANIC),
+            23 => return u32::try_from(a).map(|x| x as u64).map_err(|_| "Custom(6000)"),
+            25 => (a as u128 * b as u128 / 1_000).try_into().unwrap_or(0),
+            26 => a & b,
+            27 => a | b,
+            28 => a ^ b,
+            34 => return if a > 5 { a } else { b }.checked_add(1).ok_or(PANIC),
+            35 => (a % 10).min(b % 10) + 1,
+            _ => unreachable!(),
+        })
+    };
+    let mut c = |ix: &'static str, what: String, args: Vec<u8>, list: Vec<One>, anchor: &'static str| {
+        out.push(Case { krate: "number_fns", ix, what: said(what), data: [disc("global", ix), args].concat(), acc: Acc::Several(list), anchor, expect: Equal })
+    };
+    let go = |what: u8, a: u64, b: u64, r: u64| [&[what][..], &a.to_le_bytes(), &b.to_le_bytes(), &r.to_le_bytes()].concat();
+    let pairs = [(0, 0), (5, 9), (9, 5), (MAX, 1), (1, MAX), (1 << 32, 1 << 32), (MAX >> 32, (1 << 32) + 1), (1 << 63, 2), (300, 200), (16, 16), (255, 1), (65535, 2)];
+    for what in (0..=35).filter(|n| ![4, 17, 24, 29, 30, 31, 32, 33].contains(n)) {
+        for (i, (a, b)) in pairs.into_iter().enumerate() {
+            let (r, anchor) = value(what, a, b).map_or_else(|e| (0, e), |r| (r, "accepted"));
+            c("go", format!("{what}: {a} and {b}"), go(what, a, b, r), vec![One::Payer], anchor);
+            if i % 4 == 2 && anchor == "accepted" && !(what == 25 && a as u128 * b as u128 / 1_000 > MAX as u128) {
+                c("go", format!("{what}: {a} and {b}, one more"), go(what, a, b, r.wrapping_add(1)), vec![One::Payer], "Custom(2003)");
+            }
+        }
+    }
+    for (what, a, b, r, ok) in [
+        (4, 9, 9, 7, false), (4, 7, 9, 7, true), (4, 9, 5, 9, false), (4, 5, 7, 7, true),
+        (17, 200, 56, 0, true), (17, 200, 55, 0, false), (17, 256, 255, 0, false),
+        (24, 0x1ff, 4, 0xff, true), (24, 0x1ff, 3, 0xff, false), (24, 0x1ff, 4, 0x1ff, false),
+        (29, 80, 10, 10, true), (29, 87, 26, 10, true), (29, 80, 11, 10, false), (29, 88, 10, 10, false),
+        (30, 0xff, 1 << 31, 0xf8, true), (30, 0xff, 1 << 30, 0xf8, false), (30, 0xff, 1 << 31, 0x7f8, false), (30, 0x21, 3 << 31, 8, true),
+        (31, 1 << 40, 0, 0, true), (31, (1 << 40) + 4, 0, 0, false), (31, 1 << 39, 0, 0, false), (31, (1 << 40) + 3, 0, 0, true),
+        (32, 1, 5, 5, true), (32, 9, 5, 99, true), (32, 10, 5, 50, false), (32, 0, 5, 50, false), (32, 5, 5, 4, false), (32, 5, 5, 100, false),
+        (33, 9, 5, 1, true), (33, 9, 9, 1, false), (33, 1, 9, 1, false), (33, 1, 9, 0, true),
+    ] {
+        c("go", format!("{what}: {a}, {b} and {r}"), go(what, a, b, r), vec![One::Payer], if ok { "accepted" } else { "Custom(2003)" });
+    }
+
+    let [who, other] = [3, 5].map(|b| Address::new_from_array([b; 32]));
+    let vec = |x: Vec<Vec<u8>>| [(x.len() as u32).to_le_bytes().to_vec(), x.concat()].concat();
+    let state = |list: &[i32]| {
+        let arr = [1u16, 500, 65535].map(|x| x.to_le_bytes()).concat();
+        let list = vec(list.iter().map(|x| x.to_le_bytes().to_vec()).collect());
+        [disc("account", "State"), arr, vec![5; 32], vec![3; 32], vec![9, 8, 7, 255], list, vec(vec![vec![5; 32], vec![5; 32], vec![3; 32]]), vec(vec![vec![1], vec![0], vec![1]])].concat()
+    };
+    for (n, i, r, anchor) in [
+        (0, 0, 1, "accepted"), (0, 1, 500, "accepted"), (0, 2, 65535, "accepted"), (0, 2, 500, "Custom(2003)"), (0, 3, 0, PANIC), (0, MAX, 0, PANIC),
+        (1, 0, 65535, "accepted"), (1, 0, 1, "Custom(2003)"),
+        (2, 1, 0, "accepted"), (2, 0, 0, "Custom(2003)"), (2, 2, 0, PANIC),
+        (3, 0, 9, "accepted"), (3, 3, 255, "accepted"), (3, 3, 7, "Custom(2003)"), (3, 4, 0, PANIC),
+        (4, 0, -7, "accepted"), (4, 1, 1 << 30, "accepted"), (4, 1, -7, "Custom(2003)"), (4, 2, 0, PANIC), (4, 1 << 62, 0, PANIC),
+        (5, 2, 0, "accepted"), (5, 1, 0, "Custom(2003)"), (5, 3, 0, PANIC),
+        (6, 0, 0, "accepted"), (6, 1, 0, "Custom(2003)"), (6, 3, 0, PANIC),
+        (7, 0, 1 << 30, "accepted"), (7, 0, -7, "Custom(2003)"),
+    ] {
+        c("at", format!("element {i}, constraint {n}, {r}"), [&[n][..], &i.to_le_bytes(), &(r as i64).to_le_bytes()].concat(), vec![One::State(state(&[-7, 1 << 30])), One::At(who)], anchor);
+    }
+    c("at", "the last element of an empty vector".into(), [vec![7], vec![0; 16]].concat(), vec![One::State(state(&[])), One::At(other)], PANIC);
+    out
+}
+
 /// account_reads: sysvars, the fields of `AccountInfo`, options, what a mint and a token account hold.
 fn read_cases() -> Vec<Case> {
     let key = |k: &str| Address::from_str(k).unwrap();
@@ -1132,7 +1423,7 @@ fn cases() -> Vec<Case> {
         c("helper_args", "paths", "not over 5", ix("paths", &[]), Acc::State(n(4)), "Custom(2003)", Equal),
         c("helper_args", "paths", "over Self::MOST", ix("paths", &[]), Acc::State(n(12)), "Custom(2003)", Equal),
         c("helper_args", "paths", "Self::odd", ix("paths", &[]), Acc::State(n(7)), "Custom(2003)", Equal),
-        c("helper_names", "go", "6 > 5, where another `over` compares with 50", ix("go", &[]), Acc::State(n(6)), "accepted", Refused("over: a function whose body is not one expression")),
+        c("helper_names", "go", "6 > 5, where another `over` compares with 50", ix("go", &[]), Acc::State(n(6)), "accepted", Refused("over: declared several times with different values")),
         c("rust_sizes", "accounts", "15, 5 and 24 bytes", ix("accounts", &sizes(&[15, 5, 24])), any(), "accepted", Equal),
         c("rust_sizes", "accounts", "packed: not 24", ix("accounts", &sizes(&[24, 5, 24])), any(), "Custom(6000)", Equal),
         c("rust_sizes", "accounts", "packed inside: not 8", ix("accounts", &sizes(&[15, 8, 24])), any(), "Custom(6001)", Equal),
@@ -1212,7 +1503,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

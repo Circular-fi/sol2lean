@@ -1048,6 +1048,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "control_flow"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 1.2.2",
+ "bytemuck",
+]
+
+[[package]]
 name = "cpubits"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2008,6 +2016,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "number_fns"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 1.2.2",
 ]
 
 [[package]]
