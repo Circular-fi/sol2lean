@@ -54,6 +54,12 @@ class Refusals(unittest.TestCase):
             for lock in (None, v):
                 self.assertRaises(SystemExit, of, v, lock)
 
+    def test_no_instruction(self):
+        idl = {"name": "idl_write", "args": [], "accounts": "Go", "idl_variant": 2}
+        for ixs in ([], [idl]):  # Anchor's own do not make a program
+            self.refused("no instruction", program([], instructions=ixs).validate_lean)
+        self.assertIn("validateGo", program([]).validate_lean())
+
     def test_version_quirks(self):
         s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "n", "ty": "u64"}], "variants": None}
         for anchor, unique in (("0.30.1", 0), ("0.31.0", 1), ("0.31.3", 1), ("0.32.1", 1), ("1.0.0", 1), ("1.2.2", 1)):
@@ -911,9 +917,6 @@ class Refusals(unittest.TestCase):
         # past what Lean goes down by itself in one chain of `if`
         many = lambda n: with_features("1.2.2", instructions=[{"name": f"go{i}", "args": [], "accounts": "Go"} for i in range(n)]).entry_lean(False)
         self.assertEqual(["set_option maxRecDepth 8192 in" in many(n) for n in (10, 100)], [False, True])
-
-    def test_no_instruction(self):
-        self.refused("not a program", lambda: with_features("1.2.2", instructions=[]).validate_lean())
 
     def test_stack_first(self):
         # what is taken on the stack after four joins is taken at the top, each under a name of its own
