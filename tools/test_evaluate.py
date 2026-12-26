@@ -53,7 +53,8 @@ class Reading(unittest.TestCase):
 
 
 class Sandbox(unittest.TestCase):
-    """Each probe works outside (so it does test something) and fails inside."""
+    """Each probe works outside (so it does test something) and not inside. A write is judged by what
+    reaches the disk: under bwrap it may succeed, in a /tmp of the sandbox's own."""
 
     def setUp(self):
         self.assertNotEqual(sandbox.kind(), "none")
@@ -75,10 +76,14 @@ class Sandbox(unittest.TestCase):
         d = self.d
         self.assertEqual(self.sh(f"echo x > {d}/out/a && cat lean-toolchain"), 0)
         self.assertTrue(os.path.exists(f"{d}/out/a"))
-        for probe in (f"cat {d}/secret/key", f"ls {d}/secret", f"echo x > {d}/b", f"echo x > {d}/in/c", f"cat {ROOT}/README.md",
+        for probe in (f"cat {d}/secret/key", f"ls {d}/secret", f"cat {ROOT}/README.md",
                       f"ln -s {d}/secret/key {d}/out/l$$ && cat {d}/out/l$$"):
             self.assertEqual(self.outside(probe), 0, probe)
             self.assertNotEqual(self.sh(probe), 0, probe)
+        for f in (f"{d}/b", f"{d}/in/c", f"{d}/secret/key"):
+            self.assertEqual(self.outside(f"echo outside > {f}"), 0, f)
+            self.sh(f"echo inside > {f}; rm -f {f}")
+            self.assertEqual(read(f), "outside\n", f)
 
     def test_network(self):
         with socket.create_server(("127.0.0.1", 0)) as s:
@@ -98,7 +103,6 @@ class Sandbox(unittest.TestCase):
         write(f, f'#eval IO.println "ran"\n#eval IO.FS.writeFile "{self.d}/pwned" "x"\n')
         r = sandbox.run(["lean", f], os.path.dirname(f), read=[os.path.dirname(f)])
         self.assertIn("ran", r.stdout)
-        self.assertNotEqual(r.returncode, 0)
         self.assertFalse(os.path.exists(f"{self.d}/pwned"))
 
 

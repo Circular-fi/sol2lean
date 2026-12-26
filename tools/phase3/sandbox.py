@@ -95,7 +95,8 @@ def build(ws, lean_svm, mod, elf):
         os.symlink(os.path.realpath(lean_svm), os.path.join(copy, "vendor", "lean-svm"))
         there = os.path.join(copy, "ports")
         shutil.copytree(ports, there, symlinks=True)
-        r = run(["lake", "build", f"Gen.{mod}.Program"], there, read=[there, lean_svm], write=[os.path.join(there, ".lake")])
+        # (all of `copy`: Lake goes through its link to lean-svm, and under bwrap only these paths exist)
+        r = run(["lake", "build", f"Gen.{mod}.Program"], there, read=[copy, lean_svm], write=[os.path.join(there, ".lake")])
         if r.returncode:
             return "the handlers do not compile:\n" + errors(r.stdout)
         for d in ("lib/lean", "ir"):
