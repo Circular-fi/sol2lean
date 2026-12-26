@@ -10,7 +10,8 @@ a hole instead: a function to write by hand in `Holes.lean`, which returns `fals
 ## Constructs
 
 Each has a small program in `gen/cases`, built with Anchor and translated. `scripts/gen-cases.sh` sends both the same
-transactions and compares the results, the accounts, the events and the return data: 4,058 transactions, no difference.
+transactions and compares the results, the accounts, the events and the return data: 68 programs, 4,052 transactions,
+no difference. 6 other programs hold what the generator must refuse.
 
 It then changes a transaction that Anchor accepts, for each instruction and each set of accounts, without knowing the program:
 each account (not signing, read-only, another one, elsewhere, another owner, less rent, fewer bytes) and each byte of the

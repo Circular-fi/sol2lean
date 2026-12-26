@@ -7,9 +7,9 @@ original.
 sol2lean is not a transpiler. It generates the Anchor layer of a program from its source:
 dispatch, argument decoding, account validation, Borsh records, `exit`, events and Anchor's IDL
 instructions. Part of the generated checks come with machine-checked theorems on what they
-enforce. The instruction bodies are the only part left to write, by hand or by an agent. A port
-is accepted when its ELF does what the original ELF does on the same transactions, compared byte
-for byte:
+enforce. The instruction bodies are left to write, by hand or by an agent, with the few constraints
+the generator cannot translate, which it lists. A port is accepted when its ELF does what the
+original ELF does on the same transactions, compared byte for byte:
 
 - results and errors;
 - every account;
@@ -38,6 +38,7 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
 | 1c | Optional backend: recent transactions on their exact mainnet state ([Circular Replay](https://docs.circular.fi/v2/replay)), no history and no replay-context rule | a lending protocol (Anchor 1.1.2): its 76 most recent transactions, every snapshot checked against the chain (signatures, balances, clock, bytecode); 76/76 reproduced, with every loaded account ending as recorded; its generated skeleton equal on 76/76 and 8 380 variants ([report](docs/circular/REPORT.md)) |
 | 2 | Generate the Anchor layer from the source, with proofs | 7 programs, 3 Anchor versions, no hand-written constraint; 312 of 367 check removals are caught by the differential, the other 55 checks cannot fail; theorems for 34 of 94 field-constraint functions ([report](docs/phase2/REPORT.md)) |
 | 2b | A codegen profile for Anchor 0.27–0.29, from anchor-syn 0.29's sources | Aquadoge presale (deployed, Anchor 0.29.0): the generated skeleton matches the deployed ELF on all 1 206 mainnet transactions and 31 873 variants, no divergence (3 774 known `rust-heap` gaps); anchor-vault built with 0.29: 40/40 steps, 694 variants, skeleton and whole program. Also fixes 0.30's short-instruction error ([report](docs/phase2/REPORT.md#anchor-029-and-02x-profiles)) |
+| 2c | Translate what published programs use, or refuse it by name; a small program for each construct, built with Anchor and compared | of 261 published Anchor programs, 195 are accepted and compile to an ELF, not compared with the deployed ones; 68 small programs equal on 4 052 transactions and 100 889 variants, but for known `rust-heap` gaps, and 6 refused as expected ([coverage](docs/COVERAGE.md)) |
 | 3 | Agents write the handlers, gated by lean-svm and the differential | 5/5 programs accepted with no human edit ([report](docs/phase3/REPORT.md)) |
 | 3b | Blind trial: a deployed program nobody had ported, its history as the only oracle | truth-net (Anchor 0.30.1): 6/6 agent runs equal to the deployed ELF, each leaving the program's 152 accounts identical to mainnet; the 3 isolated runs passed on their first gate run, ~7 min each ([report](docs/blind/REPORT.md)). Trial 2, orrery (Anchor 1.2.0) and ncn-snapshot (0.31.1): 6/6 runs equal on 214/214 and 4 462/4 473 transactions (11 `cu-budget` spam), every owned account identical to mainnet ([report](docs/blind/REPORT-2.md)). Trial 3, walien-pool (Anchor 0.32.1, Orca Whirlpools math, Token-2022): 3/3 runs equal on 731/738 transactions (7 `cu-budget`), 1 272 accounts identical to mainnet; its history runs 4 of its 12 instructions, and one run's first passing version had a bug in the other 8 ([report](docs/blind/REPORT-3.md)). Trial 4, bootstrap-bond (Anchor 0.31.1, upgraded during its history, its first version rebuilt from the loader's writes): 3/3 runs equal on 117/129 transactions (12 `cu-budget`) on their first gate run, 113 accounts identical to mainnet; the new 256-bit library (`Sol2Lean.U256`) used by all three ([report](docs/blind/REPORT-4.md)). Trial 5, holderscan-dca (Anchor 1.0.0, in use during the trial): the 1.x profile first corrected for 1.0–1.2.1, including a `Program<System>` difference no changelog mentions; 3/3 runs equal on 3 101/3 114 transactions (13 `cu-budget`) on their first gate run, 146 accounts identical to the mainnet snapshot ([report](docs/blind/REPORT-5.md)) |
 | 3c | Calls the history never made: built from the model and the replayed state, steered by the original's own errors, no code per program | the 16 blind-trial ports equal to the deployed ELF on every call (1 764 to 3 475 per port), and the Serum multisig's port (Anchor 0.14, 1 305); 25 of the 26 instructions the trials' histories never run succeed; 9 of the 11 bugs put in those instructions are found, though each passes the whole history, and 5 of the 7 phase-1 mutants the multisig's history misses. Frozen before trial 3, it reached 1 of walien-pool's 8; improved on that program, it reaches all 8 and finds the bug the gate missed. Frozen before trial 4, it made `set_pause` succeed on bootstrap-bond, not `claim_rewards`; improved on that program, it runs `claim_rewards` and finds the 3 bugs put into it. Frozen before trial 5, it made holderscan-dca's 3 never-run instructions succeed, and found 2 of the 4 bugs put into them blind ([report](docs/explore/REPORT.md)) |
@@ -116,7 +117,7 @@ export CIRCULAR_API_KEY=…            # keep it out of the repository and of sh
 ./sol2lean check <name> --backend circular --recent 20
 ```
 
-Supported programs, today:
+Supported programs, today ([construct by construct](docs/COVERAGE.md)):
 
 - Anchor 0.14, 0.27–0.29, 0.30–0.32 and 1.0–1.2.2 (the version the `Cargo.lock` pins); 0.15–0.26
   and later 1.x are refused until compared, and so is a lock that pairs `anchor-lang` with an
@@ -154,8 +155,8 @@ scripts/blind-ports.sh       # the agents' ports of the blind trials: whole hist
 `cargo test --test keccak_probe` (in `harness/`) checks the Keccak syscall of the lean-svm patch
 against Rust. Build the probe first, as its header says. `cargo test --test token_state` checks
 the token state the replay synthesizes against the token programs. `.github/workflows/ci.yml`
-runs setup, `verify.sh`, phases 0–2 and these tests on every push, offline: the captures are
-versioned.
+runs setup, `verify.sh`, phases 0–2, the generator's cases, the evaluator's tests, the blind trials'
+ports, the explorer and these tests on every push, offline: the captures are versioned.
 
 ## Layout
 
@@ -163,7 +164,7 @@ versioned.
 |---|---|
 | `gen/` | `s2l-model`: Anchor crate → JSON model, with Anchor's own parsers (`anchor-syn` 1.2.2 for 0.27 and later; 0.14.0 vendored). `gen/anchor-idl/` holds Anchor's IDL instructions (0.27–0.32) as a model; `gen/cases/`, one small Anchor program per construct, with its ELF |
 | `tools/s2l_gen.py` | model → Lean: types, validation, proofs, IDL instructions, skeleton, program; per-version profiles (0.14, 0.27–0.29, 0.30–0.32, 1.0–1.2.2; 0.15–0.26 are refused) |
-| `ports/Sol2Lean/` | the Lean library: Anchor checks and errors, Borsh, CPIs, PDAs, rent, checked and `i64` arithmetic, IEEE `f64`, `msg!` formatting |
+| `ports/Sol2Lean/` | the Lean library: Anchor checks and errors, Borsh, CPIs, PDAs, rent, integer arithmetic up to 256 bits, IEEE `f64`, `msg!` formatting |
 | `ports/Gen/` | generated ports, with their `Handlers.lean` |
 | `ports/Ports/` | phase-0 hand ports |
 | `harness/` | LiteSVM differential runners: `s2l-diff` (scenarios), `s2l-replay` (mainnet history, replay-context rules, token state, adversarial variants, skeleton mode, final state), `s2l-circular` (Circular Replay snapshots: exact state, post state of every loaded account) |
@@ -249,12 +250,20 @@ Research code; nothing produced here is audited.
   as deployed on the recorded state; no oracle- or AMM-reading program has been validated with
   it yet.
 
+## Next
+
+1. Compare generated programs with more deployed ones: most of the 195 accepted programs only compile so far.
+2. The command line: clear errors, and every refusal of a program at once instead of the first.
+3. Upgrade a program in place on devnet, from Anchor to its port, with its accounts and clients kept.
+4. A newer lean-svm. The first trial stopped on code it refuses, while its handling of the stack is changing.
+5. More proofs: 123 of the 373 field-constraint functions of the ports have a theorem, and no handler has one.
+
 ## Related work
 
 - **[lean-svm](https://github.com/aeyakovenko/lean-svm)** (Anatoly Yakovenko): the Lean 4 → sBPF
   compiler sol2lean targets, pinned as a submodule (`a49cc65`). sol2lean carries a patch adding six
-  syscalls (Keccak, PDAs, `sol_log_data`, logs over buffers, `abort`), ready to propose upstream
-  (`vendor/upstream-pr/`); the Rent sysvar is upstream's.
+  syscalls (Keccak, PDAs, `sol_log_data`, logs over buffers, `abort`). Upstream has since added
+  Keccak and the PDAs; the Rent sysvar was already there.
 - **[percolator-lean](https://github.com/aeyakovenko/percolator-lean)**: a perpetuals DEX written
   directly in Lean on lean-svm, with machine-checked invariants. It writes *new* programs in Lean;
   sol2lean moves programs *already deployed* in Rust/Anchor, and checks them against the
