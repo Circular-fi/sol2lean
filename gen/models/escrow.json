@@ -1,6 +1,7 @@
 {
   "anchor": "1.2.1",
   "anchor_lock": "1.2.2",
+  "overflow_checks": true,
   "parser": "anchor-syn 1.2.2",
   "name": "escrow",
   "program_id": "3o3jk7aj2aGCGsbChkgeNdHcBmeEmGA7BtpnTXdVSgtr",
@@ -610,5 +611,17 @@
       "body": "transfer_tokens (& ctx . accounts . taker_token_account_b , & ctx . accounts . maker_token_account_b , & ctx . accounts . offer . token_b_wanted_amount , & ctx . accounts . token_mint_b , & ctx . accounts . taker , & ctx . accounts . token_program ,)"
     }
   },
+  "modules": [
+    "constants",
+    "error",
+    "escrow",
+    "instructions",
+    "make_offer",
+    "offer",
+    "refund_offer",
+    "shared",
+    "state",
+    "take_offer"
+  ],
   "logs": []
 }

@@ -94,7 +94,11 @@ abbrev walkBytes : UInt64 := 32 + 8 * 24
   let idx ← loadU64 w 16
   SolanaM.require (idx < (← loadU64 w 0)) Err.notEnoughAccountKeys
   let d ← loadU8 cur 0
-  let acc ← if d == ABI.nonDupMarker then pure cur else loadU64 (w + 32) (d.toUInt64 * 8)
+  let acc ← if d == ABI.nonDupMarker then do
+      -- the length `resize` measures growth from: Rust's entrypoint notes it in the header's padding
+      storeU32 cur ABI.accOrigDataLenOffset (← loadU32 cur ABI.accDataLenOffset)
+      pure cur
+    else loadU64 (w + 32) (d.toUInt64 * 8)
   storeU64 (w + 32) (idx * 8) acc
   let nxt ← AccountView.nextCursor cur
   storeU64 w 8 nxt
@@ -127,6 +131,11 @@ abbrev walkBytes : UInt64 := 32 + 8 * 24
 
 /-- Little-endian `u64` of the first 8 bytes of instruction data (callers check `len ≥ 8`). -/
 @[inline] def ixDisc (ix : LeanSVM.ByteSlice) : SolanaM UInt64 := loadU64 ix.ptr 0
+
+/-- `data.starts_with(tag)`, for a tag of 8 bytes. -/
+@[noinline] def ixStartsWith (ix : LeanSVM.ByteSlice) (tag : UInt64) : SolanaM Bool := do
+  if ix.len < 8 then return false
+  return (← ixDisc ix) == tag
 
 /-- Anchor's IDL instruction tag (`anchor_lang::idl::IDL_IX_TAG`, LE). -/
 abbrev idlIxTag : UInt64 := 0x0a69e9a778bcf440

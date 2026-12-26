@@ -1,0 +1,416 @@
+//! What the generator does with each construct of `gen/cases`: the same transaction on the ELF
+//! Anchor builds (A, `gen/cases/elf`) and on the generated program (B). Build side B first:
+//!   scripts/gen-cases.sh
+//! Compared: the result, the instruction the dispatch logs, the data of the CPIs, the return data,
+//! and the accounts afterwards.
+//! A construct is translated (`Equal`), or refused: by an `Unsupported` or as a hole (`Refused`).
+//! `Gap` is a construct the generator still gets wrong without saying so. Any change of a case,
+//! for better or worse, fails the test until its expectation here is updated.
+use {
+    litesvm::LiteSVM,
+    serde_json::Value,
+    sha2::{Digest, Sha256},
+    solana_account::Account,
+    solana_address::Address,
+    solana_instruction::{AccountMeta, Instruction},
+    solana_keypair::Keypair,
+    solana_signer::Signer,
+    solana_transaction::Transaction,
+    std::{path::PathBuf, str::FromStr},
+};
+
+const PID: &str = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap";
+const TOKEN: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[allow(dead_code)]
+enum Expect {
+    Equal,
+    Gap,
+    /// the reason the generator gives contains this text
+    Refused(&'static str),
+}
+use Expect::*;
+
+/// The instruction's accounts: one, but for the variants that say otherwise.
+enum Acc {
+    Nothing,
+    /// owned by the program, at any address
+    State(Vec<u8>),
+    ReadOnly(Vec<u8>),
+    /// owned by the program, at the PDA of one seed
+    Pda(Vec<u8>, Vec<u8>),
+    Unsigned,
+    Payer,
+    Key(&'static str),
+    /// the same state account twice, then the payer and the System program
+    Twice(Vec<u8>),
+    /// the PDA of one seed, not created without data, then the payer and the System program
+    Init(&'static [u8], Option<Vec<u8>>),
+    /// the payer, an account (`None`: the program's event authority) and a program
+    Event(Option<&'static str>, &'static str),
+}
+
+struct Case {
+    krate: &'static str,
+    /// the instruction (snake case), as `Report.json` names it once camel-cased
+    ix: &'static str,
+    what: &'static str,
+    data: Vec<u8>,
+    acc: Acc,
+    /// the result on Anchor's ELF, so that a case cannot stop testing what it says
+    anchor: &'static str,
+    expect: Expect,
+}
+
+fn disc(ns: &str, name: &str) -> Vec<u8> {
+    Sha256::digest(format!("{ns}:{name}"))[..8].to_vec()
+}
+
+/// The result, and what else must not differ: the `Instruction: …` log, the data of the CPIs, the
+/// return data, the accounts afterwards.
+fn run(elf: &[u8], c: &Case) -> (String, Value) {
+    let pid = Address::from_str(PID).unwrap();
+    let mut svm = LiteSVM::new();
+    svm.add_program(pid, elf).unwrap();
+    let payer = Keypair::new();
+    svm.airdrop(&payer.pubkey(), 1_000_000_000).unwrap();
+    let k = Address::new_unique();
+    let mut state = |k: Address, data: &[u8]| {
+        let lamports = svm.minimum_balance_for_rent_exemption(data.len()).max(10_000_000);
+        svm.set_account(k, Account { lamports, data: data.to_vec(), owner: pid, executable: false, rent_epoch: u64::MAX }).unwrap();
+        k
+    };
+    let accounts = match &c.acc {
+        Acc::Nothing => vec![],
+        Acc::State(d) => vec![AccountMeta::new(state(k, d), false)],
+        Acc::ReadOnly(d) => vec![AccountMeta::new_readonly(state(k, d), false)],
+        Acc::Pda(seed, d) => vec![AccountMeta::new(state(Address::find_program_address(&[seed], &pid).0, d), false)],
+        Acc::Unsigned => vec![AccountMeta::new_readonly(k, false)],
+        Acc::Payer => vec![AccountMeta::new(payer.pubkey(), true)],
+        Acc::Key(s) => vec![AccountMeta::new_readonly(Address::from_str(s).unwrap(), false)],
+        Acc::Twice(d) => {
+            let s = AccountMeta::new(state(k, d), false);
+            vec![s.clone(), s, AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::default(), false)]
+        }
+        Acc::Init(seed, d) => {
+            let pda = Address::find_program_address(&[seed], &pid).0;
+            if let Some(d) = d {
+                state(pda, d);
+            }
+            vec![AccountMeta::new(pda, false), AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::default(), false)]
+        }
+        Acc::Event(authority, program) => {
+            let authority = authority.map_or(Address::find_program_address(&[b"__event_authority"], &pid).0, |k| Address::from_str(k).unwrap());
+            vec![AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(authority, false), AccountMeta::new_readonly(Address::from_str(program).unwrap(), false)]
+        }
+    };
+    let keys: Vec<_> = accounts.iter().map(|m| m.pubkey).collect();
+    let ix = Instruction { program_id: pid, accounts, data: c.data.clone() };
+    let tx = Transaction::new_signed_with_payer(&[ix], Some(&payer.pubkey()), &[&payer], svm.latest_blockhash());
+    let (result, meta) = match svm.send_transaction(tx) {
+        Ok(m) => ("accepted".into(), m),
+        Err(f) => {
+            let e = format!("{:?}", f.err);
+            (e.strip_prefix("InstructionError(0, ").and_then(|x| x.strip_suffix(')')).unwrap_or(&e).to_string(), f.meta)
+        }
+    };
+    let cpis: Vec<_> = meta.inner_instructions.iter().flatten().map(|i| i.instruction.data.clone()).collect();
+    let ran = meta.logs.iter().find(|l| l.starts_with("Program log: Instruction: "));
+    let after: Vec<_> = keys.iter().map(|k| svm.get_account(k).map(|a| (a.lamports, a.owner.to_string(), a.data))).collect();
+    (result, serde_json::json!([ran, cpis, meta.return_data.data, after]))
+}
+
+fn camel(s: &str) -> String {
+    s.split('_').map(|p| p[..1].to_uppercase() + &p[1..]).collect()
+}
+
+fn cases() -> Vec<Case> {
+    let s = |fields: &[&[u8]]| [disc("account", "S"), fields.concat()].concat();
+    let n = |v: u64| s(&[&v.to_le_bytes()]);
+    let ix = |name: &str, args: &[u8]| [disc("global", name), args.to_vec()].concat();
+    let arith = |balance: u64, div: u64, small: u8| Acc::State(s(&[&balance.to_le_bytes(), &div.to_le_bytes(), &[small]]));
+    let one = 1u64.to_le_bytes();
+    let two64 = (1u128 << 64).to_le_bytes();
+    let big = |v: u128| s(&[&v.to_le_bytes()]);
+    let w = |v: u16| s(&[&v.to_le_bytes()]);
+    let space = |n: u32| [&n.to_le_bytes()[..], &vec![0; n as usize]].concat();
+    let c = |krate, ix, what, data, acc, anchor, expect| Case { krate, ix, what, data, acc, anchor, expect };
+    const PANIC: &str = "ProgramFailedToComplete";
+    let pid = Address::from_str(PID).unwrap();
+    let event_tag = 0x1d9acb512ea545e4u64.to_le_bytes().to_vec();
+    vec![
+        c("checked_arith", "sub", "500 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), arith(500, 1, 1), "accepted", Equal),
+        c("checked_arith", "sub", "50 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), arith(50, 1, 1), "Custom(2003)", Equal),
+        c("checked_arith", "sub", "0 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), arith(0, 1, 1), PANIC, Equal),
+        c("checked_arith", "add", "u64::MAX + 1 <= 1000", ix("add", &1u64.to_le_bytes()), arith(u64::MAX, 1, 1), PANIC, Equal),
+        c("checked_arith", "add", "999 + 1 <= 1000", ix("add", &1u64.to_le_bytes()), arith(999, 1, 1), "accepted", Equal),
+        c("checked_arith", "div", "7 / 0 == 0", ix("div", &[]), arith(7, 0, 1), PANIC, Equal),
+        c("checked_arith", "div", "7 / 9 == 0", ix("div", &[]), arith(7, 9, 1), "accepted", Equal),
+        c("checked_arith", "rem", "7 % 0 == 1", ix("rem", &[]), arith(7, 0, 1), PANIC, Equal),
+        c("checked_arith", "rem", "7 % 3 == 1", ix("rem", &[]), arith(7, 3, 1), "accepted", Equal),
+        c("checked_arith", "mul", "10 * 10 < 1000", ix("mul", &[]), arith(10, 10, 1), "accepted", Equal),
+        c("checked_arith", "mul", "2^32 * 2^32 < 1000", ix("mul", &[]), arith(1 << 32, 1 << 32, 1), PANIC, Equal),
+        c("checked_arith", "small", "255u8 + 1 > 0", ix("small", &[]), arith(7, 1, 255), PANIC, Equal),
+        c("checked_arith", "small", "254u8 + 1 > 0", ix("small", &[]), arith(7, 1, 254), "accepted", Equal),
+        c("checked_arith", "small_sub", "0u8 - 1 < 10", ix("small_sub", &[]), arith(7, 1, 0), PANIC, Equal),
+        c("checked_arith", "small_sub", "5u8 - 1 < 10", ix("small_sub", &[]), arith(7, 1, 5), "accepted", Equal),
+        c("checked_arith", "small_mul", "16u8 * 16 < 200", ix("small_mul", &[]), arith(7, 1, 16), PANIC, Equal),
+        c("checked_arith", "small_mul", "15u8 * 15 < 200", ix("small_mul", &[]), arith(7, 1, 15), "Custom(2003)", Equal),
+        c("checked_arith", "small_mul", "14u8 * 14 < 200", ix("small_mul", &[]), arith(7, 1, 14), "accepted", Equal),
+        c("checked_arith", "guarded", "0 != 0 && 7 / 0 > 1", ix("guarded", &[]), arith(7, 0, 1), "Custom(2003)", Equal),
+        c("checked_arith", "guarded", "2 != 0 && 7 / 2 > 1", ix("guarded", &[]), arith(7, 2, 1), "accepted", Equal),
+        c("checked_arith", "either", "0 == 0 || 7 / 0 > 1", ix("either", &[]), arith(7, 0, 1), "accepted", Equal),
+        c("checked_arith", "either", "7 == 0 || 7 / 7 > 1", ix("either", &[]), arith(7, 7, 1), "Custom(2003)", Equal),
+        c("checked_arith", "chain", "10 - 5 * 2 + 1 > 0", ix("chain", &5u64.to_le_bytes()), arith(10, 1, 1), "accepted", Equal),
+        c("checked_arith", "chain", "9 - 5 * 2 + 1 > 0", ix("chain", &5u64.to_le_bytes()), arith(9, 1, 1), PANIC, Equal),
+        c("checked_arith", "chain", "9 - 2^63 * 2 + 1 > 0", ix("chain", &(1u64 << 63).to_le_bytes()), arith(9, 1, 1), PANIC, Equal),
+        c("wrapping_arith", "sub", "0 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "add", "u64::MAX + 1 <= 1000", ix("add", &1u64.to_le_bytes()), Acc::State(s(&[&(u64::MAX).to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "mul", "2^32 * 2^32 < 1000", ix("mul", &[]), Acc::State(s(&[&(1u64 << 32).to_le_bytes(), &(1u64 << 32).to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "div", "7 / 0 == 0", ix("div", &[]), Acc::State(s(&[&7u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), PANIC, Equal),
+        c("wrapping_arith", "small_add", "255u8 + 1 > 0", ix("small_add", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &255u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wrapping_arith", "small_add", "254u8 + 1 > 0", ix("small_add", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &254u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "small_sub", "0u8 - 1 < 10", ix("small_sub", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wrapping_arith", "small_mul", "16u8 * 16 < 200", ix("small_mul", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &16u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "signed", "i64::MIN - 1 < 0", ix("signed", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &i64::MIN.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wrapping_arith", "signed", "-5 - 1 < 0", ix("signed", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &(-5i64).to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "signed_small", "2^14 * 2 < 0 in i16", ix("signed_small", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &16384i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "signed_small", "5 * 2 < 0", ix("signed_small", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &5i16.to_le_bytes(), &0i16.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wrapping_arith", "signed_div", "i16::MIN / -1 < 0", ix("signed_div", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &i16::MIN.to_le_bytes(), &(-1i16).to_le_bytes()])), PANIC, Equal),
+        c("wrapping_arith", "signed_div", "-7 / 2 < 0", ix("signed_div", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &(-7i16).to_le_bytes(), &2i16.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "field", "6 > 5", ix("field", &[]), Acc::State(s(&[&6u128.to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "field", "2^64 > 5", ix("field", &[]), Acc::State(s(&[&(1u128 << 64).to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "field", "5 > 5", ix("field", &[]), Acc::State(s(&[&5u128.to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wide_ints", "arg", "2^64 == 0", ix("arg", &(1u128 << 64).to_le_bytes()), Acc::State(s(&[&0u128.to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wide_ints", "arg", "0 == 0", ix("arg", &0u128.to_le_bytes()), Acc::State(s(&[&0u128.to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "at_most", "2^64 <= 2^64 + 1", ix("at_most", &[]), Acc::State(s(&[&(1u128 << 64).to_le_bytes(), &((1u128 << 64) + 1).to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "at_most", "2^64 + 1 <= 2^64", ix("at_most", &[]), Acc::State(s(&[&((1u128 << 64) + 1).to_le_bytes(), &(1u128 << 64).to_le_bytes(), &0i128.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wide_ints", "at_most", "2^64 <= 2^64", ix("at_most", &[]), Acc::State(s(&[&(1u128 << 64).to_le_bytes(), &(1u128 << 64).to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "at_most", "2^64 <= 5", ix("at_most", &[]), Acc::State(s(&[&(1u128 << 64).to_le_bytes(), &5u128.to_le_bytes(), &0i128.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wide_ints", "max", "u128::MAX != u128::MAX", ix("max", &[]), Acc::State(s(&[&(u128::MAX).to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wide_ints", "max", "u64::MAX != u128::MAX", ix("max", &[]), Acc::State(s(&[&((1u128 << 64) - 1).to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "literal", "10^23 < 10^23", ix("literal", &[]), Acc::State(s(&[&(10u128.pow(23)).to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "Custom(2003)", Equal),
+        c("wide_ints", "literal", "10^23 - 1 < 10^23", ix("literal", &[]), Acc::State(s(&[&(10u128.pow(23) - 1).to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "add", "u64::MAX + 1 > 5", ix("add", &[]), Acc::State(s(&[&((1u128 << 64) - 1).to_le_bytes(), &1u128.to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "add", "u128::MAX + 1 > 5", ix("add", &[]), Acc::State(s(&[&(u128::MAX).to_le_bytes(), &1u128.to_le_bytes(), &0i128.to_le_bytes()])), PANIC, Equal),
+        c("wide_ints", "sub", "2^64 - 1 > 5", ix("sub", &[]), Acc::State(s(&[&(1u128 << 64).to_le_bytes(), &1u128.to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "sub", "0 - 1 > 5", ix("sub", &[]), Acc::State(s(&[&0u128.to_le_bytes(), &1u128.to_le_bytes(), &0i128.to_le_bytes()])), PANIC, Equal),
+        c("wide_ints", "mul", "2^64 * 2 > 5", ix("mul", &[]), Acc::State(s(&[&(1u128 << 64).to_le_bytes(), &2u128.to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "mul", "2^64 * 2^64 > 5", ix("mul", &[]), Acc::State(s(&[&(1u128 << 64).to_le_bytes(), &(1u128 << 64).to_le_bytes(), &0i128.to_le_bytes()])), PANIC, Equal),
+        c("wide_ints", "div", "2^65 / 2^64 == 2", ix("div", &[]), Acc::State(s(&[&(1u128 << 65).to_le_bytes(), &(1u128 << 64).to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "div", "1 / 0 == 2", ix("div", &[]), Acc::State(s(&[&1u128.to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), PANIC, Equal),
+        c("wide_ints", "rem", "(3 * 2^64 + 1) % 2^64 == 1", ix("rem", &[]), Acc::State(s(&[&((3u128 << 64) + 1).to_le_bytes(), &(1u128 << 64).to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "rem", "1 % 0 == 1", ix("rem", &[]), Acc::State(s(&[&1u128.to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), PANIC, Equal),
+        c("wide_ints", "signed", "-4 > -5", ix("signed", &[]), Acc::State(s(&[&0u128.to_le_bytes(), &0u128.to_le_bytes(), &(-4i128).to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "signed", "-5 > -5", ix("signed", &[]), Acc::State(s(&[&0u128.to_le_bytes(), &0u128.to_le_bytes(), &(-5i128).to_le_bytes()])), "Custom(2003)", Equal),
+        c("wide_ints", "signed", "-2^64 > -5", ix("signed", &[]), Acc::State(s(&[&0u128.to_le_bytes(), &0u128.to_le_bytes(), &(-(1i128 << 64)).to_le_bytes()])), "Custom(2003)", Equal),
+        c("wide_ints", "signed", "2^64 > -5", ix("signed", &[]), Acc::State(s(&[&0u128.to_le_bytes(), &0u128.to_le_bytes(), &(1i128 << 64).to_le_bytes()])), "accepted", Equal),
+        c("wide_ints", "seed", "16 bytes", ix("seed", &[]), Acc::State(s(&[&0u128.to_le_bytes(), &0u128.to_le_bytes(), &0i128.to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "positive", "1 > 0", ix("positive", &[]), Acc::State(s(&[&(1i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "positive", "-1 > 0", ix("positive", &[]), Acc::State(s(&[&(-1i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "above", "-5 >= -5", ix("above", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-5i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "above", "-6 >= -5", ix("above", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-6i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "above", "3 >= -5", ix("above", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(3i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "below", "-443630 < -443636 + 10", ix("below", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-443630i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "below", "0 < -443636 + 10", ix("below", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "equal", "-1 == -1", ix("equal", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-1i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "equal", "1 == -1", ix("equal", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(1i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "sub", "1 - 2 < 0", ix("sub", &(2i64).to_le_bytes()), Acc::State(s(&[&(1i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "sub", "i64::MIN - 1 < 0", ix("sub", &(1i64).to_le_bytes()), Acc::State(s(&[&i64::MIN.to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "sub", "i64::MAX - -1 < 0", ix("sub", &(-1i64).to_le_bytes()), Acc::State(s(&[&i64::MAX.to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "add", "i32::MAX + 1 > 0", ix("add", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &i32::MAX.to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "add", "-5 + 1 > 0", ix("add", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-5i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "add", "0 + 1 > 0", ix("add", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "mul", "-3 * -4 > 0", ix("mul", &(-4i64).to_le_bytes()), Acc::State(s(&[&(-3i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "mul", "3 * -4 > 0", ix("mul", &(-4i64).to_le_bytes()), Acc::State(s(&[&(3i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "mul", "i64::MIN * -1 > 0", ix("mul", &(-1i64).to_le_bytes()), Acc::State(s(&[&i64::MIN.to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "mul", "-1 * i64::MIN > 0", ix("mul", &i64::MIN.to_le_bytes()), Acc::State(s(&[&(-1i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "mul", "2^32 * 2^31 > 0", ix("mul", &(1i64 << 31).to_le_bytes()), Acc::State(s(&[&(1i64 << 32).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "mul", "0 * -4 > 0", ix("mul", &(-4i64).to_le_bytes()), Acc::State(s(&[&(0i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "small_mul", "50000 * 50000 > 0", ix("small_mul", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(50000i32).to_le_bytes(), &(50000i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "small_mul", "-2 * -2 > 0", ix("small_mul", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-2i32).to_le_bytes(), &(-2i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "div", "-7 / 3 == -2", ix("div", &(3i64).to_le_bytes()), Acc::State(s(&[&(-7i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "div", "-7 / 0 == -2", ix("div", &(0i64).to_le_bytes()), Acc::State(s(&[&(-7i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "div", "i64::MIN / -1 == -2", ix("div", &(-1i64).to_le_bytes()), Acc::State(s(&[&i64::MIN.to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "rem", "-7 % 3 == -1", ix("rem", &(3i64).to_le_bytes()), Acc::State(s(&[&(-7i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "rem", "7 % 3 == -1", ix("rem", &(3i64).to_le_bytes()), Acc::State(s(&[&(7i64).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "rem", "i64::MIN % -1 == -1", ix("rem", &(-1i64).to_le_bytes()), Acc::State(s(&[&i64::MIN.to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "small_div", "-7 / 3 == -2", ix("small_div", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-7i32).to_le_bytes(), &(3i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "small_div", "i32::MIN / -1 == -2", ix("small_div", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &i32::MIN.to_le_bytes(), &(-1i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "small_div", "-7 / 0 == -2", ix("small_div", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-7i32).to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "small_rem", "-7 % 3 == -1", ix("small_rem", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-7i32).to_le_bytes(), &(3i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "small_rem", "i32::MIN % -1 == -1", ix("small_rem", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &i32::MIN.to_le_bytes(), &(-1i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "neg", "-(-1) > 0", ix("neg", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(-1i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("signed_ints", "neg", "-(1) > 0", ix("neg", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &(1i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "neg", "-i32::MIN > 0", ix("neg", &[]), Acc::State(s(&[&(0i64).to_le_bytes(), &i32::MIN.to_le_bytes(), &(0i32).to_le_bytes()])), PANIC, Equal),
+        c("signed_ints", "min", "i64::MIN > i64::MIN", ix("min", &[]), Acc::State(s(&[&i64::MIN.to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "Custom(2003)", Equal),
+        c("signed_ints", "min", "i64::MIN + 1 > i64::MIN", ix("min", &[]), Acc::State(s(&[&(i64::MIN + 1).to_le_bytes(), &(0i32).to_le_bytes(), &(0i32).to_le_bytes()])), "accepted", Equal),
+        c("radix_literals", "hex", "255 == 0xff", ix("hex", &[]), Acc::State(n(255)), "accepted", Equal),
+        c("radix_literals", "hex", "254 == 0xff", ix("hex", &[]), Acc::State(n(254)), "Custom(2003)", Equal),
+        c("radix_literals", "bin", "3 == 0b11", ix("bin", &[]), Acc::State(n(3)), "accepted", Equal),
+        c("seed_u128", "go", "seed 7u128", ix("go", &[]), Acc::Pda(7u128.to_le_bytes().to_vec(), big(7)), "accepted", Equal),
+        c("seed_u128", "go", "seed 2^64", ix("go", &[]), Acc::Pda(two64.to_vec(), big(1 << 64)), "accepted", Equal),
+        c("seed_width", "constant", "seed of a u16 constant", ix("constant", &[]), Acc::Pda(7u16.to_le_bytes().to_vec(), w(1)), "accepted", Equal),
+        c("seed_width", "sum", "seed of a u16 sum", ix("sum", &[]), Acc::Pda(2u16.to_le_bytes().to_vec(), w(1)), "accepted", Equal),
+        c("seed_width", "literal", "seed 1u8", ix("literal", &[]), Acc::Pda(vec![1], w(1)), "accepted", Equal),
+        c("instruction_args", "go", "(a, b) = (1, 2), read as (b)", ix("go", &[one, 2u64.to_le_bytes()].concat()), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_args", "go", "(a, b) = (2, 1), read as (b)", ix("go", &[2u64.to_le_bytes(), one].concat()), Acc::State(n(5)), "Custom(2003)", Equal),
+        c("primitive_consts", "go", "7 < u64::MAX, MAX = 5", ix("go", &[]), Acc::State(n(7)), "accepted", Equal),
+        c("primitive_consts", "go", "u64::MAX < u64::MAX", ix("go", &[]), Acc::State(n(u64::MAX)), "Custom(2003)", Equal),
+        c("module_consts", "go", "500 > a::FEE", ix("go", &[]), Acc::State(n(500)), "accepted", Equal),
+        c("module_consts", "go", "50 > a::FEE (100), b::FEE = 1", ix("go", &[]), Acc::State(n(50)), "Custom(2003)", Equal),
+        c("error_enums", "go", "ErrA::Small, not ErrB::Small", ix("go", &[]), Acc::State(n(0)), "Custom(6000)", Equal),
+        c("error_offset", "go", "offset 500", ix("go", &[]), Acc::State(n(0)), "Custom(501)", Equal),
+        c("float_order", "go", "-1.0 > 1.0", ix("go", &[]), Acc::State(s(&[&(-1f64).to_le_bytes(), &1f64.to_le_bytes()])), "Custom(2003)", Refused("a value of type f64")),
+        c("tuple_field", "go", "((1, 2), 3): n == 3", ix("go", &[]), Acc::State(s(&[&one, &2u64.to_le_bytes(), &3u64.to_le_bytes()])), "accepted", Refused("type (u64 , u64)")),
+        c("mut_error", "go", "writable", ix("go", &[]), Acc::State(n(5)), "accepted", Equal),
+        c("mut_error", "go", "read-only", ix("go", &[]), Acc::ReadOnly(n(5)), "Custom(6000)", Equal),
+        c("signer_error", "go", "a signer", ix("go", &[]), Acc::Payer, "accepted", Equal),
+        c("signer_error", "go", "not a signer", ix("go", &[]), Acc::Unsigned, "Custom(6000)", Equal),
+        c("event_cpi", "go", "an event", ix("go", &[]), Acc::Event(None, PID), "accepted", Equal),
+        c("event_cpi", "go", "event accounts missing", ix("go", &[]), Acc::Payer, "Custom(3005)", Equal),
+        c("event_cpi", "go", "another authority", ix("go", &[]), Acc::Event(Some(TOKEN), PID), "Custom(2012)", Equal),
+        c("event_cpi", "go", "another program", ix("go", &[]), Acc::Event(None, TOKEN), "MissingAccount", Equal),
+        c("event_cpi", "plain", "no event", ix("plain", &[]), Acc::Payer, "accepted", Equal),
+        c("event_cpi", "go", "the event tag, no account", event_tag.clone(), Acc::Nothing, "NotEnoughAccountKeys", Equal),
+        c("event_cpi", "go", "the event tag, not a signer", event_tag.clone(), Acc::Unsigned, "Custom(2002)", Equal),
+        c("event_cpi", "go", "the event tag, another signer", event_tag.clone(), Acc::Payer, "Custom(2006)", Equal),
+        c("cfg_const", "go", "500 > FEE", ix("go", &[]), Acc::State(n(500)), "accepted", Equal),
+        c("cfg_const", "go", "50 > FEE (100), 1 under devnet", ix("go", &[]), Acc::State(n(50)), "Custom(2003)", Equal),
+        c("cfg_instruction", "hidden", "instruction compiled out", ix("hidden", &[]), Acc::State(n(5)), "Custom(101)", Equal),
+        c("cfg_items", "field", "a record field left out: n == 7", ix("field", &[]), Acc::State(n(7)), "accepted", Equal),
+        c("cfg_items", "account", "an account left out", ix("account", &[]), Acc::State(n(7)), "accepted", Equal),
+        c("cfg_items", "attribute", "7 < TOP (10)", ix("attribute", &[]), Acc::State(n(7)), "accepted", Equal),
+        c("cfg_items", "attribute", "50 < TOP (10), 1000 elsewhere", ix("attribute", &[]), Acc::State(n(50)), "Custom(2003)", Equal),
+        c("cfg_items", "helper", "floor() (8) < 9", ix("helper", &[]), Acc::State(n(9)), "accepted", Equal),
+        c("cfg_items", "helper", "floor() (8) < 5, 0 under devnet", ix("helper", &[]), Acc::State(n(5)), "Custom(2003)", Equal),
+        c("fallback", "go", "the instruction", ix("go", &[]), Acc::State(n(5)), "accepted", Equal),
+        c("fallback", "go", "unknown instruction", vec![9; 8], Acc::State(n(5)), "accepted", Equal),
+        c("fallback", "go", "unknown instruction, no account", vec![9; 8], Acc::Nothing, "Custom(6000)", Equal),
+        c("fallback", "go", "3 bytes", vec![9; 3], Acc::State(n(5)), "Custom(6001)", Equal),
+        c("fallback", "go", "no data", vec![], Acc::State(n(5)), "accepted", Equal),
+        c("fallback", "go", "the event tag", [&event_tag[..], &[1]].concat(), Acc::State(n(5)), "Custom(1500)", Equal),
+        c("custom_interface", "go", "the Token program", ix("go", &[]), Acc::Key(TOKEN), "Custom(3008)", Refused("Interface<OracleInterface>")),
+        c("imported_names", "go", "3 < 10240, and a::MAX_… = 1", ix("go", &[]), Acc::State(s(&[&3u32.to_le_bytes(), b"abc"])), "accepted", Refused("also imported from another crate")),
+        c("zero_copy", "zeroed", "an AccountLoader", ix("zeroed", &[]), Acc::State(vec![0; 24]), "accepted", Refused("AccountLoader<Z>")),
+        c("no_log_ix_name", "go", "no log of the instruction", ix("go", &[]), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_names", "createATA", "logged as CreateAta", ix("createATA", &[]), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_names", "swapV2_EXACT", "logged as SwapV2Exact", ix("swapV2_EXACT", &[]), Acc::State(n(5)), "accepted", Equal),
+        c("key_field", "field", "s.key: the field, this program's id", ix("field", &[]), Acc::State(s(&[pid.as_ref()])), "accepted", Equal),
+        c("key_field", "field", "s.key: another key", ix("field", &[]), Acc::State(s(&[&[1; 32]])), "Custom(2003)", Equal),
+        c("key_field", "seed", "the field as a seed", ix("seed", &[]), Acc::Pda(vec![1; 32], s(&[&[1; 32]])), "accepted", Equal),
+        c("key_field", "info", "to_account_info().key", ix("info", &[]), Acc::State(s(&[&[1; 32]])), "accepted", Equal),
+        c("seed_length", "given", "33 bytes, bump = s.bump", ix("given", &space(33)), Acc::State(s(&[&[255]])), "Custom(2006)", Equal),
+        c("seed_length", "given", "32 bytes, bump = s.bump", ix("given", &space(32)), Acc::State(s(&[&[255]])), "Custom(2006)", Equal),
+        c("seed_length", "found", "33 bytes, bump", ix("found", &space(33)), Acc::State(s(&[&[255]])), PANIC, Equal),
+        c("return_data", "next", "Result<u64>", ix("next", &[]), Acc::State(n(5)), "accepted", Equal),
+        c("return_data", "echo", "a struct, None", ix("echo", &space(3)), Acc::State(n(0)), "accepted", Equal),
+        c("return_data", "echo", "a struct, Some(7), empty Vec", ix("echo", &space(0)), Acc::State(n(1)), "accepted", Equal),
+        c("return_data", "echo", "1024 bytes", ix("echo", &space(985)), Acc::State(n(1)), "accepted", Equal),
+        c("return_data", "echo", "1025 bytes: too many", ix("echo", &space(986)), Acc::State(n(1)), PANIC, Equal),
+        c("float_nan", "go", "infinities", ix("go", &f32::INFINITY.to_le_bytes()), Acc::State(s(&[&f64::NEG_INFINITY.to_le_bytes(), &[1], &f32::NEG_INFINITY.to_le_bytes(), &[1, 0, 0, 0, 1, 0, 0, 0]])), "accepted", Equal),
+        c("float_nan", "go", "NaN field", ix("go", &[0; 4]), Acc::State(s(&[&f64::NAN.to_le_bytes(), &[0; 5]])), "Custom(3003)", Equal),
+        c("float_nan", "go", "smallest negative NaN", ix("go", &[0; 4]), Acc::State(s(&[&0xfff0000000000001u64.to_le_bytes(), &[0; 5]])), "Custom(3003)", Equal),
+        c("float_nan", "go", "Some(NaN)", ix("go", &[0; 4]), Acc::State(s(&[&[0; 8], &[1], &f32::NAN.to_le_bytes(), &[0; 4]])), "Custom(3003)", Equal),
+        c("float_nan", "go", "NaN in a vector's second value", ix("go", &[0; 4]), Acc::State(s(&[&[0; 9], &[2, 0, 0, 0, 0, 0, 0, 0], &f32::NAN.to_le_bytes()])), "Custom(3003)", Equal),
+        c("float_nan", "go", "NaN argument", ix("go", &f32::NAN.to_le_bytes()), Acc::State(s(&[&[0; 13]])), "Custom(102)", Equal),
+        c("float_nan", "put", "the handler writes 1.5", ix("put", &1.5f64.to_le_bytes()), Acc::State(s(&[&[0; 13]])), "accepted", Equal),
+        c("float_nan", "put", "the handler writes a NaN", ix("put", &f64::NAN.to_le_bytes()), Acc::State(s(&[&[0; 13]])), "Custom(3004)", Equal),
+        c("float_nan", "log", "1.5 in an event", ix("log", &1.5f64.to_le_bytes()), Acc::State(s(&[&[0; 13]])), "accepted", Equal),
+        c("float_nan", "log", "NaN in an event", ix("log", &f64::NAN.to_le_bytes()), Acc::State(s(&[&[0; 13]])), PANIC, Equal),
+        c("float_nan", "get", "returns 1.5", ix("get", &1.5f64.to_le_bytes()), Acc::State(s(&[&[0; 13]])), "accepted", Equal),
+        c("float_nan", "get", "returns a NaN", ix("get", &f64::NAN.to_le_bytes()), Acc::State(s(&[&[0; 13]])), PANIC, Equal),
+        c("legacy_idl", "go", "an IDL instruction", [&0x0a69e9a778bcf440u64.to_le_bytes()[..], &[0]].concat(), Acc::Payer, "Custom(102)", Refused("#[program (legacy_idl)]")),
+        c("helper_args", "go", "KEY1 == KEY2 in a helper", ix("go", &[]), Acc::State(n(1)), "Custom(2003)", Equal),
+        c("instruction_discriminator", "go", "[7]", vec![7], Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "hidden", "[7, 1], after [7]", vec![7, 1], Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "go", "no data", vec![], Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "single", "0x0b and a u64", [&[11][..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "single", "0x0b and 7 bytes", vec![11, 5, 0, 0, 0, 0, 0, 0], Acc::State(n(5)), "Custom(102)", Equal),
+        c("instruction_discriminator", "pair", "[9]", vec![9], Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "pair", "[9, 1]", vec![9, 1], Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "eight", "[8; 8] and a u64", [&[8; 8][..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "eight", "[8; 7]", vec![8; 7], Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "long", "10 bytes and a u64", [&b"settle\n\0it"[..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "long", "another last byte", [&b"settle\n\0is"[..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "long", "9 of 10 bytes", b"settle\n\0i".to_vec(), Acc::State(n(5)), "Custom(101)", Equal),
+        c("instruction_discriminator", "plain", "the hash", ix("plain", &5u64.to_le_bytes()), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "plain", "another argument", ix("plain", &6u64.to_le_bytes()), Acc::State(n(5)), "Custom(2003)", Equal),
+        c("instruction_discriminator", "plain", "the event tag", event_tag, Acc::State(n(5)), "Custom(1500)", Equal),
+        c("account_discriminator", "go", "[1] and a u64", ix("go", &[]), Acc::State([&[1][..], &5u64.to_le_bytes()].concat()), "accepted", Equal),
+        c("account_discriminator", "go", "[2] and a u64", ix("go", &[]), Acc::State([&[2][..], &5u64.to_le_bytes()].concat()), "Custom(3002)", Equal),
+        c("account_discriminator", "go", "no data", ix("go", &[]), Acc::State(vec![]), "Custom(3001)", Equal),
+        c("account_discriminator", "go", "[1] and 7 bytes", ix("go", &[]), Acc::State(vec![1; 8]), "Custom(3003)", Equal),
+        c("account_discriminator", "long", "12 bytes and a u64", ix("long", &[]), Acc::State([&b"a longer tag"[..], &5u64.to_le_bytes()].concat()), "accepted", Equal),
+        c("account_discriminator", "long", "another last byte", ix("long", &[]), Acc::State([&b"a longer tax"[..], &5u64.to_le_bytes()].concat()), "Custom(3002)", Equal),
+        c("account_discriminator", "long", "11 bytes", ix("long", &[]), Acc::State(b"a longer ta".to_vec()), "Custom(3001)", Equal),
+        c("account_discriminator", "fresh", "zero, 9 bytes", ix("fresh", &[]), Acc::State(vec![0; 9]), "accepted", Equal),
+        c("account_discriminator", "fresh", "0 and a u64", ix("fresh", &[]), Acc::State([&[0][..], &5u64.to_le_bytes()].concat()), "accepted", Equal),
+        c("account_discriminator", "fresh", "[1] and a u64", ix("fresh", &[]), Acc::State([&[1][..], &5u64.to_le_bytes()].concat()), "Custom(2013)", Equal),
+        c("account_discriminator", "fresh", "no data", ix("fresh", &[]), Acc::State(vec![]), "Custom(3003)", Equal),
+        c("account_discriminator", "fresh", "zero, 8 bytes", ix("fresh", &[]), Acc::State(vec![0; 8]), "Custom(3003)", Equal),
+        c("account_discriminator", "fresh_long", "zero, 20 bytes", ix("fresh_long", &[]), Acc::State(vec![0; 20]), "accepted", Equal),
+        c("account_discriminator", "fresh_long", "the 12th byte set", ix("fresh_long", &[]), Acc::State([vec![0; 11], vec![1; 9]].concat()), "Custom(2013)", Equal),
+        c("account_discriminator", "fresh_long", "zero, 11 bytes", ix("fresh_long", &[]), Acc::State(vec![0; 11]), "Custom(3003)", Equal),
+        c("account_discriminator", "create", "init, 20 bytes", ix("create", &[]), Acc::Init(b"new", None), "accepted", Equal),
+        c("account_discriminator", "ensure", "init_if_needed, new", ix("ensure", &[]), Acc::Init(b"new", None), "accepted", Equal),
+        c("account_discriminator", "ensure", "init_if_needed, there", ix("ensure", &[]), Acc::Init(b"new", Some([&[1][..], &5u64.to_le_bytes()].concat())), "accepted", Equal),
+        c("account_discriminator", "ensure", "init_if_needed, another type", ix("ensure", &[]), Acc::Init(b"new", Some([&[2][..], &5u64.to_le_bytes()].concat())), "Custom(3002)", Equal),
+        c("init_space", "create", "space 16", ix("create", &space(16)), Acc::Init(b"new", None), "accepted", Equal),
+        c("init_space", "create", "space 15", ix("create", &space(15)), Acc::Init(b"new", None), "Custom(3003)", Equal),
+        c("init_space", "create", "space 8", ix("create", &space(8)), Acc::Init(b"new", None), "Custom(3003)", Equal),
+        c("init_space", "create", "space 7", ix("create", &space(7)), Acc::Init(b"new", None), PANIC, Equal),
+        c("init_space", "create", "space 0", ix("create", &space(0)), Acc::Init(b"new", None), PANIC, Equal),
+        c("init_space", "ensure", "init_if_needed, space 7", ix("ensure", &space(7)), Acc::Init(b"new", None), PANIC, Equal),
+        c("init_space", "ensure", "7 bytes there", ix("ensure", &space(7)), Acc::Init(b"new", Some(vec![0; 7])), "Custom(3001)", Equal),
+        c("init_space", "long", "12-byte tag, space 11", ix("long", &space(11)), Acc::Init(b"new", None), PANIC, Equal),
+        c("init_space", "long", "12-byte tag, space 12", ix("long", &space(12)), Acc::Init(b"new", None), "Custom(3003)", Equal),
+        c("byte_escapes", "go", "seed [0, 49, 50, 1, 97]", ix("go", &[]), Acc::Pda(vec![0, b'1', b'2', 1, b'a'], n(1)), "accepted", Equal),
+        c("double_realloc", "go", "one account resized twice", ix("go", &[]), Acc::Twice(n(1)), "Custom(3017)", Equal),
+        c("double_realloc", "go", "the first realloc changes nothing", ix("go", &[]), Acc::Twice([n(1), vec![0; 8]].concat()), "accepted", Equal),
+        c("realloc_large", "go", "10 400 bytes, 100 more", ix("go", &[]), Acc::Init(b"any", Some([n(1), vec![0; 10_400 - 16]].concat())), "accepted", Equal),
+        c("realloc_large", "go", "the most one instruction adds", ix("go", &[]), Acc::Init(b"any", Some([n(1), vec![0; 260 - 16]].concat())), "accepted", Equal),
+        c("realloc_large", "go", "one byte beyond that", ix("go", &[]), Acc::Init(b"any", Some([n(1), vec![0; 259 - 16]].concat())), "Custom(3016)", Equal),
+        c("realloc_large", "go", "20 000 bytes, fewer", ix("go", &[]), Acc::Init(b"any", Some([n(1), vec![0; 20_000 - 16]].concat())), "accepted", Equal),
+    ]
+}
+
+#[test]
+fn every_construct_is_translated_or_refused_as_expected() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
+    let work = std::env::var("S2L_WORK").map(PathBuf::from).unwrap_or_else(|_| {
+        let cache = std::env::var("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap()).join(".cache"));
+        cache.join("sol2lean")
+    });
+    let lean = work.join("gen-cases");
+    let (mut wrong, mut gaps, cases) = (vec![], 0, cases());
+    for c in &cases {
+        let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
+        let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {
+            let r: Value = serde_json::from_slice(&std::fs::read(lean.join(format!("{}.json", c.krate))).expect("run scripts/gen-cases.sh first")).unwrap();
+            let hole = r["holes"].as_array().unwrap().iter().find(|h| h["instruction"] == camel(c.ix).as_str())?;
+            Some(format!("hole: {}", hole["why"].as_str().unwrap()))
+        });
+        let (got, b) = match &refusal {
+            Some(why) => (matches!(c.expect, Refused(x) if why.contains(x)), format!("refused: {}", why.trim())),
+            None => {
+                let (mut b, b_rest) = run(&std::fs::read(lean.join(format!("{}.so", c.krate))).unwrap(), c);
+                if a == b && a_rest != b_rest {
+                    b = format!("{b}, but {b_rest} instead of {a_rest}");
+                }
+                (c.expect == if a == b { Equal } else { Gap }, b)
+            }
+        };
+        gaps += (c.expect == Gap) as u32;
+        let line = format!("{:<26} {:<32} A {a:<24} B {b}", c.krate, c.what);
+        println!("{} {line}", if got { "as expected" } else { "CHANGED    " });
+        if a != c.anchor {
+            wrong.push(format!("{line}\n    Anchor's ELF was expected to give {}", c.anchor));
+        } else if !got {
+            wrong.push(format!("{line}\n    expected {:?}", c.expect));
+        }
+    }
+    println!("{} cases, {gaps} known gaps", cases.len());
+    assert!(wrong.is_empty(), "update the expectations if the change is intended:\n{}", wrong.join("\n"));
+}

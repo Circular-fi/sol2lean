@@ -27,7 +27,7 @@ fi
 mkdir -p programs/elf/gen docs/phase2/runs
 "$S2L_GEN_TARGET/release/s2l-model" programs/anchor-vault-029 -o "$S2L_WORK/anchor-vault-029.json"
 python3 -I tools/s2l_gen.py "$S2L_WORK/anchor-vault-029.json" "$MOD"
-sed "s/Gen\.AnchorVault\b/Gen.$MOD/g" ports/Gen/AnchorVault/Handlers.lean > "ports/Gen/$MOD/Handlers.lean"
+sed "s/Gen\.AnchorVault/Gen.$MOD/g" ports/Gen/AnchorVault/Handlers.lean > "ports/Gen/$MOD/Handlers.lean"
 (cd ports && lake build "Gen.$MOD.Proofs" "Gen.$MOD.Skeleton" "Gen.$MOD.Program" 2>&1 \
   | grep -E "error|warning: declaration uses 'sorry'" && exit 1 || true)
 (cd ports && lake exe lean-svm build "Gen.$MOD.Skeleton" "Gen.$MOD.Skeleton.entrypoint" -o ../programs/elf/gen/anchor-vault-029.skeleton.so | grep "ELF .so size")
@@ -42,5 +42,8 @@ for rent in default mainnet; do
   echo "   skeleton + handlers ($rent rent):"
   "$CARGO_TARGET_DIR/debug/s2l-diff" anchor-vault "$ORIG" programs/elf/gen/anchor-vault-029.so --rent "$rent" \
     --variants-all --json "docs/phase2/runs/anchor-vault-029.full.$rent-rent.json" | grep -E "steps match|DIVERGE" | sed 's/^/   /' || status=1
+  echo "   IDL instructions ($rent rent):"
+  "$CARGO_TARGET_DIR/debug/s2l-diff" anchor-idl "$ORIG" programs/elf/gen/anchor-vault-029.so --rent "$rent" \
+    --variants-all --json "docs/phase2/runs/anchor-vault-029.idl.$rent-rent.json" | grep -E "steps match|DIVERGE" | sed 's/^/   /' || status=1
 done
 exit $status

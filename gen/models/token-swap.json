@@ -1,6 +1,7 @@
 {
   "anchor": "1.2.1",
   "anchor_lock": "1.2.2",
+  "overflow_checks": true,
   "parser": "anchor-syn 1.2.2",
   "name": "swap_example",
   "program_id": "UPxp2moQFWsGqfFd3ynqG2W9mj9CTjH68NN2bYUAqV1",
@@ -1342,6 +1343,18 @@
       "body": "instructions :: withdraw_liquidity (ctx , amount)"
     }
   },
+  "modules": [
+    "constants",
+    "create_amm",
+    "create_pool",
+    "deposit_liquidity",
+    "errors",
+    "instructions",
+    "state",
+    "swap_exact_tokens_for_tokens",
+    "swap_example",
+    "withdraw_liquidity"
+  ],
   "logs": [
     "Traded {} tokens ({} after fees) for {}"
   ]

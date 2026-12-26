@@ -175,6 +175,24 @@ abbrev i64Min : UInt64 := 0x8000000000000000
   if divFailsI64 a b then rustPanic
   return remTruncI64 a b
 
+/-- `a * b` (i64): panics on signed overflow (dividing the product back does not give `b`). -/
+@[noinline] def mulChkI64 (a b : UInt64) : SolanaM UInt64 := do
+  let r := a * b
+  if a != 0 && (divFailsI64 r a || divTruncI64 r a != b) then rustPanic
+  return r
+
+/-! ### Narrower signed types, held sign-extended to 64 bits -/
+
+/-- The low `bits` bits of `v` (`i8`: 8, `i16`: 16, `i32`: 32) sign-extended to 64. -/
+@[inline] def signExt (bits v : UInt64) : UInt64 :=
+  let sign := (1 : UInt64) <<< (bits - 1)
+  ((v &&& (sign + sign - 1)) ^^^ sign) - sign
+
+/-- `v` if it is a value of the `bits`-bit signed type: panics otherwise, as an overflow does. -/
+@[noinline] def fitChkI (bits v : UInt64) : SolanaM UInt64 := do
+  if signExt bits v != v then rustPanic
+  return v
+
 /-- `a.checked_div(b).ok_or(err)?` (i64): `err` on a zero divisor or `i64::MIN / -1`. -/
 @[noinline] def divOrI64 (a b err : UInt64) : SolanaM UInt64 := do
   SolanaM.require (!divFailsI64 a b) err

@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Unit tests of tools/s2l_gen.py: what it refuses and what it still translates.
+Run: python3 -I tools/test_s2l_gen.py. The constructs themselves are compared with Anchor's
+ELFs by scripts/gen-cases.sh."""
+import os, re, sys, unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, least, log_name, num_cell, parse_ty, profile_of
+
+PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
+
+
+def lower(expr, fields="n: u64, k: u8, w: u16, d: i64, big: u128, f: f64, v: Vec < u8 >", pre=None, **model):
+    """`expr` as a constraint on an account record `s` with these fields."""
+    fs = [dict(zip(("name", "ty"), x.strip().split(": "))) for x in fields.split(",")]
+    g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {},
+             "types": [{"name": "S", "attr": "account", "init_space": True, "fields": fs, "variants": None}], **model}, "T")
+    env = {"accounts": {"s": "a0"}, "records": {"s": ("S", 8)}, "args": {}, "fields": []}
+    return g.lower(Parser(expr).parse(), env, [] if pre is None else pre, want="bool")[0]
+
+
+def program(fields, anchor="1.2.2", said=False, option=None, types=()):
+    """A program with one instruction, whose accounts are these: name, kind, inner type, constraints."""
+    fields = [{"name": n, "kind": k, "inner": i, "boxed": False, "optional": False, "constraints": cs} for n, k, i, *cs in fields]
+    return Gen({"anchor": anchor, "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": list(types), "event_cpi": said,
+                "accounts": {"Go": {"ix_args": None, "fields": fields}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}]}, "T", event_cpi=option)
+
+
+def with_features(anchor, *features, **model):
+    """An empty program built with these features of its own."""
+    return Gen({"anchor": anchor, "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": [], "event_cpi": False,
+                "features": features, "accounts": {"Go": {"ix_args": None, "fields": []}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}], **model}, "T")
+
+
+def event_cpi(*a, **k):
+    """`#[event_cpi]` on an empty accounts struct."""
+    address = {"kind": "address", "address": "crate :: EVENT_AUTHORITY_AND_BUMP . 0", "error": None}
+    return program([("event_authority", "UncheckedAccount", None, address), ("program", "UncheckedAccount", None)], *a, **k)
+
+
+class Refusals(unittest.TestCase):
+    def refused(self, reason, f, *a, **k):
+        with self.assertRaises(Unsupported) as e:
+            f(*a, **k)
+        self.assertIn(reason, str(e.exception))
+
+    def test_versions(self):
+        of = lambda v, lock=None: profile_of(anchor_of({"anchor": v, "anchor_lock": lock}))
+        self.assertEqual(of("1.0.0"), "1.2")
+        self.assertEqual(of("1", "1.2.2"), "1.2")
+        for v in ("1.3.0", "1.2.3", "2.0.0", "0.26.0"):  # with or without a lock
+            for lock in (None, v):
+                self.assertRaises(SystemExit, of, v, lock)
+
+    def test_version_quirks(self):
+        s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "n", "ty": "u64"}], "variants": None}
+        for anchor, unique in (("0.30.1", 0), ("0.31.0", 1), ("0.31.3", 1), ("0.32.1", 1), ("1.0.0", 1), ("1.2.2", 1)):
+            g = program([(x, "Account", "S", {"kind": "zeroed"}, {"kind": "mut", "error": None}) for x in "ab"], anchor, types=[s])
+            self.assertEqual(sum("requireA (!(← pubkeyEq" in x and "constraintZero" in x for x in g.validate_lean().split("\n")), unique, anchor)
+
+    def test_least(self):
+        for x, n in (("7", 7), ("(8 + 73)", 81), ("((8 + 4) + (← loadU64 ctx 64))", 12), ("(8 + (32 * (← loadU64 ctx (8 + 16))))", 8),
+                     ("((8 + 4) * (← loadU64 ctx 64))", 0), ("n0", 0), ("(8 - (← loadU64 ctx 64))", 0)):
+            self.assertEqual(least(x), n, x)
+
+    def test_crate_features(self):
+        for f in ("no-entrypoint", "anchor-debug"):
+            self.refused(f, with_features, "1.2.2", f)
+        for anchor in ("0.14.0", "0.27.0", "0.32.1"):
+            self.assertNotIn("idlInstructionStub", with_features(anchor).entry_lean(False))
+            self.assertIn("idlInstructionStub", with_features(anchor, "no-idl").entry_lean(False))
+        for features, logs in (((), True), (("no-log-ix-name",), False)):
+            g = with_features("0.32.1", *features)
+            self.assertEqual("Instruction: Go" in g.entry_lean(False), logs)
+            self.assertEqual("Instruction: Idl" in idl_lean(g), logs)
+
+    def test_log_names(self):
+        # what heck 0.3.3 and 0.5.0 give
+        for name, logged in (("go", "Go"), ("swap_v2", "SwapV2"), ("createATA", "CreateAta"), ("swapV2_EXACT", "SwapV2Exact"),
+                             ("ATAinit", "AtAinit"), ("NFTMint", "NftMint"), ("a1B", "A1B"), ("_x__y_", "XY")):
+            self.assertEqual(log_name(name), logged)
+
+    def test_fallback(self):
+        # until 0.30, less than 8 bytes do not reach it
+        for anchor, calls in (("0.14.0", 1), ("0.30.1", 1), ("0.31.0", 2), ("1.2.2", 2)):
+            g = with_features(anchor, fallback="other_ix")
+            self.assertEqual(g.entry_lean(False).count("    handleOtherIx input progId ix.ptr ix.len\n"), calls, anchor)
+            self.assertNotIn("handleOtherIx", g.entry_lean(True))
+            self.assertIn("def handleOtherIx (input progId ixPtr ixLen : Ptr)", g.handlers_lean())
+
+    def test_nan(self):
+        s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "f", "ty": "f64"}], "variants": None}
+        for anchor, panics in (("0.32.1", True), ("1.2.2", False)):  # Borsh 0.x asserts, 1.x returns an error
+            lean = program([("a", "Account", "S")], anchor, types=[s]).types_lean()
+            self.assertEqual("<= 0x7ff0000000000000) then rustPanic" in lean, panics, anchor)
+        for ty in ("Vec < f64 >", "[f32 ; 2]"):
+            self.refused("", lambda: program([("a", "Account", "S")], types=[{**s, "fields": [{"name": "f", "ty": ty}]}]).types_lean())
+            self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": ty}))
+        self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": "Vec < S >"}))
+
+    def test_idl_overflow(self):
+        for checks, name in ((True, "createAccount "), (None, "createAccount "), (False, "createAccountWrapping ")):  # `None`: not known
+            self.assertIn(f"  Idl.{name}(", idl_lean(with_features("0.32.1", overflow_checks=checks)), checks)
+
+    def test_vectors(self):
+        s = lambda ty: {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "v", "ty": ty}], "variants": None}
+        inner = [{"name": "E", "attr": None, "init_space": False, "fields": [], "variants": [["A", []], ["B", []]]},
+                 {"name": "Flag", "attr": None, "init_space": False, "fields": [{"name": "b", "ty": "bool"}], "variants": None},
+                 {"name": "Bytes", "attr": None, "init_space": False, "fields": [{"name": "b", "ty": "Vec < u8 >"}], "variants": None}]
+        lean = lambda ty: program([("a", "Account", "S")], types=[s(ty), *inner]).types_lean()
+        self.assertIn("Flag.skipN r err n", lean("Vec < Flag >"))
+        for ty in ("Vec < E >", "Vec < Bytes >", "Vec < Option < u8 > >"):  # no `skipN` to read them
+            self.refused("vector", lean, ty)
+
+    def test_anchor_syn(self):
+        with_features("0.32.1", anchor_lock="0.32.1", anchor_syn="0.32.3")  # the same code
+        for lang, syn in (("1.0.0", "1.2.2"), ("1.1.2", "1.2.0"), ("0.30.1", "0.31.0")):
+            self.refused(f"anchor-syn {syn}", with_features, lang, anchor_lock=lang, anchor_syn=syn)
+
+    def test_event_cpi(self):
+        # the authority's check changed in 1.0: a PDA before, an address since
+        for anchor, code in (("0.32.1", "constraintSeeds"), ("1.0.0", "constraintAddress")):
+            g = event_cpi(anchor, said=True)
+            self.assertIn(f"AErr.{code}", g.validate_lean(), anchor)
+            self.assertIn("then\n    runEvent input\n", g.entry_lean(False))
+        self.assertIn("eventInstructionStub", event_cpi(said=False).entry_lean(False))
+        self.refused("--event-cpi", event_cpi, said=None)
+        for option, event in ((True, "runEvent input"), (False, "eventInstructionStub")):
+            self.assertIn(event, event_cpi(said=None, option=option).entry_lean(False))
+
+    def test_pda(self):
+        self.assertTrue(on_curve(bytes([0x58] + [0x66] * 31)))  # the base point
+        self.assertEqual(find_pda([b"__event_authority"], b58dec(PID)),
+                         (bytes.fromhex("8c86f9b9c1aa004a4a7fc91242bada7f48d29d354a09b1d5a96938ffce3855c6"), 255))
+
+    def test_arithmetic_that_can_panic(self):
+        def pre(e, checks=True):
+            p = []
+            return [lower(e, pre=p, overflow_checks=checks), *p]
+        for e, call in (("s.n + 1 > 0", "addChk"), ("s.n - 1 > 0", "subChk"), ("s.n * 2 > 0", "mulChk"), ("s.k + 1 > 0", "addChkMax"),
+                        ("s.w * s.w > 0", "mulChkMax"), ("s.k - s.k == 0", "subChk"), ("7 / s.n == 0", "divChk"), ("7 % s.n == 0", "remChk")):
+            x, line = pre(e)
+            self.assertIn(f"let n0 ← {call} (", line, e)
+            self.assertRegex(x, r"^\(n0 (>|==) 0\)$")
+        self.assertIn(" 65535", pre("s.w * s.w > 0")[1])
+        # wrapping: nothing to run, but for a zero divisor
+        self.assertEqual(pre("s.k + 1 > 0", False), ["(((" + "(← loadU64 ctx (8 + 8)) + 1) &&& 255) > 0)"])
+        self.assertEqual(len(pre("s.n * s.n > 0", False)), 1)
+        self.assertIn("divChk", pre("7 / s.n == 0", False)[1])
+        # a result keeps its bounds: what follows is not checked again
+        self.assertEqual(len(pre("(s.k + 1) / 2 + 100 > 0")), 2)
+        # evaluated only when Rust does
+        x, *lines = pre("s.n != 0 && 7 / s.n > 1")
+        self.assertEqual((x, lines[0].split(" ← ")[1][:3], lines[-1].strip()), ("sc0", "if ", "else pure false"))
+        self.refused("does not say", lower, "s.n + 1 > 0")
+        self.refused("literals can overflow", pre, "1 - 2 == s.n")
+
+    def test_arithmetic_that_cannot(self):
+        for e in ("s.n / 2 > 0", "s.n % 10 == 0", "8 + 32 == 40", "s.v.len() + 8 <= 64", "s.k / 2 + 100 < 200"):
+            p = []
+            lower(e, pre=p)
+            self.assertEqual(p, [])
+        self.assertEqual([arith_range(op, Num("x", "u8"), Num("10", None, 10, 10)) for op in "%/-*"], [(0, 9), (0, 25), (-10, 245), (0, 2550)])
+
+    def test_types_a_uint64_does_not_model(self):
+        for t in ("u128", "i128", "f32", "f64"):
+            self.refused(t, num_cell, "x", t)
+        self.refused("f64", lower, "s.f > s.f")
+
+    def test_128_bits(self):
+        pre = lambda e, checks=True: (lambda p: [lower(e, "big: u128, net: i128, n: u64", pre=p, overflow_checks=checks), *p])([])
+        lo, hi = "(← loadU64 ctx (8 + 0 + 0))", "(← loadU64 ctx (8 + 0 + 8))"
+        self.assertEqual(pre("s.big > 5"), [f"(lt128 0 5 {hi} {lo})"])
+        self.assertEqual(pre(f"s.big != {3 * 2**64 + 7}"), [f"(!({lo} == 7 && {hi} == 3))"])
+        self.assertIn(f"lt128 ({2**64 - 1} ^^^ 0x8000000000000000) {2**64 - 5}", pre("s.net > -5")[0])
+        self.assertIn(f"== {2**64 - 1}", pre("s.big == u128::MAX", )[0])
+        for e, call in (("s.big + 1 > 5", "add128Chk"), ("s.big - s.big > 5", "sub128Chk"), ("2 * s.big > 5", "mul128Chk"), ("s.big / 2 > 5", "divRem128"), ("s.big % 2 > 5", "divRem128")):
+            self.assertIn(call, pre(e)[-1])
+        self.assertEqual(pre("s.big % 2 == 1")[0], "((← loadU64 w0 16) == 1 && (← loadU64 w0 24) == 0)")
+        self.assertIn("(16 == 16)", pre("s.big.to_le_bytes().len() == 16")[0])
+        for why, e, checks in (("u128 and u64", "s.big > s.n", True), ("without overflow checks", "s.big + 1 > 5", False), ("`+` on i128", "s.net + 1 > 5", True), ("literal above 64 bits", f"s.n == {2**64}", True)):
+            self.refused(why, pre, e, checks)
+
+    def test_signed(self):
+        pre = lambda e, checks=True: (lambda p: [lower(e, "d: i64, t: i32, v: i8", pre=p, overflow_checks=checks), *p])([])
+        d, t = "(← loadU64 ctx (8 + 0))", "(signExt 32 (← loadU64 ctx (8 + 8)))"
+        self.assertEqual(pre("s.d > -5"), [f"(sGt ({d}) ({2**64 - 5}))"])
+        self.assertEqual(pre("s.t == -1"), [f"({t} == {2**64 - 1})"])
+        for e, calls in (("s.d + 1 > 0", ["addChkI64"]), ("s.d * s.d > 0", ["mulChkI64"]), ("-s.d > 0", ["subChkI64 (0)"]), ("s.d / s.d > 0", ["divChkI64"]),
+                         ("s.t - 1 > 0", ["fitChkI 32"]), ("s.t / s.t > 0", ["divChkI64", "fitChkI 32"]), ("s.t % s.t > 0", ["divChkI64", "fitChkI 32"]),
+                         ("s.d / 2 > 0", []), ("s.t % 7 > 0", []), ("s.t / 4 * 3 - 1 > 0", [])):
+            _, *lines = pre(e)
+            self.assertEqual([x.split(" ← ")[1].startswith(c) for x, c in zip(lines, calls)], [True] * len(lines), e)
+            self.assertEqual(len(lines), len(calls), e)
+        self.assertEqual(pre("s.t - 1 > 0", False), [f"(sGt ((signExt 32 ({t} - 1))) (0))"])
+        self.refused("operands of types i32 and i64", pre, "s.t > s.d")
+        self.refused("`-` on u64", lower, "-s.n == 0")
+        at = lambda a, b, c, e: (Num("a", "i64", a, b), Num("b", "i64", c, e))
+        for op, f in (("/", lambda x, y: int(x / y)), ("%", lambda x, y: x - y * int(x / y)), ("*", lambda x, y: x * y), ("-", lambda x, y: x - y), ("+", lambda x, y: x + y)):
+            for r in ((-9, 9, 2, 5), (-9, -4, 1, 3), (4, 9, 2, 5), (-9, 9, -5, -2), (4, 9, -5, 5), (-9, 2, -5, 5)):
+                lo, hi = arith_range(op, *at(*r))
+                got = [f(x, y) for x in range(r[0], r[1] + 1) for y in range(r[2], r[3] + 1) if y]
+                self.assertTrue(lo <= min(got) and max(got) <= hi, (op, r))
+
+    def test_literals(self):
+        for lit, v in (("0xFF_ffu64", 65535), ("0b1_1", 3), ("0o17", 15), ("007", 7), ("1_000_000", 1000000)):
+            self.assertTrue(lower(f"s.n == {lit}").endswith(f"== {v})"), lit)
+        self.assertEqual(int_literal("0x1fi8"), (31, "i8"))
+        for lit in ("1e3", "1f64", "0b12", "0xg"):
+            self.refused("literal", lower, f"s.n == {lit}")
+
+    def test_byte_strings(self):
+        for src, b in ((r"\012\x01a", b"\0" b"12\x01a"), (r"\n\r\t\\\'\"", b"\n\r\t\\'\""), ("plain", b"plain")):
+            self.assertEqual(byte_string(f'b"{src}"'), b)
+        for src in (r"\u{41}", r"\101", "a\\\n   b"):
+            self.refused("byte string", byte_string, f'b"{src}"')
+
+    def test_error_enums(self):
+        e = lambda n, off, *vs: {"name": n, "offset": off, "codes": [{"name": v, "code": off + i, "msg": None} for i, v in enumerate(vs)]}
+        g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "consts": {}, "fns": {}, "types": [],
+                 "errors": e("A", 6000, "X", "Small"), "more_errors": [e("B", 6000, "Small", "Y"), e("C", 500, "Z")]}, "T")
+        for x, code in (("A::Small", 6001), ("crate::errors::B :: Small", 6000), ("C::Z", 500), ("Y", 6001)):
+            self.assertEqual(g.user_err(x), f"(aerr {code})")
+        for x in ("Small", "ErrorCode::ConstraintMut", "D::Small", "A::Y"):
+            self.refused(f"error {x}", g.user_err, x)
+
+    def test_discriminators(self):
+        consts = {"TAG": {"ty": "& [u8]", "expr": '& [1 , 2]'}, "EIGHT": {"ty": "[u8 ; 8]", "expr": "[8 ; 8]"}, "N": {"ty": "u8", "expr": "7"}}
+        ev = {"name": "Ev", "attr": "event", "init_space": False, "variants": None, "fields": [], "discriminator": "& [1 , 2 , 3 , 4 , 5]"}
+        g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": consts, "modules": ["tags"], "fns": {}, "types": [ev]}, "T")
+        of = lambda x: g.disc({"name": "go", "discriminator": x}, "global")
+        for x, b in ((None, b"\xc8\x02"), ("& [7]", b"\x07"), ("TAG", b"\x01\x02"), ("& tags :: EIGHT", b"\x08" * 8), (r'b"a\n"', b"a\n"), ("& [0x0b , 2u8]", b"\x0b\x02")):
+            self.assertTrue(of(x).startswith(b) and len(of(x)) == (len(b) if x else 8), x)
+        for x in ("& [256]", "& [1u16]", "disc ()", "OTHER", "N", "& [N]", "TAG . as_slice ()"):
+            self.refused("", of, x)
+        self.assertIn("  wrU32 w 0x4030201\n  wrU8 w 0x5\n  Ev.store w rec", "\n".join(g.layouts()))
+        self.assertEqual(bytes_at("p", b"\x01\0\0\0\x02\0\x03"), "(← loadU32 p 0) == 0x1 && (← loadU16 p 4) == 0x2 && (← loadU8 p 6) == 0x3")
+
+    def test_mint_init_bump(self):
+        g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")
+        env = {"accounts": {"m": "a0", "payer": "a1"}, "records": {}, "args": {"x": (8, ("prim", "u8"))}, "bumps": {"m": 16}, "fields": [], "system": "a2", "token_program": "a3"}
+        for bump, checks in ((None, 0), ("x", 1)):
+            c = {"if_needed": False, "payer": "payer", "space": None, "args": {"decimals": "6", "authority": "payer"}, "seeds": {"list": ['b"m"'], "bump": bump}}
+            lines = g.init_mint("Go", {"name": "m", "kind": "Account", "inner": "Mint", "constraints": []}, c, "a0", env)
+            self.assertEqual(sum("requireA (bump.toUInt64 == ((← loadU64 ctx 8)))" in x for x in lines), checks)
+
+    def test_key_literals(self):
+        g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")
+        for b in ("[0x11, 17u8, " + "0b10001," * 30 + "]", "[0x11u8; 32]"):
+            self.assertEqual(g.key_const(f"Pubkey::new_from_array({b})"), [0x1111111111111111] * 4)
+
+    def test_to_le_bytes_width(self):
+        for e, w in (("s.k", 1), ("s.w", 2), ("s.w / 2", 2), ("7u32", 4), ("s.d", 8), ("s.v.len()", 8), ("KIND", 2)):
+            self.assertEqual(f"({w} == 99)", lower(f"({e}).to_le_bytes().len() == 99", consts={"KIND": {"ty": "u16", "expr": "7"}}), e)
+        self.refused("to_le_bytes", lower, "(7).to_le_bytes().len() == 4")
+
+    def test_names(self):
+        fee = {"FEE": {"ty": "u64", "expr": "100"}, "MAX": {"ty": "u64", "expr": "5"}}
+        self.assertIn("100", lower("s.n > a::FEE", consts=fee, modules=["a"]))
+        self.assertIn("100", lower("s.n > crate::a::FEE", consts=fee, modules=["a"]))
+        self.refused("name other::FEE", lower, "s.n > other::FEE", consts=fee, modules=["a"])
+        self.refused("name Pool::FEE", lower, "s.n > Pool::FEE", consts=fee, modules=["a"])
+        for c, v in (("u64::MAX", 2**64 - 1), ("u8::MAX", 255), ("std::u16::MAX", 65535), ("u32::MIN", 0)):
+            self.assertIn(f"== {v})", lower(f"{c} == {c}", consts=fee, modules=[]))
+        self.assertIn("== 32)", lower("u32::BITS == 32", consts=fee, modules=[]))
+        self.assertIn(str(2**63), lower("s.d > i64::MIN", consts=fee, modules=[]))
+        self.assertIn(str(2**64 - 7), lower("s.d > LOW", consts={"LOW": {"ty": "i64", "expr": "- 7"}}))
+
+    def test_names_declared_several_times(self):
+        u = lambda v: {"ty": "u64", "expr": str(v)}
+        m = dict(consts={"crate::FEE": u(1), "a::FEE": u(2), "x::b::FEE": u(3), "y::b::FEE": u(4), "x::c::FEE": u(5)}, modules=["a", "b", "c", "x", "y"],
+                 ambiguous={"FEE": "declared several times", "y::c::FEE": "declared under #[cfg(..)]"})
+        for e, v in (("a::FEE", 2), ("crate::a::FEE", 2), ("crate::FEE", 1), ("x::b::FEE", 3), ("crate::x::c::FEE", 5)):
+            self.assertIn(f"> {v})", lower(f"s.n > {e}", **m), e)
+        for e in ("FEE", "self::FEE", "super::FEE", "b::FEE", "crate::b::FEE", "c::FEE", "y::c::FEE", "x::FEE"):
+            self.refused("several times", lower, f"s.n > {e}", **m)
+
+    def test_instruction_attribute(self):
+        def validate(seen, args):
+            m = {"anchor": "0.30.1", "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": [],
+                 "instructions": [{"name": "go", "accounts": "Go", "args": [dict(name=n, ty=t) for n, t in args]}],
+                 "accounts": {"Go": {"ix_args": [dict(name=n, ty=t) for n, t in seen], "fields": [
+                     {"name": "u", "kind": "UncheckedAccount", "inner": None, "constraints": [{"kind": "raw", "expr": "b == 1", "error": None}]}]}}}
+            g = Gen(m, "T", no_idl=True)
+            g.validate_ix(m["instructions"][0])
+            return g
+        g = validate([("b", "u64")], [("a", "u64"), ("b", "u64")])
+        self.assertIn("(← loadU64 ctx 8) == 1", "\n".join(sum((b for _, b in g.field_fns), [])))
+        # an argument the attribute does not name is not in scope
+        self.assertEqual(validate([("a", "u64")], [("a", "u64"), ("b", "u64")]).holes[0]["why"], "name b")
+        self.refused("reads 2 arguments", validate, [("a", "u64"), ("b", "u64")], [("a", "u64")])
+        self.refused("a: u32", validate, [("b", "u64")], [("a", "u32")])
+
+    def test_bool_operands(self):
+        self.assertIn("!= 0) &&", lower("s.on && s.n > 1", fields="n: u64, on: bool"))
+        self.refused("`&&` on u64", lower, "s.n && s.n > 1")
+
+    def test_helper_arguments_keep_their_value(self):
+        key = lambda b: {"ty": "Pubkey", "expr": f"Pubkey::new_from_array([{b}; 32])"}
+        pre, m = [], dict(consts={"K1": key(1), "K2": key(2)}, fns={"same": {"params": ["k", "on"], "body": "on && k == K2 && k != K1"}})
+        lower("same(K1, s.n > 0)", pre=pre, **m)
+        names = re.findall(r"let (kc\d+) ←", "\n".join(pre))
+        self.assertEqual((len(names), len(set(names))), (3, 3))
+
+    def test_types_of_other_crates(self):
+        m = {"types": [{"name": "Pool", "fields": [{"name": "x", "ty": "Vec < amm :: Config >"}]}], "modules": ["state"], "accounts": {},
+             "instructions": [{"args": [{"name": "a", "ty": "Option < state :: Pool >"}]}]}
+        self.assertEqual(strip_paths(m)["instructions"][0]["args"][0]["ty"], "Option < Pool >")
+        m["types"][0]["fields"][0]["ty"] = "Vec < amm :: state :: Pool >"
+        self.refused("amm::state::Pool of another crate", strip_paths, m)
+
+    def test_names_of_the_idl_instructions(self):
+        m = {"types": [], "accounts": {}, "instructions": [], "consts": {}}
+        self.assertEqual(len(merge_idl(m)["instructions"]), 7)
+        self.refused("IdlAccount", merge_idl, {**m, "types": [{"name": "IdlAccount", "fields": []}]})
+        self.refused("ERASED_AUTHORITY", merge_idl, {**m, "consts": {"ERASED_AUTHORITY": {"ty": "u8", "expr": "1"}}})
+
+    def test_types(self):
+        self.assertEqual(parse_ty("Option < [u8 ; 32] >"), ("opt", ("arr", ("prim", "u8"), 32)))
+        for t in ("(u64 , u64)", "Wrapper < u64 >", "[u8 ; LEN]", "BTreeMap < u64 , u64 >"):
+            self.refused("type", parse_ty, t)
+
+
+if __name__ == "__main__":
+    unittest.main()

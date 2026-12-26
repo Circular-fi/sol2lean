@@ -1,6 +1,6 @@
 {
  "module": "AnchorVault",
- "oracle": "scenario:anchor-vault:programs/elf/v0/anchor_vault.so:0.32",
+ "oracle": "scenario:anchor-vault+anchor-idl:programs/elf/v0/anchor_vault.so:0.32",
  "results": [
   {
    "id": "Initialize.owner.signer-type",
@@ -10,7 +10,7 @@
    "error": "accountNotSigner",
    "result": "killed",
    "caught_by": [
-    "initialize, owner not signer                 diverge       3532     6441  A=InstructionError(0, Custom(3010)) | B=InstructionError(0, PrivilegeEscalation)",
+    "initialize, owner not signer                 diverge       3532     6455  A=InstructionError(0, Custom(3010)) | B=InstructionError(0, PrivilegeEscalation)",
     "DIVERGE variant unsigned-payer:0 of step \"initialize\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, PrivilegeEscalation)",
     "DIVERGE variant unsigned-payer:0 of step \"initialize again\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(0))"
    ]
@@ -88,9 +88,9 @@
    "error": "system CreateAccount / accountOwnedByWrongProgram",
    "result": "killed",
    "caught_by": [
-    "initialize                                   diverge      25766     2220  A=ok | B=InstructionError(0, Custom(3003))",
-    "initialize again                             diverge       5675     2220  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(3003))",
-    "deposit 1500000                              diverge       7276      472  A=ok | B=InstructionError(0, Custom(3012))"
+    "initialize                                   diverge      25766     2234  A=ok | B=InstructionError(0, Custom(3003))",
+    "initialize again                             diverge       5675     2234  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(3003))",
+    "deposit 1500000                              diverge       7276      478  A=ok | B=InstructionError(0, Custom(3012))"
    ]
   },
   {
@@ -119,9 +119,9 @@
    "error": "ATA Create / token account deserialization",
    "result": "killed",
    "caught_by": [
-    "initialize                                   diverge      25766     4108  A=ok | B=InstructionError(0, Custom(2005))",
-    "initialize again                             diverge       5675     4108  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(2005))",
-    "deposit 1500000                              diverge       7276      472  A=ok | B=InstructionError(0, Custom(3012))"
+    "initialize                                   diverge      25766     4122  A=ok | B=InstructionError(0, Custom(2005))",
+    "initialize again                             diverge       5675     4122  A=InstructionError(0, Custom(0)) | B=InstructionError(0, Custom(2005))",
+    "deposit 1500000                              diverge       7276      478  A=ok | B=InstructionError(0, Custom(3012))"
    ]
   },
   {
@@ -159,7 +159,7 @@
    "error": "accountNotSigner",
    "result": "killed",
    "caught_by": [
-    "deposit, owner not signer                    diverge       3293     2601  A=InstructionError(0, Custom(3010)) | B=InstructionError(0, Custom(999999))",
+    "deposit, owner not signer                    diverge       3293     2613  A=InstructionError(0, Custom(3010)) | B=InstructionError(0, Custom(999999))",
     "DIVERGE variant unsigned-payer:0 of step \"deposit 1500000\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))",
     "DIVERGE variant unsigned-payer:0 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(999999))"
    ]
@@ -172,7 +172,7 @@
    "error": "accountOwnedByWrongProgram/DidNotDeserialize",
    "result": "killed",
    "caught_by": [
-    "mint is a token account                      diverge       3014     2365  A=InstructionError(0, InvalidAccountData) | B=InstructionError(0, Custom(2006))",
+    "mint is a token account                      diverge       3014     2375  A=InstructionError(0, InvalidAccountData) | B=InstructionError(0, Custom(2006))",
     "DIVERGE variant absent:1 of step \"deposit 1500000\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))",
     "DIVERGE variant absent:1 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(2006))"
    ]
@@ -185,9 +185,9 @@
    "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
    "result": "killed",
    "caught_by": [
-    "vault is the mint (wrong owner)              diverge       4012     2357  A=InstructionError(0, Custom(3007)) | B=InstructionError(0, Custom(2006))",
-    "vault not initialized                        diverge       3703      470  A=InstructionError(0, Custom(3012)) | B=InstructionError(0, Custom(3003))",
-    "synthetic: vault with foreign discriminator  diverge       3745     2551  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(999999))"
+    "vault is the mint (wrong owner)              diverge       4012     2367  A=InstructionError(0, Custom(3007)) | B=InstructionError(0, Custom(2006))",
+    "vault not initialized                        diverge       3703      476  A=InstructionError(0, Custom(3012)) | B=InstructionError(0, Custom(3003))",
+    "synthetic: vault with foreign discriminator  diverge       3745     2563  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(999999))"
    ]
   },
   {
@@ -224,7 +224,7 @@
    "error": "invalidProgramId",
    "result": "killed",
    "caught_by": [
-    "token program is System                      diverge       5013     2590  A=InstructionError(0, Custom(3008)) | B=InstructionError(0, Custom(999999))",
+    "token program is System                      diverge       5013     2602  A=InstructionError(0, Custom(3008)) | B=InstructionError(0, Custom(999999))",
     "DIVERGE variant other-program:5 of step \"deposit 1500000\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))",
     "DIVERGE variant other-program:5 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(999999))"
    ]
@@ -250,7 +250,7 @@
    "error": "constraintMut",
    "result": "killed",
    "caught_by": [
-    "vault read-only (ConstraintMut)              diverge       6177     2601  A=InstructionError(0, Custom(2000)) | B=InstructionError(0, Custom(999999))",
+    "vault read-only (ConstraintMut)              diverge       6177     2613  A=InstructionError(0, Custom(2000)) | B=InstructionError(0, Custom(999999))",
     "DIVERGE variant readonly:2 of step \"deposit 1500000\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))",
     "DIVERGE variant readonly:2 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(999999))"
    ]
@@ -272,7 +272,7 @@
    "error": "constraintHasOne",
    "result": "killed",
    "caught_by": [
-    "synthetic: vault with stored mint differs    diverge       6665     2580  A=InstructionError(0, Custom(2001)) | B=InstructionError(0, Custom(999999))",
+    "synthetic: vault with stored mint differs    diverge       6665     2592  A=InstructionError(0, Custom(2001)) | B=InstructionError(0, Custom(999999))",
     "DIVERGE variant swap-ext:3 of step \"synthetic: vault with stored mint differs\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2015))",
     "DIVERGE variant readonly:3 of step \"synthetic: vault with stored mint differs\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, Custom(2000))"
    ]
@@ -298,7 +298,7 @@
    "error": "constraintTokenMint/constraintTokenOwner",
    "result": "killed",
    "caught_by": [
-    "vault_tokens is the owner's account          diverge       5807     2553  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "vault_tokens is the owner's account          diverge       5807     2563  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
     "DIVERGE variant swap-ext:3 of step \"deposit 1500000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
     "DIVERGE variant swap-ext:3 of step \"deposit more than held (token error)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
    ]
@@ -324,8 +324,8 @@
    "error": "constraintTokenMint/constraintTokenOwner",
    "result": "killed",
    "caught_by": [
-    "owner_tokens belongs to the stranger         diverge       5978     2551  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
-    "owner_tokens duplicates vault_tokens         diverge       5828     2553  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "owner_tokens belongs to the stranger         diverge       5978     2563  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
+    "owner_tokens duplicates vault_tokens         diverge       5828     2563  A=InstructionError(0, Custom(2015)) | B=InstructionError(0, Custom(999999))",
     "DIVERGE variant swap-ext:4 of step \"deposit 1500000\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
    ]
   },
@@ -415,8 +415,8 @@
    "error": "constraintSeeds",
    "result": "killed",
    "caught_by": [
-    "withdraw by a stranger (seeds)               diverge       6649      883  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(2001))",
-    "withdraw from another owner's vault          diverge       6649      883  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(2001))",
+    "withdraw by a stranger (seeds)               diverge       6649      895  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(2001))",
+    "withdraw from another owner's vault          diverge       6649      895  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, Custom(2001))",
     "DIVERGE variant readonly:2 of step \"withdraw by a stranger (seeds)\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, Custom(2000))"
    ]
   },
@@ -502,6 +502,542 @@
     "DIVERGE variant swap-ext:4 of step \"withdraw 2000000 (TooMuch)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))",
     "DIVERGE variant swap-ext:4 of step \"withdraw all (pre-funded 1000000)\": A=InstructionError(0, Custom(2015)) B=InstructionError(0, Custom(999999))"
    ]
+  },
+  {
+   "id": "IdlCreateAccount.system_program.program",
+   "instruction": "IdlCreateAccount",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:3 of step \"create, not the base PDA\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant other-program:3 of step \"create, program not executable\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2007))",
+    "DIVERGE variant other-program:3 of step \"create, another program\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(1001))"
+   ]
+  },
+  {
+   "id": "IdlCreateAccount.from.signer",
+   "instruction": "IdlCreateAccount",
+   "account": "from",
+   "constraint": "signer",
+   "error": "constraintSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:0 of step \"create, not the base PDA\": A=InstructionError(0, Custom(2002)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant unsigned-payer:0 of step \"create, program not executable\": A=InstructionError(0, Custom(2002)) B=InstructionError(0, Custom(2007))",
+    "DIVERGE variant unsigned-payer:0 of step \"create, another program\": A=InstructionError(0, Custom(2002)) B=InstructionError(0, Custom(1001))"
+   ]
+  },
+  {
+   "id": "IdlCreateAccount.to.mut",
+   "instruction": "IdlCreateAccount",
+   "account": "to",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:1 of step \"create, not the base PDA\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2006))",
+    "DIVERGE variant readonly:1 of step \"create, program not executable\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2007))",
+    "DIVERGE variant readonly:1 of step \"create, another program\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(1001))"
+   ]
+  },
+  {
+   "id": "IdlCreateAccount.base.seeds",
+   "instruction": "IdlCreateAccount",
+   "account": "base",
+   "constraint": "seeds",
+   "error": "constraintSeeds",
+   "result": "killed",
+   "caught_by": [
+    "create, not the base PDA                     diverge       6738     5044  A=InstructionError(0, Custom(2006)) | B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant readonly-payer:0 of step \"create, not the base PDA\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, MissingAccount)",
+    "DIVERGE variant absent:1 of step \"create, not the base PDA\": A=InstructionError(0, Custom(2006)) B=InstructionError(0, MissingAccount)"
+   ]
+  },
+  {
+   "id": "IdlCreateAccount.program.executable",
+   "instruction": "IdlCreateAccount",
+   "account": "program",
+   "constraint": "executable",
+   "error": "constraintExecutable",
+   "result": "killed",
+   "caught_by": [
+    "create, program not executable               diverge       6293     3583  A=InstructionError(0, Custom(2007)) | B=InstructionError(0, Custom(1001))",
+    "DIVERGE variant readonly-payer:0 of step \"create, program not executable\": A=InstructionError(0, Custom(2007)) B=InstructionError(0, Custom(1001))",
+    "DIVERGE variant absent:1 of step \"create, program not executable\": A=InstructionError(0, Custom(2007)) B=InstructionError(0, Custom(1001))"
+   ]
+  },
+  {
+   "id": "IdlCreateBuffer.authority.signer-type",
+   "instruction": "IdlCreateBuffer",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:1 of step \"create buffer\": A=InstructionError(0, Custom(3010)) B=ok",
+    "DIVERGE variant unsigned-payer:1 of step \"create buffer again\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2013))",
+    "DIVERGE variant unsigned-payer:1 of step \"create buffer, another authority\": A=InstructionError(0, Custom(3010)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlCreateBuffer.buffer.zero",
+   "instruction": "IdlCreateBuffer",
+   "account": "buffer",
+   "constraint": "zero",
+   "error": "constraintZero",
+   "result": "killed",
+   "caught_by": [
+    "create buffer again                          diverge       2408      775  A=InstructionError(0, Custom(2013)) | B=ok",
+    "create buffer of 0 bytes                     diverge       2366      234  A=InstructionError(0, ProgramFailedToComplete) | B=InstructionError(0, Custom(3003))",
+    "create buffer of 7 bytes                     diverge       2367      234  A=InstructionError(0, ProgramFailedToComplete) | B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "IdlCreateBuffer.buffer.mut",
+   "instruction": "IdlCreateBuffer",
+   "account": "buffer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:0 of step \"create buffer\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyDataModified)",
+    "DIVERGE variant readonly:0 of step \"create buffer, another authority\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyDataModified)",
+    "DIVERGE variant readonly:0 of step \"create buffer of 44 bytes\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyDataModified)"
+   ]
+  },
+  {
+   "id": "IdlCreateBuffer.buffer.rent_exempt",
+   "instruction": "IdlCreateBuffer",
+   "account": "buffer",
+   "constraint": "rent_exempt",
+   "error": "constraintRentExempt",
+   "result": "killed",
+   "caught_by": [
+    "create buffer, one lamport short             diverge       3013      634  A=InstructionError(0, Custom(2005)) | B=ok"
+   ]
+  },
+  {
+   "id": "IdlCreateBuffer.authority.raw",
+   "instruction": "IdlCreateBuffer",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw",
+   "result": "killed",
+   "caught_by": [
+    "erased: create buffer                        diverge       3004      761  A=InstructionError(0, Custom(2003)) | B=ok"
+   ]
+  },
+  {
+   "id": "IdlWrite.idl.account",
+   "instruction": "IdlWrite",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "write, another type                          diverge       2526      686  A=InstructionError(0, Custom(3002)) | B=ok",
+    "set buffer from another type                 diverge       2678     1066  A=InstructionError(0, Custom(3002)) | B=ok",
+    "set buffer to another type                   diverge       2803      728  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(2506))"
+   ]
+  },
+  {
+   "id": "IdlWrite.authority.signer-type",
+   "instruction": "IdlWrite",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:1 of step \"write 100 bytes\": A=InstructionError(0, Custom(3010)) B=ok",
+    "DIVERGE variant unsigned-payer:1 of step \"write 50 more\": A=InstructionError(0, Custom(3010)) B=ok",
+    "DIVERGE variant unsigned-payer:1 of step \"write nothing\": A=InstructionError(0, Custom(3010)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlWrite.idl.mut",
+   "instruction": "IdlWrite",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:0 of step \"write 100 bytes\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyDataModified)",
+    "DIVERGE variant readonly:0 of step \"write 50 more\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyDataModified)",
+    "DIVERGE variant readonly:0 of step \"write nothing\": A=InstructionError(0, Custom(2000)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlWrite.idl.has_one:authority",
+   "instruction": "IdlWrite",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "write, not the authority                     diverge       2965      717  A=InstructionError(0, Custom(2001)) | B=ok",
+    "write up to the end                          diverge       1313      534  A=ok | B=InstructionError(0, ProgramFailedToComplete)",
+    "set buffer                                   diverge       1755     1066  ok"
+   ]
+  },
+  {
+   "id": "IdlWrite.authority.raw",
+   "instruction": "IdlWrite",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw",
+   "result": "killed",
+   "caught_by": [
+    "erased: write                                diverge       2506      719  A=InstructionError(0, Custom(2003)) | B=ok",
+    "DIVERGE variant args-tail-ff:1 of step \"erased: write\": A=InstructionError(0, Custom(2003)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlSetBuffer.buffer.account",
+   "instruction": "IdlSetBuffer",
+   "account": "buffer",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "set buffer from another type                 diverge       2678     1009  A=InstructionError(0, Custom(3002)) | B=ok",
+    "set buffer to another type                   diverge       2803      671  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(2506))",
+    "set authority, another type                  diverge       2457      686  A=InstructionError(0, Custom(3002)) | B=ok"
+   ]
+  },
+  {
+   "id": "IdlSetBuffer.idl.account",
+   "instruction": "IdlSetBuffer",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "set buffer to another type                   diverge       2803      671  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(2506))",
+    "set buffer to another program's              diverge       3219      457  A=InstructionError(0, Custom(3007)) | B=InstructionError(0, Custom(2003))",
+    "DIVERGE variant absent:1 of step \"set buffer, not its authority\": A=InstructionError(0, Custom(3012)) B=InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "IdlSetBuffer.authority.signer-type",
+   "instruction": "IdlSetBuffer",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:2 of step \"set buffer, not its authority\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2003))",
+    "DIVERGE variant unsigned-payer:2 of step \"set buffer, not the IDL's authority\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant unsigned-payer:2 of step \"set buffer\": A=InstructionError(0, Custom(3010)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlSetBuffer.buffer.mut",
+   "instruction": "IdlSetBuffer",
+   "account": "buffer",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:0 of step \"set buffer, not its authority\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2003))",
+    "DIVERGE variant readonly:0 of step \"set buffer, not the IDL's authority\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant readonly:0 of step \"set buffer\": A=InstructionError(0, Custom(2000)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlSetBuffer.buffer.raw",
+   "instruction": "IdlSetBuffer",
+   "account": "buffer",
+   "constraint": "raw",
+   "error": "constraintRaw",
+   "result": "killed",
+   "caught_by": [
+    "set buffer, not its authority                diverge       2734     1042  A=InstructionError(0, Custom(2003)) | B=ok",
+    "DIVERGE variant swap:1 of step \"set buffer, not its authority\": A=InstructionError(0, Custom(2003)) B=ok",
+    "DIVERGE variant readonly:1 of step \"set buffer, not its authority\": A=InstructionError(0, Custom(2003)) B=InstructionError(0, Custom(2000))"
+   ]
+  },
+  {
+   "id": "IdlSetBuffer.idl.mut",
+   "instruction": "IdlSetBuffer",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:1 of step \"set buffer, not the IDL's authority\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant readonly:1 of step \"set buffer\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyDataModified)",
+    "DIVERGE variant readonly:1 of step \"set buffer, more than the account holds\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2506))"
+   ]
+  },
+  {
+   "id": "IdlSetBuffer.idl.has_one:authority",
+   "instruction": "IdlSetBuffer",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "set buffer, not the IDL's authority          diverge       3251     1038  A=InstructionError(0, Custom(2001)) | B=ok",
+    "DIVERGE variant dup:0 of step \"set buffer, not its authority\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, ProgramFailedToComplete)",
+    "DIVERGE variant dup:0 of step \"set buffer, not the IDL's authority\": A=InstructionError(0, Custom(2001)) B=InstructionError(0, ProgramFailedToComplete)"
+   ]
+  },
+  {
+   "id": "IdlSetBuffer.authority.raw",
+   "instruction": "IdlSetBuffer",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw",
+   "result": "killed",
+   "caught_by": [
+    "erased: set buffer                           diverge       2795     1040  A=InstructionError(0, Custom(2003)) | B=ok",
+    "DIVERGE variant dup:0 of step \"erased: set buffer\": A=InstructionError(0, Custom(2003)) B=InstructionError(0, ProgramFailedToComplete)",
+    "DIVERGE variant dup:1 of step \"erased: set buffer\": A=InstructionError(0, Custom(2003)) B=InstructionError(0, ProgramFailedToComplete)"
+   ]
+  },
+  {
+   "id": "IdlSetAuthority.idl.account",
+   "instruction": "IdlSetAuthority",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "set authority, another type                  diverge       2457      627  A=InstructionError(0, Custom(3002)) | B=ok",
+    "close, another type                          diverge       2680      397  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(2001))",
+    "resize, another type                         diverge       2670      452  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "IdlSetAuthority.authority.signer-type",
+   "instruction": "IdlSetAuthority",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:1 of step \"set authority, not the authority\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant unsigned-payer:1 of step \"set authority\": A=InstructionError(0, Custom(3010)) B=ok",
+    "DIVERGE variant unsigned-payer:1 of step \"set authority back\": A=InstructionError(0, Custom(3010)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlSetAuthority.idl.mut",
+   "instruction": "IdlSetAuthority",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:0 of step \"set authority, not the authority\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant readonly:0 of step \"set authority\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyDataModified)",
+    "DIVERGE variant readonly:0 of step \"set authority back\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyDataModified)"
+   ]
+  },
+  {
+   "id": "IdlSetAuthority.idl.has_one:authority",
+   "instruction": "IdlSetAuthority",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "set authority, not the authority             diverge       2870      658  A=InstructionError(0, Custom(2001)) | B=ok",
+    "DIVERGE variant args-tail-ff:1 of step \"set authority, not the authority\": A=InstructionError(0, Custom(2001)) B=ok",
+    "DIVERGE variant args-tail-ff:2 of step \"set authority, not the authority\": A=InstructionError(0, Custom(2001)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlSetAuthority.authority.raw",
+   "instruction": "IdlSetAuthority",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw",
+   "result": "killed",
+   "caught_by": [
+    "erased: set authority                        diverge       2437      660  A=InstructionError(0, Custom(2003)) | B=ok",
+    "erased: close                                diverge       2710      397  A=InstructionError(0, Custom(2003)) | B=InstructionError(0, Custom(2001))",
+    "erased: resize                               diverge       2531      452  A=InstructionError(0, Custom(2000)) | B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "IdlCloseAccount.account.account",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "close, another type                          diverge       2680      528  A=InstructionError(0, Custom(3002)) | B=ok",
+    "resize, another type                         diverge       2670      225  A=InstructionError(0, Custom(3002)) | B=InstructionError(0, Custom(3012))",
+    "close, another program's                     diverge       3096      338  A=InstructionError(0, Custom(3007)) | B=InstructionError(0, Custom(2001))"
+   ]
+  },
+  {
+   "id": "IdlCloseAccount.authority.signer-type",
+   "instruction": "IdlCloseAccount",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:1 of step \"close, not the authority\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant unsigned-payer:1 of step \"close, into itself\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2011))",
+    "DIVERGE variant unsigned-payer:1 of step \"close a buffer\": A=InstructionError(0, Custom(3010)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlCloseAccount.account.mut",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:0 of step \"close, not the authority\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant readonly:0 of step \"close, into itself\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2011))",
+    "DIVERGE variant readonly:0 of step \"close a buffer\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyLamportChange)"
+   ]
+  },
+  {
+   "id": "IdlCloseAccount.account.has_one:authority",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "close, not the authority                     diverge       3143      559  A=InstructionError(0, Custom(2001)) | B=ok",
+    "close, into itself                           diverge       2563      184  A=InstructionError(0, Custom(2011)) | B=InstructionError(0, Custom(3012))",
+    "close a buffer                               diverge       1500      185  A=ok | B=InstructionError(0, Custom(3012))"
+   ]
+  },
+  {
+   "id": "IdlCloseAccount.account.close",
+   "instruction": "IdlCloseAccount",
+   "account": "account",
+   "constraint": "close",
+   "error": "constraintClose",
+   "result": "killed",
+   "caught_by": [
+    "close, into itself                           diverge       2563      566  A=InstructionError(0, Custom(2011)) | B=InstructionError(0, UnbalancedInstruction)",
+    "DIVERGE variant dup:0 of step \"close a buffer\": A=InstructionError(0, Custom(2011)) B=InstructionError(0, UnbalancedInstruction)",
+    "DIVERGE variant dup:0 of step \"close the IDL account\": A=InstructionError(0, Custom(2011)) B=InstructionError(0, UnbalancedInstruction)"
+   ]
+  },
+  {
+   "id": "IdlCloseAccount.authority.raw",
+   "instruction": "IdlCloseAccount",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw",
+   "result": "killed",
+   "caught_by": [
+    "erased: close                                diverge       2710      561  A=InstructionError(0, Custom(2003)) | B=ok",
+    "erased: resize                               diverge       2531      224  A=InstructionError(0, Custom(2000)) | B=InstructionError(0, Custom(3012))",
+    "DIVERGE variant absent:2 of step \"erased: close\": A=InstructionError(0, Custom(2003)) B=ok"
+   ]
+  },
+  {
+   "id": "IdlCloseAccount.sol_destination.mut",
+   "instruction": "IdlCloseAccount",
+   "account": "sol_destination",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:2 of step \"close a buffer\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyLamportChange)",
+    "DIVERGE variant readonly:2 of step \"close the IDL account\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ReadonlyLamportChange)"
+   ]
+  },
+  {
+   "id": "IdlResizeAccount.idl.account",
+   "instruction": "IdlResizeAccount",
+   "account": "idl",
+   "constraint": "account",
+   "error": "accountNotInitialized/OwnedByWrongProgram/Discriminator",
+   "result": "killed",
+   "caught_by": [
+    "resize, another type                         diverge       2670     2127  A=InstructionError(0, Custom(3002)) | B=ok",
+    "write, 43 bytes                              diverge       2573      316  InstructionError(0, Custom(3003))",
+    "set buffer from 43 bytes                     diverge       2725      264  InstructionError(0, Custom(3003))"
+   ]
+  },
+  {
+   "id": "IdlResizeAccount.authority.signer-type",
+   "instruction": "IdlResizeAccount",
+   "account": "authority",
+   "constraint": "signer-type",
+   "error": "accountNotSigner",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant unsigned-payer:1 of step \"resize, not empty\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(1002))",
+    "DIVERGE variant unsigned-payer:1 of step \"resize, not the authority\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant unsigned-payer:1 of step \"resize, smaller\": A=InstructionError(0, Custom(3010)) B=InstructionError(0, ProgramFailedToComplete)"
+   ]
+  },
+  {
+   "id": "IdlResizeAccount.system_program.program",
+   "instruction": "IdlResizeAccount",
+   "account": "system_program",
+   "constraint": "program",
+   "error": "invalidProgramId",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant other-program:2 of step \"resize, not empty\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(1002))",
+    "DIVERGE variant other-program:2 of step \"resize, not the authority\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant other-program:2 of step \"resize, smaller\": A=InstructionError(0, Custom(3008)) B=InstructionError(0, ProgramFailedToComplete)"
+   ]
+  },
+  {
+   "id": "IdlResizeAccount.idl.mut",
+   "instruction": "IdlResizeAccount",
+   "account": "idl",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "DIVERGE variant readonly:0 of step \"resize, not empty\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(1002))",
+    "DIVERGE variant readonly:0 of step \"resize, not the authority\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(2001))",
+    "DIVERGE variant readonly:0 of step \"resize, smaller\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ProgramFailedToComplete)"
+   ]
+  },
+  {
+   "id": "IdlResizeAccount.idl.has_one:authority",
+   "instruction": "IdlResizeAccount",
+   "account": "idl",
+   "constraint": "has_one:authority",
+   "error": "constraintHasOne",
+   "result": "killed",
+   "caught_by": [
+    "resize, not the authority                    diverge       3117     2158  A=InstructionError(0, Custom(2001)) | B=ok",
+    "resize, the same                             diverge       1463      584  A=ok | B=InstructionError(0, ProgramFailedToComplete)",
+    "resize to 300                                diverge       3605      757  ok"
+   ]
+  },
+  {
+   "id": "IdlResizeAccount.authority.mut",
+   "instruction": "IdlResizeAccount",
+   "account": "authority",
+   "constraint": "mut",
+   "error": "constraintMut",
+   "result": "killed",
+   "caught_by": [
+    "erased: resize                               diverge       2531      489  A=InstructionError(0, Custom(2000)) | B=InstructionError(0, Custom(2003))",
+    "DIVERGE variant readonly-payer:1 of step \"resize, not empty\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, Custom(1002))",
+    "DIVERGE variant readonly-payer:1 of step \"resize, smaller\": A=InstructionError(0, Custom(2000)) B=InstructionError(0, ProgramFailedToComplete)"
+   ]
+  },
+  {
+   "id": "IdlResizeAccount.authority.raw",
+   "instruction": "IdlResizeAccount",
+   "account": "authority",
+   "constraint": "raw",
+   "error": "constraintRaw",
+   "result": "survived",
+   "caught_by": []
   }
  ]
 }

@@ -158,6 +158,13 @@ would start. The rule (`replay::Skeleton`):
   Other runtime errors are also what a handler's CPI raises before the callee logs anything
   (`MissingAccount`, `PrivilegeEscalation`). Panics can be a handler's too. Neither is counted.
 
+A handler can raise a framework code itself (`T::try_deserialize`, `err!`): the log tells whose it is.
+Validation names the account's field, but not in every error: the dispatch, the arguments and the
+`token::` (1.1.2 and before; 1.2.2 names it) and `mint::` constraints log `AnchorError occurred`, without a name. The rule
+first took those for the handler's, so a skeleton without its `token::mint` / `token::authority` checks
+passed: four check removals of `checks-anchor-vault.json` recorded as caught no longer were. They are
+again (`Skeleton::UNNAMED`).
+
 Known blind spot: a validation that fails only through a panic. This is Anchor's Rust heap
 exhaustion during deserialization (gate 0c), and the skeleton rule cannot see it.
 
@@ -279,7 +286,8 @@ the generator in `Report.json` as `validation_codes`) count as validation failur
 | escrow | 67 | 53 | `MakeOffer.offer.mut`; `MakeOffer.offer.rent_exempt`; `MakeOffer.vault.mut`; `MakeOffer.vault.rent_exempt`; `MakeOffer.maker.mut`; `MakeOffer.token_mint_a.mint`; `TakeOffer.taker_token_account_a.rent_exempt`; `TakeOffer.maker_token_account_b.rent_exempt`; `TakeOffer.offer.has_one:maker`; `TakeOffer.offer.has_one:token_mint_a`; `TakeOffer.offer.close`; `RefundOffer.offer.has_one:maker`; `RefundOffer.offer.has_one:token_mint_a`; `RefundOffer.offer.close` |
 | token-swap | 134 | 107 | `CreateAmm.amm.mut`; `CreateAmm.amm.rent_exempt`; `CreateAmm.payer.mut`; `CreatePool.pool.mut`; `CreatePool.pool.rent_exempt`; `CreatePool.mint_liquidity.mut`; `CreatePool.mint_liquidity.rent_exempt`; `CreatePool.pool_account_a.mut`; `CreatePool.pool_account_a.rent_exempt`; `CreatePool.pool_account_b.mut`; `CreatePool.pool_account_b.rent_exempt`; `CreatePool.amm.seeds`; `CreatePool.pool_authority.seeds`; `CreatePool.payer.mut`; `DepositLiquidity.depositor_account_liquidity.rent_exempt`; `DepositLiquidity.pool.seeds`; `DepositLiquidity.mint_liquidity.seeds`; `WithdrawLiquidity.depositor_account_a.rent_exempt`; `WithdrawLiquidity.depositor_account_b.rent_exempt`; `WithdrawLiquidity.amm.seeds`; `WithdrawLiquidity.pool.seeds`; `WithdrawLiquidity.pool.has_one:mint_a`; `SwapExactTokensForTokens.trader_account_a.rent_exempt`; `SwapExactTokensForTokens.trader_account_b.rent_exempt`; `SwapExactTokensForTokens.amm.seeds`; `SwapExactTokensForTokens.pool.seeds`; `SwapExactTokensForTokens.pool.has_one:mint_a` |
 
-**Total: 271 / 325 caught.** Survivors by reason:
+**Total: 271 / 325 caught** (312 / 367 since, with the IDL instructions: "The IDL instructions,
+exercised"). Survivors by reason:
 
 - 21 × after `init`: the System program requires a writable signer and `init` funds the account
 - 9 × after `init_if_needed`: the checked deserialization / `init-space` / `init-rent` came first
@@ -372,7 +380,8 @@ additions, all generic:
 - **`address = …` and `executable` constraints**, and constant `Pubkey`s in constraint
   expressions (`Pubkey::new_from_array([..])`, `pubkey!`, `ID`).
 - **`#[account(zero)]` in 0.30–0.32 panics under 8 bytes** (`&data[..8]`), where 1.x returns
-  `AccountDidNotDeserialize`; 0.32 also refuses the key of an earlier `zero` / `init` field.
+  `AccountDidNotDeserialize`; 0.31 and 0.32 also refuse the key of an earlier `zero` / `init`
+  field.
 - **`#[account("ns")]`** namespaces in the model (Anchor's own `IdlAccount` is `internal:`).
 - **`sol_keccak256`** in the lean-svm patch (`Sol2Lean.keccakHash`), checked against Rust's
   Keccak-256 by `harness/tests/keccak_probe.rs`.
@@ -393,6 +402,33 @@ variants. The token constraints it uses (`associated_token::…` with `token_pro
 associated-token program) were already generated. The seven programs above and truth-net generate
 the same files as before. Its proofs cover none of its 21 field functions: each starts with a check
 `Proofs` has no pattern for yet (`keyIs` on an owner or key, a seed buffer, `ataCreate`).
+
+## The IDL instructions, exercised
+
+Nothing ran the seven IDL instructions past their first check: removing any of their 42 checks went
+unseen. The `anchor-idl` scenario (`harness/src/scenarios/anchor_idl.rs`) goes through the life of an
+IDL account and of a buffer, then through each validation path and each limit of the bodies: 83 steps,
+1 131 variants. It needs nothing of the program (`s2l-diff anchor-idl … --program <id>`).
+
+| Program | Anchor | Steps | Variants (17 more: `rust-heap`) |
+|---|---|---|---|
+| anchor-vault, built with 0.29 | 0.29.0 | 83 / 83 | 1 114 / 1 114 |
+| truth-net (deployed) | 0.30.1 | 83 / 83 | 1 114 / 1 114 |
+| ncn-snapshot, bootstrap-bond (deployed) | 0.31.1 | 83 / 83 | 1 114 / 1 114 |
+| anchor-vault | 0.32.3 | 83 / 83 | 1 114 / 1 114 |
+
+Same figures under both rents. 41 of the 42 removals are now caught. The last check cannot fail: the
+erased authority is the System program's address, which is never writable, so `mut` comes first.
+
+It found two errors:
+
+- **No account could be resized past 10 240 bytes in all.** `resize` limits what one instruction adds
+  to the account's *original* length. Rust's entrypoint notes that length in the account's header;
+  nothing did here, so it read 0. An IDL over 10 KB could not be written, and a plain `realloc = …`
+  failed the same way (`InvalidRealloc`). `nextAccE` now notes it (at most 16 more bytes per program). The case
+  `realloc_large` of `gen/cases` covers the constraint.
+- **`Create` with a `data_len` near `u64::MAX`** panicked in every port. Without `overflow-checks`,
+  Anchor wraps and fails with another error.
 
 ## Anchor 0.29 and 0.2x profiles
 
@@ -501,7 +537,7 @@ as the 0.32 build for every check. The 42 IDL checks are not reached: the scenar
 stops at decoding the `IdlInstruction`. The campaign needed a fix. `check_mutants.py` ran its
 frozen copy of the generator where the IDL instructions' model could not be found, so every
 profile with generated IDL instructions, 0.32 included, had failed there since the blind trial
-added them.
+added them. (The `anchor-idl` scenario reaches them since: see "The IDL instructions, exercised".)
 
 **A second deployed 0.29 program.** The OtterSec registry's verified programs were scanned for
 their `anchor-lang` version (690 programs, 506 with a lockfile that names it): 81 build with 0.29,

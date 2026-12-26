@@ -1,9 +1,13 @@
-//! `s2l-model <program crate dir> [--parser 1.2|0.14] [-o model.json]`
+//! `s2l-model <program crate dir> [--features a,b] [--no-default-features] [--parser 1.2|0.14] [-o model.json]`
 //!
 //! Reads an Anchor program with the parser of its Anchor version (`anchor-syn`) and writes a
 //! version-independent JSON model: instructions, accounts structs with their constraints in the
-//! order the version's codegen checks them, Borsh types, errors, constants.
+//! order the version's codegen checks them, Borsh types, errors, constants. `--features` and
+//! `--no-default-features` are those of the build (`cargo build-sbf`) the model is to describe.
 
+mod cfg;
+mod event_cpi;
+mod known;
 mod model;
 mod v014;
 mod v12;
@@ -24,27 +28,98 @@ fn anchor_version(dir: &Path) -> String {
     String::new()
 }
 
-/// The `anchor-lang` version in the `Cargo.lock` of the crate's workspace: the lock in the crate's
-/// directory or the nearest one above it, up to the workspace root (the first `Cargo.toml` with a
-/// `[workspace]` table). With several `anchor-lang` packages in the lock, the one with the
+/// The `anchor-lang` version in the lock. With several `anchor-lang` packages, the one with the
 /// manifest's major and minor version.
-fn anchor_lock(dir: &Path, manifest: &str) -> Option<String> {
+fn anchor_lock(lock: &str, manifest: &str) -> Option<String> {
+    let found: Vec<String> = lock
+        .split("[[package]]")
+        .filter(|p| p.lines().any(|l| l.trim() == "name = \"anchor-lang\""))
+        .filter_map(|p| p.lines().find_map(|l| l.trim().strip_prefix("version = \"").map(|v| v.trim_end_matches('"').to_string())))
+        .collect();
+    let mm = |v: &str| v.split('.').take(2).collect::<Vec<_>>().join(".");
+    found.iter().find(|v| mm(v) == mm(manifest)).or(found.first()).cloned()
+}
+
+/// The `anchor-syn` this `anchor-lang` uses, through its derive macros: it writes the program's code,
+/// and `anchor-lang` 1.0.0 takes any 1.x.
+fn anchor_syn(lock: &str, lang: &str) -> Option<String> {
+    let field = |p: &str, k: &str| p.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(" = \"")?.strip_suffix('"')).unwrap_or("").to_string();
+    let packages: Vec<_> = lock.split("[[package]]").map(|p| (field(p, "name"), field(p, "version"), p)).collect();
+    let mut version = lang.to_string();
+    for (of, to) in [("anchor-lang", "anchor-derive-accounts"), ("anchor-derive-accounts", "anchor-syn")] {
+        let p = packages.iter().find(|p| p.0 == of && p.1 == version)?.2;
+        // `"anchor-syn"`, or `"anchor-syn 1.0.0"` when the lock has several
+        let dep = p.lines().map(|l| l.trim().trim_matches(['"', ','])).find(|l| l.split(' ').next() == Some(to))?;
+        version = dep.split(' ').nth(1).map(String::from).or_else(|| packages.iter().find(|p| p.0 == to).map(|p| p.1.clone()))?;
+    }
+    Some(version)
+}
+
+/// The `Cargo.lock` of the crate's workspace: the one in the crate's directory or the nearest one
+/// above it, up to the workspace root (the first `Cargo.toml` with a `[workspace]` table).
+fn lock_file(dir: &Path) -> Option<String> {
     let mut d = std::fs::canonicalize(dir).ok()?;
     loop {
         if let Ok(lock) = std::fs::read_to_string(d.join("Cargo.lock")) {
-            let found: Vec<String> = lock
-                .split("[[package]]")
-                .filter(|p| p.lines().any(|l| l.trim() == "name = \"anchor-lang\""))
-                .filter_map(|p| p.lines().find_map(|l| l.trim().strip_prefix("version = \"").map(|v| v.trim_end_matches('"').to_string())))
-                .collect();
-            let mm = |v: &str| v.split('.').take(2).collect::<Vec<_>>().join(".");
-            return found.iter().find(|v| mm(v) == mm(manifest)).or(found.first()).cloned();
+            return Some(lock);
         }
         let toml = std::fs::read_to_string(d.join("Cargo.toml")).unwrap_or_default();
         if toml.lines().any(|l| l.trim() == "[workspace]") || !d.pop() {
             return None;
         }
     }
+}
+
+fn read(p: PathBuf) -> String {
+    std::fs::read_to_string(p).unwrap_or_default()
+}
+
+/// The directory of the crate's workspace: the nearest one whose manifest has a `[workspace]`.
+fn workspace_root(dir: &Path) -> &Path {
+    let is_root = |d: &&Path| read(d.join("Cargo.toml")).lines().any(|l| l.trim().starts_with("[workspace"));
+    dir.ancestors().find(is_root).unwrap_or(dir)
+}
+
+fn package_name(manifest: &str) -> &str {
+    let name = manifest.lines().find_map(|l| l.trim().strip_prefix("name")?.trim_start().strip_prefix('='));
+    name.unwrap_or("").trim().trim_matches(['"', '\''])
+}
+
+/// `overflow-checks` of the crate's release build (`cargo build-sbf`): the workspace root's
+/// `[profile.release.package.<crate>]`, else its `[profile.release]`, else Cargo's default, off.
+/// `None` when something else may set it: a Cargo configuration file, another TOML syntax.
+fn overflow_checks(dir: &Path) -> Option<bool> {
+    let dir = std::fs::canonicalize(dir).ok()?;
+    let own = read(dir.join("Cargo.toml"));
+    let root = workspace_root(&dir);
+    let toml = read(root.join("Cargo.toml"));
+    let in_config = |d: &Path| ["config.toml", "config"].iter().any(|f| read(d.join(".cargo").join(f)).contains("overflow-checks"));
+    let excluded = toml.split_once("exclude").and_then(|(_, x)| x.split_once(']')).is_some_and(|(list, _)| {
+        list.split(['"', '\'']).skip(1).step_by(2).any(|x| dir.starts_with(root.join(x)))
+    });
+    if excluded || dir.ancestors().any(in_config) {
+        return None;
+    }
+    let name = package_name(&own);
+    let (mut section, mut release, mut package) = (String::new(), false, None);
+    for l in toml.lines().map(|l| l.split('#').next().unwrap_or("").trim()) {
+        if l.starts_with('[') {
+            section = l.trim_matches(['[', ']', ' ']).replace(['"', '\''], "");
+        } else if l.contains("overflow-checks") {
+            let v = match l.replace(' ', "").as_str() {
+                "overflow-checks=true" => true,
+                "overflow-checks=false" => false,
+                _ => return None,
+            };
+            match section.strip_prefix("profile.")? {
+                "release" => release = v,
+                p if p == format!("release.package.{name}") => package = Some(v),
+                p if p.starts_with("release.package.") && p.contains(['@', ':', '/']) => return None,
+                _ => {} // another profile, another package
+            }
+        }
+    }
+    Some(package.unwrap_or(release))
 }
 
 /// Versions before 0.27 read with the vendored 0.14.0 parser. From 0.27 on, anchor-syn 1.2.2 reads
@@ -58,17 +133,30 @@ fn before_027(anchor: &str) -> bool {
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    let dir = PathBuf::from(args.get(1).ok_or_else(|| anyhow::anyhow!("usage: s2l-model <crate dir> [--parser 1.2|0.14] [-o out.json]"))?);
+    let dir = PathBuf::from(args.get(1).ok_or_else(|| anyhow::anyhow!("usage: s2l-model <crate dir> [--features a,b] [--no-default-features] [--parser 1.2|0.14] [-o out.json]"))?);
     let opt = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
     let anchor = anchor_version(&dir);
     let parser = opt("--parser").unwrap_or_else(|| if before_027(&anchor) { "0.14".into() } else { "1.2".into() });
-    let lib = dir.join("src/lib.rs");
+    let extra: Vec<_> = opt("--features").iter().flat_map(|x| x.split([',', ' '])).filter(|x| !x.is_empty()).map(String::from).collect();
+    let manifest = read(dir.join("Cargo.toml"));
+    let (features, passed) = cfg::features(&manifest, &extra, args.iter().any(|a| a == "--no-default-features"))?;
+    let sources = cfg::Sources::of(&dir.join("src"), &features)?;
+    let lib = sources.0.join("lib.rs");
     let m = match parser.as_str() {
         "0.14" => v014::model(&lib, &anchor)?,
         _ => v12::model(&lib, &anchor)?,
     };
     let mut m = m;
-    m.anchor_lock = anchor_lock(&dir, &anchor);
+    known::unique_names(&m)?;
+    m.features = features;
+    let lock = lock_file(&dir);
+    m.anchor_lock = lock.as_deref().and_then(|l| anchor_lock(l, &anchor));
+    m.anchor_syn = m.anchor_lock.as_ref().and_then(|v| anchor_syn(lock.as_deref()?, v).filter(|s| s != v));
+    if m.event_cpi.is_none() {
+        let root = std::fs::canonicalize(&dir).map(|d| read(workspace_root(&d).join("Cargo.toml"))).unwrap_or_default();
+        m.event_cpi = event_cpi::event_cpi(package_name(&manifest), &manifest, &root, lock.as_deref(), &passed);
+    }
+    m.overflow_checks = overflow_checks(&dir);
     m.logs = msg_formats(&dir.join("src"));
     let json = serde_json::to_string_pretty(&m)?;
     match opt("-o") {
@@ -151,4 +239,49 @@ fn msg_formats(src: &std::path::Path) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_anchor_syn_of_the_lock() {
+        let p = |n: &str, v: &str, deps: &[&str]| format!("[[package]]\nname = \"{n}\"\nversion = \"{v}\"\ndependencies = [\n{}]\n\n", deps.iter().map(|d| format!(" \"{d}\",\n")).collect::<String>());
+        let one = [p("anchor-derive-accounts", "1.2.2", &["anchor-syn", "quote"]), p("anchor-lang", "1.0.0", &["anchor-derive-accounts"]), p("anchor-syn", "1.2.2", &[])].concat();
+        assert_eq!(anchor_syn(&one, "1.0.0").as_deref(), Some("1.2.2"));
+        let two = [p("anchor-derive-accounts", "0.29.0", &["anchor-syn 0.29.0"]), p("anchor-derive-accounts", "0.30.1", &["anchor-syn 0.30.3"]), p("anchor-lang", "0.29.0", &["anchor-derive-accounts 0.29.0"]),
+            p("anchor-lang", "0.30.1", &["anchor-derive-accounts 0.30.1"]), p("anchor-syn", "0.29.0", &[]), p("anchor-syn", "0.30.3", &[])].concat();
+        assert_eq!((anchor_syn(&two, "0.29.0").as_deref(), anchor_syn(&two, "0.30.1").as_deref()), (Some("0.29.0"), Some("0.30.3")));
+        assert_eq!(anchor_syn("", "1.0.0"), None);
+    }
+
+    #[test]
+    fn overflow_checks_of_the_release_build() {
+        let root = std::env::temp_dir().join(format!("s2l-checks-{}", std::process::id()));
+        let krate = root.join("programs/p");
+        std::fs::create_dir_all(&krate).unwrap();
+        let of = |workspace: &str| {
+            std::fs::write(krate.join("Cargo.toml"), "[package]\nname = \"my-program\"\n\n[dependencies]\nname = \"1\"\n").unwrap();
+            std::fs::write(root.join("Cargo.toml"), workspace).unwrap();
+            overflow_checks(&krate)
+        };
+        let ws = "[workspace]\nmembers = [\"programs/*\"]\n";
+        for (toml, expected) in [
+            ("", Some(false)),
+            ("[profile.release]\noverflow-checks = true  # as Anchor asks\n", Some(true)),
+            ("[profile.release]\nlto = \"fat\"\n[profile.dev]\noverflow-checks = true\n", Some(false)),
+            ("[profile.release]\noverflow-checks=true\n[profile.release.package.\"*\"]\noverflow-checks = false\n", Some(true)),
+            ("[profile.release]\noverflow-checks=true\n[profile.release.package.my-program]\noverflow-checks = false\n", Some(false)),
+            ("[profile]\nrelease = { overflow-checks = true }\n", None),
+            ("[profile.release]\noverflow-checks = true\n[profile.release.package.\"my-program@0.1.0\"]\noverflow-checks = false\n", None),
+        ] {
+            assert_eq!(of(&format!("{ws}{toml}")), expected, "{toml}");
+        }
+        assert_eq!(of("[workspace]\nexclude = [\"programs/p\"]\n[profile.release]\noverflow-checks = true\n"), None);
+        std::fs::create_dir_all(root.join(".cargo")).unwrap();
+        std::fs::write(root.join(".cargo/config.toml"), "[profile.release]\noverflow-checks = false\n").unwrap();
+        assert_eq!(of(ws), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

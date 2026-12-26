@@ -36,7 +36,7 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
 | 1 | Replay a deployed program's whole mainnet history on its ELF and on the port | Serum multisig (Anchor 0.14): 7 838/7 838 transactions equal; final state of its 2 913 accounts identical to mainnet; 21 969 variants equal; 14/16 mutants killed ([report](docs/phase1/REPORT.md)) |
 | 1b | Replay a program with SPL token state: real token programs, token accounts and mints rebuilt from the chain's token balances | protected-reserve (Anchor 1.1.2, Token-2022): 268/268 transactions reproduced, token balances as on chain on all 268, final state of its 265 accounts identical to mainnet; its generated skeleton equal on 268/268 and 16 150 variants ([report](docs/phase1/REPORT.md#token-state-rules-19-to-23)) |
 | 1c | Optional backend: recent transactions on their exact mainnet state ([Circular Replay](https://docs.circular.fi/v2/replay)), no history and no replay-context rule | a lending protocol (Anchor 1.1.2): its 76 most recent transactions, every snapshot checked against the chain (signatures, balances, clock, bytecode); 76/76 reproduced, with every loaded account ending as recorded; its generated skeleton equal on 76/76 and 8 380 variants ([report](docs/circular/REPORT.md)) |
-| 2 | Generate the Anchor layer from the source, with proofs | 7 programs, 3 Anchor versions, no hand-written constraint; 271 of 325 check removals are caught by the differential, the other 54 checks cannot fail; theorems for 34 of 94 field-constraint functions ([report](docs/phase2/REPORT.md)) |
+| 2 | Generate the Anchor layer from the source, with proofs | 7 programs, 3 Anchor versions, no hand-written constraint; 312 of 367 check removals are caught by the differential, the other 55 checks cannot fail; theorems for 34 of 94 field-constraint functions ([report](docs/phase2/REPORT.md)) |
 | 2b | A codegen profile for Anchor 0.27–0.29, from anchor-syn 0.29's sources | Aquadoge presale (deployed, Anchor 0.29.0): the generated skeleton matches the deployed ELF on all 1 206 mainnet transactions and 31 873 variants, no divergence (3 774 known `rust-heap` gaps); anchor-vault built with 0.29: 40/40 steps, 694 variants, skeleton and whole program. Also fixes 0.30's short-instruction error ([report](docs/phase2/REPORT.md#anchor-029-and-02x-profiles)) |
 | 3 | Agents write the handlers, gated by lean-svm and the differential | 5/5 programs accepted with no human edit ([report](docs/phase3/REPORT.md)) |
 | 3b | Blind trial: a deployed program nobody had ported, its history as the only oracle | truth-net (Anchor 0.30.1): 6/6 agent runs equal to the deployed ELF, each leaving the program's 152 accounts identical to mainnet; the 3 isolated runs passed on their first gate run, ~7 min each ([report](docs/blind/REPORT.md)). Trial 2, orrery (Anchor 1.2.0) and ncn-snapshot (0.31.1): 6/6 runs equal on 214/214 and 4 462/4 473 transactions (11 `cu-budget` spam), every owned account identical to mainnet ([report](docs/blind/REPORT-2.md)). Trial 3, walien-pool (Anchor 0.32.1, Orca Whirlpools math, Token-2022): 3/3 runs equal on 731/738 transactions (7 `cu-budget`), 1 272 accounts identical to mainnet; its history runs 4 of its 12 instructions, and one run's first passing version had a bug in the other 8 ([report](docs/blind/REPORT-3.md)). Trial 4, bootstrap-bond (Anchor 0.31.1, upgraded during its history, its first version rebuilt from the loader's writes): 3/3 runs equal on 117/129 transactions (12 `cu-budget`) on their first gate run, 113 accounts identical to mainnet; the new 256-bit library (`Sol2Lean.U256`) used by all three ([report](docs/blind/REPORT-4.md)). Trial 5, holderscan-dca (Anchor 1.0.0, in use during the trial): the 1.x profile first corrected for 1.0–1.2.1, including a `Program<System>` difference no changelog mentions; 3/3 runs equal on 3 101/3 114 transactions (13 `cu-budget`) on their first gate run, 146 accounts identical to the mainnet snapshot ([report](docs/blind/REPORT-5.md)) |
@@ -45,7 +45,7 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
 
 ## Requirements
 
-- Linux or macOS, `git`, Python ≥ 3.10.
+- Linux or macOS, `git`, Python ≥ 3.12, bash ≥ 4.4 (macOS ships 3.2: `brew install bash`).
 - [elan](https://github.com/leanprover/elan). The Lean toolchain pinned in `ports/lean-toolchain`
   is installed on first build.
 - Rust (stable) with `cargo`.
@@ -118,7 +118,8 @@ export CIRCULAR_API_KEY=…            # keep it out of the repository and of sh
 Supported programs, today:
 
 - Anchor 0.14, 0.27–0.29, 0.30–0.32 and 1.0–1.2.2 (the version the `Cargo.lock` pins); 0.15–0.26
-  and later 1.x are refused until compared;
+  and later 1.x are refused until compared, and so is a lock that pairs `anchor-lang` with an
+  `anchor-syn` that generates other code;
 - with the history backend: programs whose state is their own accounts, wallets, and SPL Token /
   Token-2022 accounts and mints (rebuilt from the chain's token balances; Token-2022 extensions
   other than `ImmutableOwner` are not). The replay cannot know other programs' state (oracles,
@@ -143,6 +144,7 @@ scripts/explore-mutants.sh   # the same, on bugs put into three blind-trial port
 scripts/phase2.sh            # generate the 7 skeletons, prove, compile, run every differential
 scripts/phase2.sh checks     # + check-removal mutants of every generated check (≈1 h)
 scripts/anchor029.sh         # the Anchor 0.29 profile on anchor-vault built with anchor-lang 0.29
+scripts/gen-cases.sh         # one small program per construct (gen/cases): translated, refused, or a known gap
 scripts/phase3.sh prepare    # agent workspaces; then `scripts/phase3.sh evaluate`
 # each blind trial's report (docs/blind/REPORT*.md) ends with the commands that reproduce it
 ```
@@ -157,7 +159,7 @@ versioned.
 
 | Path | What |
 |---|---|
-| `gen/` | `s2l-model`: Anchor crate → JSON model, with Anchor's own parsers (`anchor-syn` 1.2.2 for 0.27 and later; 0.14.0 vendored). `gen/anchor-idl/` holds Anchor's IDL instructions (0.27–0.32) as a model |
+| `gen/` | `s2l-model`: Anchor crate → JSON model, with Anchor's own parsers (`anchor-syn` 1.2.2 for 0.27 and later; 0.14.0 vendored). `gen/anchor-idl/` holds Anchor's IDL instructions (0.27–0.32) as a model; `gen/cases/`, one small Anchor program per construct, with its ELF |
 | `tools/s2l_gen.py` | model → Lean: types, validation, proofs, IDL instructions, skeleton, program; per-version profiles (0.14, 0.27–0.29, 0.30–0.32, 1.0–1.2.2; 0.15–0.26 are refused) |
 | `ports/Sol2Lean/` | the Lean library: Anchor checks and errors, Borsh, CPIs, PDAs, rent, checked and `i64` arithmetic, IEEE `f64`, `msg!` formatting |
 | `ports/Gen/` | generated ports, with their `Handlers.lean` |
@@ -216,6 +218,13 @@ Research code; nothing produced here is audited.
   It can transfer a property to the compiled program *given* a refinement hypothesis. No theorem
   yet says that every compiled ELF behaves like its Lean program: the differential checks the ELF
   itself. A proof covers only what it states.
+- The generator translates a subset of Anchor. What it does not know it refuses (an error that names
+  the construct) or, inside a `constraint = …`, leaves as a hole to write by hand; `gen/cases` holds
+  one program per such construct.
+- The model describes one build of the crate: its default features, or those of `s2l-model`'s
+  `--features` and `--no-default-features`. Give the ones the compared ELF was built with. Whether
+  anchor-lang has its `event-cpi` feature can depend on another crate: the generator then asks for
+  `--event-cpi on` or `off`.
 - The differential tests what its transactions reach.
 - The replay runs the real Token, Token-2022 and associated-token programs, and rebuilds the token
   accounts and mints its history does not create from the chain's token balances (rules 19 to 22

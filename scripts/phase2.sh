@@ -65,6 +65,11 @@ for p in "${PROGRAMS[@]}"; do
         echo "   skeleton + handlers ($rent rent):"
         "$CARGO_TARGET_DIR/debug/s2l-diff" "$oracle" "programs/elf/v0/$orig.so" "programs/elf/gen/$name.so" --rent "$rent" \
           --variants-all --json "docs/phase2/runs/$name.full.$rent-rent.json" | grep -E "steps match|DIVERGE" | sed 's/^/   /' || status=1
+        if [ -f "ports/Gen/$mod/Idl.lean" ]; then
+          echo "   IDL instructions ($rent rent):"
+          "$CARGO_TARGET_DIR/debug/s2l-diff" anchor-idl "programs/elf/v0/$orig.so" "programs/elf/gen/$name.so" --rent "$rent" \
+            --variants-all --json "docs/phase2/runs/$name.idl.$rent-rent.json" | grep -E "steps match|DIVERGE" | sed 's/^/   /' || status=1
+        fi
       fi
     done
   fi
@@ -79,7 +84,10 @@ if [ "${1:-}" = checks ]; then
   for p in "${PROGRAMS[@]}"; do
     IFS=: read -r name dir mod orig oracle extra <<< "$p"
     profile=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['profile'])" "ports/Gen/$mod/Report.json")
-    if [ "$oracle" = replay ]; then o="replay:phase1/replay-args-phase2.json:$profile"; else o="scenario:$oracle:programs/elf/v0/$orig.so:$profile"; fi
+    if [ "$oracle" = replay ]; then o="replay:phase1/replay-args-phase2.json:$profile"; else
+      idl=""; [ -f "ports/Gen/$mod/Idl.lean" ] && idl="+anchor-idl"
+      o="scenario:$oracle$idl:programs/elf/v0/$orig.so:$profile"
+    fi
     # shellcheck disable=SC2086
     python3 -I tools/check_mutants.py "gen/models/$name.json" "$mod" "$o" "docs/phase2/checks-$name.json" $extra | tail -1
   done
