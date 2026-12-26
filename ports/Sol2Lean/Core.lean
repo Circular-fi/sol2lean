@@ -13,8 +13,8 @@ open LeanSVM
 namespace Sol2Lean
 
 /-- Anchor `ErrorCode` / user `#[error_code]` number as the program's `u64` result
-    (`ProgramError::Custom(code)`). -/
-@[inline] def aerr (code : UInt32) : UInt64 := Err.custom code
+    (`ProgramError::Custom(code)`). `Custom(0)` has its own value, 0 being a success. -/
+@[inline] def aerr (code : UInt32) : UInt64 := if code == 0 then Err.customBase else Err.custom code
 
 /-- Fail with Anchor error `code` unless `cond`. -/
 @[inline] def requireA (cond : Bool) (code : UInt32) : SolanaM Unit :=
