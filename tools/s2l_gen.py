@@ -23,7 +23,7 @@ A check is emitted as a call of the Sol2Lean library chosen by the Anchor versio
 `allow-missing-optionals` when the model cannot tell (`"event_cpi": null`).
 Each check gets an id; `--drop <id>` emits the skeleton without it (check-removal mutants).
 """
-import hashlib, json, os, re, sys
+import contextlib, hashlib, json, os, re, sys
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 SENTINEL = 999999
@@ -450,6 +450,16 @@ class Types:
             return True
         return any(self.validates(parse_ty(f["ty"])) for f in d["fields"])
 
+    def empty(self, t):
+        """No byte in memory (Rust's `size_of`): Borsh reads no vector of it."""
+        if t[0] == "arr":
+            return t[2] == 0 or self.empty(t[1])
+        if t[0] != "named":
+            return False
+        d = self.named(t[1])
+        kinds = [d["fields"]] if d["variants"] is None else [f for _, f in d["variants"]]
+        return len(kinds) < 2 and all(self.empty(parse_ty(f["ty"])) for fs in kinds for f in fs)
+
     def floats(self, t):
         if t[0] == "prim":
             return t[1] in NAN
@@ -812,6 +822,7 @@ class Gen:
             for f in (f for st in model["accounts"].values() for f in st["fields"]) if self.p.get("event_seeds") else ():
                 f["constraints"] = [dict(EVENT_SEEDS) if is_event_authority(c.get("address") or "") else c for c in f["constraints"]]
         self.drop = set(drop)
+        self.skippers, self.skips = set(), []
         self.checks = []  # Report: every emitted check
         self.holes = []   # constraints left to Holes.lean
         self.notes = []
@@ -1117,6 +1128,7 @@ class Gen:
                 continue
             name = t["name"]
             lay, size = self.T.layout(name)
+            start = len(L)
             L.append(f"/-- `{name}`: {', '.join(f'[{o}] {f}' for f, _, o in lay)} ({size} bytes). -/")
             for f, ty, o in lay:
                 L.append(f"abbrev {name}.f_{f} : UInt64 := {o}")
@@ -1135,10 +1147,7 @@ class Gen:
                 L.append(f"  let tmp ← stackAlloc {max(size, 8)}")
                 L.append(f"  {name}.load r tmp err")
                 L.append("")
-                L += [f"def {name}.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do",
-                      "  if h : n = 0 then return ()", "  else",
-                      f"    {name}.skip r err", f"    {name}.skipN r err (n - 1)",
-                      "termination_by n.toNat", "decreasing_by exact fuel_dec h", ""]
+                L += self.skip_loop(name)
             # size
             L.append(f"@[noinline] def {name}.size (rec : Ptr) : SolanaM UInt64 := do")
             fixed, dyn = 0, []
@@ -1232,6 +1241,11 @@ class Gen:
                       f"    {name}.store w rec",
                       "    memcpy dp heapScratch total", ""]
             done.add(name)
+            L[start:start], self.skips = self.skips, []
+        for a in (a for ix in self.m["instructions"] for a in ix["args"]):  # those of the arguments
+            with contextlib.suppress(Unsupported):  # `validate_ix` says so
+                self.read_lines(parse_ty(a["ty"]), "r", "ctx", "")
+        L += self.skips
         # shared helper for detach
         L.insert(2, "\n".join([
             "/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. -/",
@@ -1253,14 +1267,16 @@ class Gen:
             elif ty[0] in ("vec", "opt", "arr"):
                 yield from names(ty[1])
 
-        def visit(t):
+        def visit(t, inside=()):
+            if t["name"] in inside:
+                raise Unsupported(f"type {t['name']}, which contains itself")
             if t["name"] in seen:
                 return
             seen.add(t["name"])
             for f in t["fields"]:
                 for n in names(parse_ty(f["ty"])):
                     if n in self.T.defs:
-                        visit(self.T.defs[n])
+                        visit(self.T.defs[n], (*inside, t["name"]))
             out.append(t)
 
         for t in self.m["types"]:
@@ -1383,8 +1399,10 @@ class Gen:
             return [f"  storeU64 ({dst}) 0 (← rdBytes {r} 32 err)"]
         if k == "arr":
             f = self.T.fixed(ty)
-            if f is None or self.T.validates(ty):
+            if f is None:
                 raise Unsupported(f"array {ty}")
+            if self.T.validates(ty):
+                return [f"  let p ← loadU64 {r} 0", *self.skip_all(ty[1], r, ty[2]), f"  storeU64 ({dst}) 0 p"]
             return [f"  storeU64 ({dst}) 0 (← rdBytes {r} {f} err)"]
         if k == "string":
             return [f"  rdString {r} ({dst}) err", f"  storeU64 ({dst}) 16 (← loadU64 ({dst}) 8)",
@@ -1392,6 +1410,8 @@ class Gen:
         if k == "vec":
             el = ty[1]
             f = self.T.fixed(el)
+            if self.T.empty(el):
+                raise Unsupported(f"a vector of {el}, which takes no memory: Borsh refuses it")
             if el == ("prim", "bool"):
                 return [f"  let n ← rdU32 {r} err", f"  let p ← loadU64 {r} 0", f"  rdBools {r} err n",
                         f"  storeU64 ({dst}) 0 p", f"  storeU64 ({dst}) 8 n", f"  storeU64 ({dst}) 16 n"]
@@ -1406,7 +1426,8 @@ class Gen:
                 return [f"  let tmp ← stackAlloc 24", f"  rdVecString {r} tmp err",
                         f"  storeU64 ({dst}) 0 ((← loadU64 tmp 0) + 4)", f"  storeU64 ({dst}) 8 (← loadU64 tmp 16)",
                         f"  storeU64 ({dst}) 16 ((← loadU64 tmp 8) - 4)"]
-            raise Unsupported(f"vector {ty}")
+            return [f"  let n ← rdU32 {r} err", f"  let p ← loadU64 {r} 0", *self.skip_all(el, r, "n"),
+                    f"  storeU64 ({dst}) 0 p", f"  storeU64 ({dst}) 8 n", f"  storeU64 ({dst}) 16 ((← loadU64 {r} 0) - p)"]
         if k == "opt":
             inner = self.read_lines(ty[1], r, f"{dst} + 8", what)
             return [f"  let tag ← rdU8 {r} err", f"  SolanaM.require (tag <= 1) err",
@@ -1425,6 +1446,45 @@ class Gen:
                 out += self.read_lines(t2, r, f"{dst} + {o}", f"{what}.{f}")
             return out
         raise Unsupported(f"type {ty}")
+
+    def skip_all(self, ty, r, n, err="err"):
+        """Check `n` encoded values of type `ty` in a row, and pass them."""
+        f = self.T.fixed(ty)
+        if f is not None and not self.T.validates(ty):
+            return [f"  let _ ← rdBytes {r} ({f} * {n}) {err}"]
+        return [f"  rdBools {r} {err} {n}" if ty == ("prim", "bool") else f"  {self.skipper(ty)}.skipN {r} {err} {n}"]
+
+    def skip_one(self, ty):
+        k = ty[0]
+        if k == "named" and self.T.named(ty[1])["variants"] is None:
+            return [f"  {self.skipper(ty)}.skip r err"]
+        if k == "arr":
+            return self.skip_all(ty[1], "r", ty[2])
+        if k == "vec":
+            self.read_lines(ty, "r", "tmp", "")  # what is refused there
+            return ["  let n ← rdU32 r err", *self.skip_all(ty[1], "r", "n")]
+        if k == "opt":
+            return ["  let tag ← rdU8 r err", "  SolanaM.require (tag <= 1) err", "  if tag == 1 then", *("  " + x for x in self.skip_one(ty[1]))]
+        if self.T.fixed(ty) is not None and not self.T.validates(ty):
+            return self.skip_all(ty, "r", 1)
+        return [f"  let tmp ← stackAlloc {8 * self.T.cells(ty)}", *self.read_lines(ty, "r", "tmp", "")]
+
+    def skipper(self, ty):
+        """The prefix of `skip` and `skipN` for this type; what they need comes before the type now written."""
+        struct = ty[0] == "named" and self.T.named(ty[1])["variants"] is None
+        word = lambda t: {"prim": lambda: t[1], "named": lambda: t[1], "arr": lambda: f"arr{t[2]}_{word(t[1])}"}.get(t[0], lambda: "_".join([t[0], *map(word, t[1:])]))()
+        name = ty[1] if struct else f"Elements.{word(ty)}"
+        if name not in self.skippers and not (struct and self.T.validates(ty)):
+            self.skippers.add(name)
+            body = [f"  let tmp ← stackAlloc {max(8 * self.T.cells(ty), 8)}", f"  {name}.load r tmp err"] if struct else self.skip_one(ty)
+            self.skips += [f"@[noinline] def {name}.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do", *body, "", *self.skip_loop(name)]
+        return name
+
+    def skip_loop(self, name):
+        return [f"def {name}.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do",
+                "  if h : n = 0 then return ()", "  else",
+                f"    {name}.skip r err", f"    {name}.skipN r err (n - 1)",
+                "termination_by n.toNat", "decreasing_by exact fuel_dec h", ""]
 
     def size_parts(self, ty, o):
         k = ty[0]
@@ -1469,10 +1529,17 @@ class Gen:
             return [f"  wrU64 {w} (← loadU64 ({src}) 0)", f"  wrU64 {w} (← loadU64 ({src}) 8)"]
         if k in ("arr", "vec") and unwrap and self.T.floats(ty):  # the handler's bytes, copied
             raise Unsupported(f"floats in an array or a vector of an event or of a result, where a NaN panics: {ty}")
+        check = []
+        if k in ("arr", "vec") and self.T.floats(ty):  # those a handler put there may hold a NaN
+            if not self.anchor.startswith("1."):
+                raise Unsupported(f"floats in an array or a vector, where a NaN panics: {ty}")
+            end = self.T.fixed(ty) if k == "arr" else f"(← loadU64 ({src}) 16)"
+            check = ["  let r ← stackAlloc 24", f"  rdInit r (← loadU64 ({src}) 0) ((← loadU64 ({src}) 0) + {end})",
+                     *self.skip_all(ty[1], "r", ty[2] if k == "arr" else f"(← loadU64 ({src}) 8)", f"(aerr {self.err('accountDidNotSerialize')})")]
         if k in ("pubkey", "arr"):
-            return [f"  wrBytesKeep {w} (← loadU64 ({src}) 0) {self.T.fixed(ty)}"]
+            return [*check, f"  wrBytesKeep {w} (← loadU64 ({src}) 0) {self.T.fixed(ty)}"]
         if k in ("vec", "string"):
-            return [f"  wrU32 {w} (← loadU64 ({src}) 8)", f"  wrBytesKeep {w} (← loadU64 ({src}) 0) (← loadU64 ({src}) 16)"]
+            return [*check, f"  wrU32 {w} (← loadU64 ({src}) 8)", f"  wrBytesKeep {w} (← loadU64 ({src}) 0) (← loadU64 ({src}) 16)"]
         if k == "opt":
             inner = self.write_lines(ty[1], w, f"{src} + 8", unwrap)
             return [f"  wrU8 {w} (← loadU64 ({src}) 0)", f"  if (← loadU64 ({src}) 0) == 1 then"] + ["  " + x for x in inner]

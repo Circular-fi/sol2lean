@@ -96,23 +96,15 @@ class Refusals(unittest.TestCase):
             lean = program([("a", "Account", "S")], anchor, types=[s]).types_lean()
             self.assertEqual("<= 0x7ff0000000000000) then rustPanic" in lean, panics, anchor)
         for ty in ("Vec < f64 >", "[f32 ; 2]"):
-            self.refused("", lambda: program([("a", "Account", "S")], types=[{**s, "fields": [{"name": "f", "ty": ty}]}]).types_lean())
+            of = lambda anchor: program([("a", "Account", "S")], anchor, types=[{**s, "fields": [{"name": "f", "ty": ty}]}]).types_lean()
+            self.assertEqual(of("1.2.2").count(".skipN r (aerr AErr.accountDidNotSerialize) "), 1)  # what `exit` writes
+            self.refused("NaN panics", of, "0.32.1")
             self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": ty}))
         self.refused("NaN panics", lambda: program([], types=[s]).return_lean({"name": "go", "returns": "Vec < S >"}))
 
     def test_idl_overflow(self):
         for checks, name in ((True, "createAccount "), (None, "createAccount "), (False, "createAccountWrapping ")):  # `None`: not known
             self.assertIn(f"  Idl.{name}(", idl_lean(with_features("0.32.1", overflow_checks=checks)), checks)
-
-    def test_vectors(self):
-        s = lambda ty: {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "v", "ty": ty}], "variants": None}
-        inner = [{"name": "E", "attr": None, "init_space": False, "fields": [], "variants": [["A", []], ["B", []]]},
-                 {"name": "Flag", "attr": None, "init_space": False, "fields": [{"name": "b", "ty": "bool"}], "variants": None},
-                 {"name": "Bytes", "attr": None, "init_space": False, "fields": [{"name": "b", "ty": "Vec < u8 >"}], "variants": None}]
-        lean = lambda ty: program([("a", "Account", "S")], types=[s(ty), *inner]).types_lean()
-        self.assertIn("Flag.skipN r err n", lean("Vec < Flag >"))
-        for ty in ("Vec < E >", "Vec < Bytes >", "Vec < Option < u8 > >"):  # no `skipN` to read them
-            self.refused("vector", lean, ty)
 
     def test_anchor_syn(self):
         with_features("0.32.1", anchor_lock="0.32.1", anchor_syn="0.32.3")  # the same code
@@ -417,6 +409,26 @@ class Refusals(unittest.TestCase):
         self.assertEqual(parse_ty("Option < [u8 ; 32] >"), ("opt", ("arr", ("prim", "u8"), 32)))
         for t in ("(u64 , u64)", "Wrapper < u64 >", "[u8 ; LEN]", "BTreeMap < u64 , u64 >"):
             self.refused("type", parse_ty, t)
+
+    def test_elements(self):
+        t = lambda name, variants=None, **fields: {"name": name, "attr": None, "init_space": False, "variants": variants, "fields": [{"name": n, "ty": x} for n, x in fields.items()]}
+        kinds = [t("Kind", [["A", []], ["B", []]]), t("Only", [["A", []]]), t("Flag", on="bool"), t("Text", x="Vec < u8 >"), t("Unit"), t("Units", a="Unit", b="[u8 ; 0]")]
+        lean = lambda ty: program([], types=[*kinds, t("S", x=ty)]).types_lean()
+        for ty, skip in (("Vec < Kind >", "Elements.Kind.skipN r err n"), ("Vec < Text >", "Text.skipN r err n"), ("Vec < Vec < Vec < u8 > > >", "Elements.vec_vec_u8.skipN r err n"),
+                         ("Vec < Option < Flag > >", "Elements.opt_Flag.skipN r err n"), ("Vec < [Kind ; 2] >", "Elements.arr2_Kind.skipN r err n"), ("[Flag ; 3]", "Flag.skipN r err 3"),
+                         ("[bool ; 3]", "rdBools r err 3"), ("Option < [Kind ; 3] >", "Elements.Kind.skipN r err 3")):
+            text = lean(ty)
+            self.assertIn(f"  {skip}\n", text, ty)
+            uses = re.findall(r"([\w.]+)\.skipN r err", text)
+            for name in uses:  # defined once, before its uses
+                self.assertEqual(text.count(f"def {name}.skipN "), 1, name)
+                self.assertLess(text.index(f"def {name}.skip "), text.index(f"{name}.skipN r err"), name)
+        for ty in ("Vec < Unit >", "Vec < Only >", "Vec < Units >", "Vec < [u64 ; 0] >", "Option < Vec < Vec < Unit > > >"):
+            self.refused("takes no memory", lean, ty)
+        lean("Vec < Option < Only > >")  # one byte
+        for ty in ("[Text ; 2]", "[Option < u8 > ; 2]"):
+            self.refused("array", lean, ty)
+        self.refused("type S, which contains itself", lean, "Vec < S >")
 
 
 if __name__ == "__main__":

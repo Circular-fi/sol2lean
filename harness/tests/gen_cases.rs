@@ -230,7 +230,56 @@ fn cases() -> Vec<Case> {
     let pool_at = |hash: &[u8], d: Vec<u8>| Theirs(vec![b"pool".to_vec(), hash.to_vec(), 3u64.to_le_bytes().to_vec()], d);
     let mine = payer().pubkey();
     let shared = |ix_: &'static str, what, args: &[u8], list: Vec<One>, anchor| c("other_crates", ix_, what, ix(ix_, args), Acc::Several(list), anchor, Equal);
+    // nested_values: the offsets of the values a test changes
+    let list = |items: &[&[u8]]| [(items.len() as u32).to_le_bytes().to_vec(), items.concat()].concat();
+    let bytes = |x: &[u8]| [(x.len() as u32).to_le_bytes().to_vec(), x.to_vec()].concat();
+    let call = |data: &[u8], ids: &[&[u8]]| [bytes(data), list(ids)].concat();
+    let batch = |calls: usize, roles: &[u8]| [list(&vec![&call(&[5], &[])[..]; calls]), bytes(roles)].concat();
+    let book = [
+        &disc("account", "Book")[..], &[1, 7, 0, 0, 8, 0, 1, 9, 0], &[1, 0], &[2, 1], &list(&[&call(b"abc", &[&[1, 2]]), &call(b"", &[])]), &list(&[&bytes(b"ab"), &bytes(b"")]),
+        &list(&[&[0], &[1, 3, 4], &[0]]), &list(&[&[0, 1, 0, 1, 2, 0]]), &list(&[&batch(1, &[0, 2])]), &[9],
+    ].concat();
+    let (rule, flag, role, data_len, tag, grid, inner_role) = (14, 18, 20, 25, 65, 76, 101);
+    let with = |i: usize, x: u8| Acc::State([&book[..i], &[x], &book[i + 1..]].concat());
+    let read = |calls: usize, roles: &[u8], two: [u8; 2], last: u8| ix("read", &[batch(calls, roles), two.to_vec(), vec![last]].concat());
+    let set = |names: &[&[u8]], on: u8| ix("set", &[list(&names.iter().map(|n| bytes(n)).collect::<Vec<_>>().iter().map(|n| &n[..]).collect::<Vec<_>>()), vec![0, 1, 0, 1, 2, 0, on, 3, 0]].concat());
+    let nested = |name: &'static str, what, data: Vec<u8>, acc, anchor| c("nested_values", name, what, data, acc, anchor, Equal);
+    let good = || read(2, &[1], [0, 2], 9);
+    let room = |n: usize| Acc::State([&book[..], &vec![6; n]].concat());
+    let floats = |what, pair: u32, wide: u64, point: u32, first: f32, anchor| {
+        let list = |x: &[u8]| [&[1, 0, 0, 0], x].concat();
+        let there = s(&[&first.to_le_bytes(), &[0; 4], &list(&[0; 8]), &list(&[0, 0, 0, 0, 7]), &[9]]);
+        c("float_elements", "put", what, ix("put", &[&pair.to_le_bytes()[..], &wide.to_le_bytes(), &point.to_le_bytes()].concat()), Acc::State(there), anchor, Equal)
+    };
     vec![
+        nested("read", "every value as it must be", good(), room(0), "accepted"),
+        nested("read", "another last field", read(2, &[1], [0, 2], 8), room(0), "Custom(2003)"),
+        nested("read", "another number of calls", read(1, &[1], [0, 2], 9), room(0), "Custom(2003)"),
+        nested("read", "more batches than roles", read(2, &[], [0, 2], 9), room(0), "Custom(2003)"),
+        nested("read", "[Rule; 3]: a bool of 2", good(), with(rule, 2), "Custom(3003)"),
+        nested("read", "[bool; 2]: 2", good(), with(flag, 2), "Custom(3003)"),
+        nested("read", "[Role; 2]: 3", good(), with(role, 3), "Custom(3003)"),
+        nested("read", "Vec<Call>: bytes beyond the end", good(), with(data_len, 200), "Custom(3003)"),
+        nested("read", "Vec<Call>: 2^24 calls more", good(), with(data_len - 1, 1), "Custom(3003)"),
+        nested("read", "Vec<Option<u16>>: a tag of 2", good(), with(tag, 2), "Custom(3003)"),
+        nested("read", "Vec<[Rule; 2]>: a bool of 2", good(), with(grid, 2), "Custom(3003)"),
+        nested("read", "Vec<Batch>: a role of 3", good(), with(inner_role, 3), "Custom(3003)"),
+        nested("read", "one byte short", good(), Acc::State(book[..102].to_vec()), "Custom(3003)"),
+        nested("read", "argument: a role of 3 in a vector", read(2, &[1, 3], [0, 2], 9), room(0), "Custom(102)"),
+        nested("read", "argument: a role of 3 in an array", read(2, &[1], [0, 3], 9), room(0), "Custom(102)"),
+        nested("read", "argument: one byte short", good()[..good().len() - 1].to_vec(), room(0), "Custom(102)"),
+        nested("add", "written back in place", ix("add", &[]), room(3), "accepted"),
+        nested("set", "shorter names", set(&[b"x"], 1), room(0), "accepted"),
+        nested("set", "longer names, in the room left", set(&[b"xyz", b"", b"0123456789"], 0), room(30), "accepted"),
+        nested("set", "no room for them", set(&[b"xyz", b"", b"0123456789"], 0), room(3), "Custom(3004)"),
+        nested("set", "argument: a bool of 2", set(&[b"x"], 2), room(0), "Custom(102)"),
+        floats("read back, then written", 1.5f32.to_bits(), 2.5f64.to_bits(), 3.5f32.to_bits(), 0.5, "accepted"),
+        floats("infinities", f32::INFINITY.to_bits(), f64::NEG_INFINITY.to_bits(), f32::MAX.to_bits(), f32::INFINITY, "accepted"),
+        floats("a NaN in the array read", 0, 0, 0, f32::NAN, "Custom(3003)"),
+        floats("a NaN written in the array", f32::NAN.to_bits(), 0, 0, 0.5, "Custom(3004)"),
+        floats("a NaN written in the vector", 0, f64::NAN.to_bits(), 0, 0.5, "Custom(3004)"),
+        floats("a NaN written in a struct of a vector", 0, 0, f32::NAN.to_bits(), 0.5, "Custom(3004)"),
+        c("empty_elements", "go", "a vector of no element", ix("go", &[]), Acc::State(s(&[&[0, 0, 0, 0, 1]])), "Custom(3003)", Refused("which takes no memory")),
         shared("pool", "a pool of the other program", &params(1, &hash, 50), vec![Payer, pool_at(&hash, pool(mine, 50))], "accepted"),
         shared("pool", "a pool of this program", &params(1, &hash, 50), vec![Payer, State(pool(mine, 50))], "Custom(3007)"),
         shared("pool", "another type", &params(1, &hash, 50), vec![Payer, pool_at(&hash, config(50))], "Custom(3002)"),
