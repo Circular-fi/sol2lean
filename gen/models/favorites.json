@@ -125,7 +125,8 @@
           ]
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     }
   ],
   "errors": null,
@@ -136,6 +137,10 @@
     }
   },
   "fns": {},
+  "ambiguous": {
+    "favorites::set_favorites": "a function whose body is not one expression",
+    "set_favorites": "a function whose body is not one expression"
+  },
   "modules": [
     "favorites"
   ],

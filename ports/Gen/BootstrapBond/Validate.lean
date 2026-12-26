@@ -57,7 +57,7 @@ namespace Gen.BootstrapBond
   let signer ← stackAlloc 16
   signerAt signer sd 2
   -- check InitializeConfig.principal_vault.init
-  anchorInitTokenAccount a8 a0 a4 a1 a7 (AccountView.keyPtr a3) signer
+  anchorInitTokenAccount a8 a0 a4 a1 a7 (AccountView.keyPtr a3) signer 600
   chkIfaceTokenAccount a4
   -- check InitializeConfig.principal_vault.mut
   chkMut a4
@@ -86,7 +86,7 @@ namespace Gen.BootstrapBond
   let signer ← stackAlloc 16
   signerAt signer sd 2
   -- check InitializeConfig.reward_vault.init
-  anchorInitTokenAccount a8 a0 a5 a1 a7 (AccountView.keyPtr a3) signer
+  anchorInitTokenAccount a8 a0 a5 a1 a7 (AccountView.keyPtr a3) signer 600
   chkIfaceTokenAccount a5
   -- check InitializeConfig.reward_vault.mut
   chkMut a5
@@ -115,7 +115,7 @@ namespace Gen.BootstrapBond
   let signer ← stackAlloc 16
   signerAt signer sd 2
   -- check InitializeConfig.treasury_vault.init
-  anchorInitTokenAccount a8 a0 a6 a1 a7 (AccountView.keyPtr a3) signer
+  anchorInitTokenAccount a8 a0 a6 a1 a7 (AccountView.keyPtr a3) signer 600
   chkIfaceTokenAccount a6
   -- check InitializeConfig.treasury_vault.mut
   chkMut a6

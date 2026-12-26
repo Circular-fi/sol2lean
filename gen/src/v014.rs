@@ -22,6 +22,39 @@ fn derives(attrs: &[syn::Attribute], name: &str) -> bool {
     attrs.iter().filter(|a| a.path.is_ident("derive")).any(|a| s(&a.tokens).contains(name))
 }
 
+/// Anchor's `AnchorSerialize` is Borsh's `BorshSerialize`.
+fn borsh(attrs: &[syn::Attribute]) -> bool {
+    ["AnchorSerialize", "AnchorDeserialize", "BorshSerialize", "BorshDeserialize"].iter().any(|x| derives(attrs, x))
+}
+
+/// An enum, as the model says it.
+fn enum_of(en: &syn::ItemEnum) -> TypeDef {
+    let numbers: Vec<_> = en.variants.iter().map(|v| v.discriminant.as_ref().map(|(_, e)| s(e))).collect();
+    TypeDef {
+        of: None,
+        namespace: None,
+        discriminator: None,
+        repr: repr(&en.attrs),
+        zero_copy: false,
+        name: en.ident.to_string(),
+        init_space: false,
+        attr: None,
+        fields: vec![],
+        variants: Some(en.variants.iter().map(|v| (v.ident.to_string(), fields_of(&v.fields))).collect()),
+        discriminants: numbers.iter().any(|x| x.is_some()).then_some(numbers),
+        own_eq: !derives(&en.attrs, "PartialEq"),
+        ordered: derives(&en.attrs, "PartialOrd"),
+    }
+}
+
+/// `C`, `packed`, `u32` for `#[repr(..)]`, else `zero_copy`, whose macro writes one.
+fn repr(attrs: &[syn::Attribute]) -> Option<String> {
+    let find = |n: &str| attrs.iter().filter(|a| a.path.is_ident(n)).map(|a| s(&a.tokens).replace(' ', "")).collect::<Vec<_>>();
+    let said: Vec<_> = find("repr").iter().map(|x| x[1..x.len() - 1].to_string()).collect();
+    let zero_copy = has_attr(attrs, "zero_copy") || find("account").iter().any(|x| x.contains("zero_copy"));
+    if said.is_empty() { zero_copy.then(|| "zero_copy".into()) } else { Some(said.join(",")) }
+}
+
 /// Refuse the attributes of `what` that are neither inert nor in `known` (`cfg` included).
 fn known_attrs(what: &str, attrs: &[syn::Attribute], known: &[&str]) -> anyhow::Result<()> {
     attrs.iter().try_for_each(|a| {
@@ -203,10 +236,10 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             m.accounts.insert(st.ident.to_string(), AccountsStruct { ix_args, fields: acc.fields.iter().map(field).collect() });
         } else {
             let attr = ["account", "event", "associated", "state"].iter().find(|n| has_attr(&st.attrs, n)).map(|x| x.to_string());
-            if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {
+            if attr.is_some() || borsh(&st.attrs) {
                 known_attrs(&format!("type `{}`", st.ident), &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
-                m.types.push(TypeDef { namespace: None, discriminator: None, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None });
+                m.types.push(TypeDef { of: None, namespace: None, discriminator: None, repr: repr(&st.attrs), zero_copy: false, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None, discriminants: None, own_eq: !derives(&st.attrs, "PartialEq"), ordered: false });
             }
         }
     }
@@ -224,16 +257,16 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 offset,
                 codes: err.codes.iter().map(|c| ErrorCode { name: c.ident.to_string(), code: offset + c.id, msg: c.msg.clone() }).collect(),
             });
-        } else if derives(&en.attrs, "AnchorSerialize") || derives(&en.attrs, "AnchorDeserialize") {
-            m.types.push(TypeDef {
-                namespace: None,
-                discriminator: None,
-                name: en.ident.to_string(),
-                init_space: false,
-                attr: None,
-                fields: vec![],
-                variants: Some(en.variants.iter().map(|v| (v.ident.to_string(), fields_of(&v.fields))).collect()),
-            });
+        } else if borsh(&en.attrs) {
+            m.types.push(enum_of(en));
+        } else if en.variants.iter().all(|v| matches!(v.fields, syn::Fields::Unit)) {
+            let (name, known) = (en.ident.to_string(), known_attrs("", &en.attrs, &["derive", "repr"]).is_ok());
+            if known && en.variants.iter().all(|v| !has_attr(&v.attrs, "cfg")) {
+                known::put(&mut m.enums, &mut m.ambiguous, name, enum_of(en), None);
+            } else {
+                m.enums.remove(&name);
+                m.ambiguous.insert(name, "an attribute may change its variants".into());
+            }
         }
     }
     Ok(m)

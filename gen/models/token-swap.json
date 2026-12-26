@@ -1217,7 +1217,8 @@
           "ty": "u16"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "Pool",
@@ -1237,7 +1238,8 @@
           "ty": "Pubkey"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     }
   ],
   "errors": {
@@ -1304,44 +1306,95 @@
     }
   },
   "fns": {
-    "create_amm": {
+    "instructions::withdraw_liquidity::withdraw_liquidity": {
+      "params": [
+        "ctx",
+        "amount"
+      ],
+      "types": [
+        "Context < WithdrawLiquidity >",
+        "u64"
+      ],
+      "ret": "Result < () >",
+      "body": "{ let authority_bump = ctx . bumps . pool_authority ; let authority_seeds = & [& ctx . accounts . pool . amm . to_bytes () , & ctx . accounts . mint_a . key () . to_bytes () , & ctx . accounts . mint_b . key () . to_bytes () , AUTHORITY_SEED , & [authority_bump] ,] ; let signer_seeds = & [& authority_seeds [..]] ; let amount_a = (amount as u128) . checked_mul (ctx . accounts . pool_account_a . amount as u128) . unwrap () . checked_div (ctx . accounts . mint_liquidity . supply as u128 + MINIMUM_LIQUIDITY as u128) . unwrap () as u64 ; token :: transfer (CpiContext :: new_with_signer (ctx . accounts . token_program . key () , Transfer { from : ctx . accounts . pool_account_a . to_account_info () , to : ctx . accounts . depositor_account_a . to_account_info () , authority : ctx . accounts . pool_authority . to_account_info () , } , signer_seeds ,) , amount_a ,) ? ; let amount_b = (amount as u128) . checked_mul (ctx . accounts . pool_account_b . amount as u128) . unwrap () . checked_div (ctx . accounts . mint_liquidity . supply as u128 + MINIMUM_LIQUIDITY as u128) . unwrap () as u64 ; token :: transfer (CpiContext :: new_with_signer (ctx . accounts . token_program . key () , Transfer { from : ctx . accounts . pool_account_b . to_account_info () , to : ctx . accounts . depositor_account_b . to_account_info () , authority : ctx . accounts . pool_authority . to_account_info () , } , signer_seeds ,) , amount_b ,) ? ; token :: burn (CpiContext :: new (ctx . accounts . token_program . key () , Burn { mint : ctx . accounts . mint_liquidity . to_account_info () , from : ctx . accounts . depositor_account_liquidity . to_account_info () , authority : ctx . accounts . depositor . to_account_info () , } ,) , amount ,) ? ; Ok (()) }"
+    },
+    "swap_example::create_amm": {
       "params": [
         "ctx",
         "id",
         "fee"
       ],
+      "types": [
+        "Context < CreateAmm >",
+        "Pubkey",
+        "u16"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: create_amm (ctx , id , fee)"
     },
-    "create_pool": {
+    "swap_example::create_pool": {
       "params": [
         "ctx"
       ],
+      "types": [
+        "Context < CreatePool >"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: create_pool (ctx)"
     },
-    "deposit_liquidity": {
+    "swap_example::deposit_liquidity": {
       "params": [
         "ctx",
         "amount_a",
         "amount_b"
       ],
+      "types": [
+        "Context < DepositLiquidity >",
+        "u64",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: deposit_liquidity (ctx , amount_a , amount_b)"
     },
-    "swap_exact_tokens_for_tokens": {
+    "swap_example::swap_exact_tokens_for_tokens": {
       "params": [
         "ctx",
         "swap_a",
         "input_amount",
         "min_output_amount"
       ],
+      "types": [
+        "Context < SwapExactTokensForTokens >",
+        "bool",
+        "u64",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: swap_exact_tokens_for_tokens (ctx , swap_a , input_amount , min_output_amount)"
     },
-    "withdraw_liquidity": {
+    "swap_example::withdraw_liquidity": {
       "params": [
         "ctx",
         "amount"
       ],
+      "types": [
+        "Context < WithdrawLiquidity >",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: withdraw_liquidity (ctx , amount)"
     }
+  },
+  "ambiguous": {
+    "create_amm": "a function whose body is not one expression",
+    "create_pool": "a function whose body is not one expression",
+    "deposit_liquidity": "a function whose body is not one expression",
+    "instructions::create_amm::create_amm": "a function whose body is not one expression",
+    "instructions::create_pool::create_pool": "a function whose body is not one expression",
+    "instructions::deposit_liquidity::deposit_liquidity": "a function whose body is not one expression",
+    "instructions::swap_exact_tokens_for_tokens::swap_exact_tokens_for_tokens": "a function whose body is not one expression",
+    "swap_exact_tokens_for_tokens": "a function whose body is not one expression",
+    "withdraw_liquidity": "declared several times with different values"
   },
   "modules": [
     "constants",

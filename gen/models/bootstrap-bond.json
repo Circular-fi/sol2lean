@@ -1,6 +1,8 @@
 {
   "anchor": "0.31.1",
   "anchor_lock": "0.31.1",
+  "token_2022": "spl-token-2022 6.0.0",
+  "overflow_checks": true,
   "parser": "anchor-syn 1.2.2",
   "name": "bootstrap_bond_program",
   "program_id": "4dgQ3H3XPWFh56h1AdZCzYt1WNfnD5R94d2pgTFx1jA6",
@@ -2541,5 +2543,45 @@
       "body": "withdraw_bond :: handler (ctx , bond_id)"
     }
   },
+  "ambiguous": {
+    "bond_weight": "a function whose body is not one expression",
+    "checked_bps_amount": "a function whose body is not one expression",
+    "checked_pow10": "a function whose body is not one expression",
+    "current_epoch": "a function whose body is not one expression",
+    "decayed_early_exit_penalty_bps": "a function whose body is not one expression",
+    "deserialize_epoch_bucket": "a function whose body is not one expression",
+    "finalize_withdrawal": "a function whose body is not one expression",
+    "handler": "a function whose body is not one expression",
+    "integer_sqrt": "a function whose body is not one expression",
+    "load_epoch_bucket": "a function whose body is not one expression",
+    "load_or_create_epoch_bucket": "a function whose body is not one expression",
+    "mark_reward_eligible": "a function whose body is not one expression",
+    "pending_rewards": "a function whose body is not one expression",
+    "remove_early_exit_weight": "a function whose body is not one expression",
+    "reward_accumulator_delta": "a function whose body is not one expression",
+    "save_epoch_bucket": "a function whose body is not one expression",
+    "settle_rewards_at_accumulator": "a function whose body is not one expression",
+    "transfer_from_vault": "a function whose body is not one expression",
+    "withdraw_early": "a function whose body is not one expression",
+    "withdraw_mature": "a function whose body is not one expression"
+  },
+  "modules": [
+    "activate_bond",
+    "bootstrap_bond_program",
+    "bootstrap_treasury",
+    "claim_rewards",
+    "constants",
+    "create_bond",
+    "errors",
+    "flush_epoch",
+    "initialize_config",
+    "instructions",
+    "math",
+    "migrate_treasury_drip_rate",
+    "set_pause",
+    "settle_mature_bond",
+    "state",
+    "withdraw_bond"
+  ],
   "logs": []
 }

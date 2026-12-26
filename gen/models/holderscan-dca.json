@@ -1,6 +1,8 @@
 {
   "anchor": "1.0.0",
   "anchor_lock": "1.0.0",
+  "token_2022": "spl-token-2022-interface 2.1.0",
+  "overflow_checks": true,
   "parser": "anchor-syn 1.2.2",
   "name": "holderscan_dca",
   "program_id": "2k7JFjY617MMCsshPMpRkYxR4Cx1gALPeFgNpfvCg4G5",
@@ -347,7 +349,7 @@
           "constraints": [
             {
               "kind": "raw",
-              "expr": "input_mint . key () == spl_token :: native_mint :: ID",
+              "expr": "input_mint . key () == anchor_spl :: token :: spl_token :: native_mint :: ID",
               "error": "DcaError :: InvalidInputMint"
             }
           ]
@@ -1428,5 +1430,29 @@
       "body": "instructions :: update_config :: handler (ctx , new_keeper , new_fee_vault , new_fee_bps , new_min_fee_lamports , new_default_cycle_frequency , new_default_num_cycles , new_min_total_in_amount , paused ,)"
     }
   },
+  "ambiguous": {
+    "DcaConfig::compute_fee": "a function whose body is not one expression",
+    "handler": "a function whose body is not one expression",
+    "validate_cycle_frequency": "a function whose body is not one expression",
+    "validate_fee_params": "a function whose body is not one expression",
+    "validate_num_cycles": "a function whose body is not one expression"
+  },
+  "modules": [
+    "accept_admin",
+    "cancel_order",
+    "create_order",
+    "dca_config",
+    "dca_order",
+    "errors",
+    "events",
+    "execute_cycle",
+    "holderscan_dca",
+    "initialize_config",
+    "instructions",
+    "propose_admin",
+    "refund_cycle",
+    "state",
+    "update_config"
+  ],
   "logs": []
 }

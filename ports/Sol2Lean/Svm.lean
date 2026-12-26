@@ -252,20 +252,23 @@ namespace Sol2Lean
   cpiAcc metas infos 2 auth 0 1
   invoke tok b metas 3 d 1 infos signers nSigners
 
-/-- `InitializeMint2 { decimals, mint_authority, freeze_authority: None }` (20): `mint (w)`.
-    Packed as `[20, decimals, authority(32), 0]` (35 bytes) like spl-token's `pack_pubkey_option`. -/
-@[noinline] def tokInitializeMint2 (tok mint : AccountView) (decimals : UInt8) (authPtr : UInt64) :
+/-- `InitializeMint2 { decimals, mint_authority, freeze_authority }` (20): `mint (w)`. Packed as
+    `[20, decimals, authority(32), 0]` (35 bytes), or `[…, 1, freeze(32)]` (67 bytes), like
+    spl-token's `pack_pubkey_option`. `freezePtr`: 0 for `None`. -/
+@[noinline] def tokInitializeMint2 (tok mint : AccountView) (decimals : UInt8) (authPtr freezePtr : UInt64) :
     SolanaM Unit := do
-  let b ← stackAlloc 152   -- ix 40 · meta 16 · info 56 · data 35 (+5)
+  let b ← stackAlloc 184   -- ix 40 · meta 16 · info 56 · data 67 (+5)
   let metas := b + 40
   let infos := b + 56
   let d := b + 112
   storeU8 d 0 20
   storeU8 d 1 decimals
   memcpy (d + 2) authPtr 32
-  storeU8 d 34 0
+  storeU8 d 34 (if freezePtr == 0 then 0 else 1)
+  if freezePtr != 0 then
+    memcpy (d + 35) freezePtr 32
   cpiAcc metas infos 0 mint 1 0
-  invoke tok b metas 1 d 35 infos 0 0
+  invoke tok b metas 1 d (if freezePtr == 0 then 35 else 67) infos 0 0
 
 /-- `InitializeAccount3 { owner }` (18): `account (w)`, `mint`, data `[18, owner(32)]`, as
     anchor-spl's `token_interface::initialize_account3` invokes it (infos: account, mint). -/

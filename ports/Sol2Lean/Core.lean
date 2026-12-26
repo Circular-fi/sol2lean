@@ -43,6 +43,16 @@ namespace Sol2Lean
   storeU64 r 0 0
   sysMemcmp a b len r
   return (← loadU32 r 0) == 0
+/-- `a < b` on `Pubkey`s: their bytes, in order (the sign of what `sol_memcmp_` gives). -/
+@[noinline] def pubkeyLt (a b : Ptr) : SolanaM Bool := do
+  let r ← stackAlloc 8
+  storeU64 r 0 0
+  sysMemcmp a b 32 r
+  return (← loadU32 r 0) >= 0x80000000
+/-- `a[..n] == b[..m]`: slices of different lengths are different. -/
+@[noinline] def sliceEq (a n b m : Ptr) : SolanaM Bool := do
+  if n != m then return false
+  bytesEq a b n
 @[inline] def isUpgradeableLoaderKey (p : Ptr) : SolanaM Bool :=
   keyIs p Ids.upgradeableLoaderW0 Ids.upgradeableLoaderW1 Ids.upgradeableLoaderW2 Ids.upgradeableLoaderW3
 
@@ -126,6 +136,23 @@ abbrev walkBytes : UInt64 := 32 + 8 * 24
 @[noinline] def nextAccPanic (w : Ptr) : SolanaM AccountView := do
   if (← loadU64 w 24) == 0 then rustPanic
   nextAccE w 1
+
+/-- `Option<…>`: the next account, or 0 for `None`, which the program's own id stands for. -/
+@[noinline] def nextAccOpt (w progId : Ptr) : SolanaM AccountView := do
+  let a ← nextAcc w
+  if ← pubkeyEq (AccountView.keyPtr a) progId then return 0
+  return a
+
+/-- `nextAccOpt` with anchor-lang's `allow-missing-optionals`: also `None` when no account is left. -/
+@[noinline] def nextAccOptMissing (w progId : Ptr) : SolanaM AccountView := do
+  if (← loadU64 w 24) == 0 then return 0
+  nextAccOpt w progId
+
+/-- Add the account `a` to the `n` views at `arr`, unless it is `None`; returns their number. -/
+@[noinline] def pushSome (arr n a : UInt64) : SolanaM UInt64 := do
+  if a == 0 then return n
+  storeU64 arr (8 * n) a
+  return n + 1
 
 /-! ### Instruction data -/
 

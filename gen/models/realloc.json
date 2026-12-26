@@ -151,7 +151,8 @@
           "ty": "String"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     }
   ],
   "errors": null,
@@ -161,8 +162,18 @@
       "params": [
         "input_len"
       ],
+      "types": [
+        "usize"
+      ],
+      "ret": "usize",
       "body": "8 + 4 + input_len"
     }
+  },
+  "ambiguous": {
+    "anchor_realloc::initialize": "a function whose body is not one expression",
+    "anchor_realloc::update": "a function whose body is not one expression",
+    "initialize": "a function whose body is not one expression",
+    "update": "a function whose body is not one expression"
   },
   "modules": [
     "anchor_realloc"

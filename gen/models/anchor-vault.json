@@ -286,7 +286,8 @@
           "ty": "u8"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "Moved",
@@ -306,7 +307,8 @@
           "ty": "u64"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     }
   ],
   "errors": {
@@ -327,6 +329,14 @@
   },
   "consts": {},
   "fns": {},
+  "ambiguous": {
+    "anchor_vault::deposit": "a function whose body is not one expression",
+    "anchor_vault::initialize": "a function whose body is not one expression",
+    "anchor_vault::withdraw": "a function whose body is not one expression",
+    "deposit": "a function whose body is not one expression",
+    "initialize": "a function whose body is not one expression",
+    "withdraw": "a function whose body is not one expression"
+  },
   "modules": [
     "anchor_vault"
   ],

@@ -346,7 +346,8 @@
           "ty": "u32"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "Transaction",
@@ -382,7 +383,8 @@
           "ty": "u32"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "TransactionAccount",
@@ -402,7 +404,8 @@
           "ty": "bool"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     }
   ],
   "errors": {

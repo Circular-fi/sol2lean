@@ -320,7 +320,7 @@ namespace Gen.HolderScanDca
   let signer ← stackAlloc 16
   signerAt signer sd 3
   -- check CreateOrder.escrow_token_account.init
-  anchorInitTokenAccount sysv a0 a5 a2 a9 (AccountView.keyPtr a6) signer
+  anchorInitTokenAccount sysv a0 a5 a2 a9 (AccountView.keyPtr a6) signer 1201
   chkSplTokenAccount a5
   -- check CreateOrder.escrow_token_account.mut
   chkMut a5
