@@ -334,6 +334,22 @@ class Refusals(unittest.TestCase):
         m["types"][0]["fields"][0]["ty"] = "Vec < amm :: state :: Pool >"
         self.refused("amm::state::Pool of another crate", strip_paths, m)
 
+    def test_casts(self):
+        cell = lambda i: f"(← loadU64 ctx (8 + {8 * i}))"
+        for e, lean in (("s.k as u64 == s.n", f"({cell(1)} == {cell(0)})"), ("s.n as u8 == s.k", f"(({cell(0)} &&& 0x00000000000000ff) == {cell(1)})"),
+                        ("s.d as u64 == s.n", f"({cell(3)} == {cell(0)})"), ("s.k as i64 == s.d", f"({cell(1)} == {cell(3)})"), ("300 as u16 == s.w", f"(300 == {cell(2)})")):
+            self.assertEqual(lower(e), lean, e)
+        for e, reason in (("s.n as i32 == 1", "u64 as i32"), ("s.big as u64 == 1", "u128 as u64"), ("(s.n == 1) as u8 == 1", "bool as u8"), ("s.n as f64 == 1", "u64 as f64"),
+                          ("s.n as u64 == s.k", "operands of types u64 and u8")):
+            self.refused(reason, lower, e)
+
+    def test_seed_forms(self):
+        seed = lambda e: lower(f"{e}.len() == 4")
+        for e, n in (('"text".as_bytes()', 4), ("s.w.to_be_bytes()[..]", 2), ("s.big.to_be_bytes().as_ref()", 16)):
+            self.assertEqual(seed(e), f"({n} == 4)", e)
+        for e in ('"a\\n".as_bytes()', '"é".as_bytes()', "s.v[1..]", "s.v[..2]", "s.f.to_be_bytes()", "s.w.to_bytes()"):
+            self.assertRaises(Unsupported, seed, e)
+
     def test_program_id(self):
         m = {"anchor": "1.2.2", "name": "t", "program_id": "", "errors": None, "consts": {}, "fns": {}, "types": [], "accounts": {}, "instructions": []}
         self.refused("pass --program-id", Gen, m, "T")

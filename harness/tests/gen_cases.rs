@@ -185,6 +185,22 @@ fn cases() -> Vec<Case> {
     let of = |k: &str| Pda(vec![b"of".to_vec(), Address::from_str(k).unwrap().to_bytes().to_vec()], Some(n(1)));
     let opt = |ix_: &'static str, what, list: Vec<One>, anchor, expect| c("optional_accounts", ix_, what, ix(ix_, &[]), Acc::Several(list), anchor, expect);
     let missing = |ix_: &'static str, what, list: Vec<One>, anchor| c("optional_missing", ix_, what, ix(ix_, &[]), Acc::Several(list), anchor, Equal);
+    // seed_forms: the account's fields, whose numbers have all their bytes different
+    const WIDE: u128 = 0x0102030405060708090a0b0c0d0e0f10;
+    let numbers = |e: i64, f: u8| {
+        let ints = [&0x0102u16.to_le_bytes()[..], &0x01020304u32.to_le_bytes(), &0x0102030405060708u64.to_le_bytes(), &WIDE.to_le_bytes(), &e.to_le_bytes(), &[f]];
+        [disc("account", "N"), ints.concat()].concat()
+    };
+    let filled = |f: u8| numbers(-2, f);
+    let pda = |seeds: &[&[u8]], d: Vec<u8>| Pda(seeds.iter().map(|s| s.to_vec()).collect(), Some(d));
+    let be: [&[u8]; 5] = [&[1, 2], &[1, 2, 3, 4], &[1, 2, 3, 4, 5, 6, 7, 8], &[255, 255, 255, 255, 255, 255, 255, 254], &[9]];
+    let slices = |hash: &[u8], text: &[u8]| {
+        let owner = Address::from_str(TOKEN).unwrap();
+        let seeds: [&[u8]; 4] = [b"the text", owner.as_ref(), hash, &[8, 7, 6, 5, 4, 3, 2, 1]];
+        let n = Address::find_program_address(&seeds, &pid).0;
+        vec![Key(TOKEN), pda(&seeds, filled(9)), pda(&[n.as_ref(), text], filled(9))]
+    };
+    let forms = |name: &'static str, what, args: &[u8], list, anchor| c("seed_forms", name, what, ix(name, args), Acc::Several(list), anchor, Equal);
     vec![
         opt("read", "both there", vec![some(5), Payer, some(1)], "accepted", Equal),
         opt("read", "both absent", vec![Absent, Absent, some(1)], "accepted", Equal),
@@ -377,6 +393,20 @@ fn cases() -> Vec<Case> {
         c("array_lengths", "create", "INIT_SPACE is 43", ix("create", &space(43)), Acc::Init(b"new", None), "accepted", Equal),
         c("array_lengths", "create", "INIT_SPACE is not 51", ix("create", &space(51)), Acc::Init(b"new", None), "Custom(2003)", Equal),
         c("program_id", "go", "declare_id! of a constant", ix("go", &[]), Acc::Payer, "accepted", Refused("pass --program-id")),
+        forms("big_endian", "the addresses", &[], vec![pda(&be, filled(9)), pda(&[&WIDE.to_be_bytes()], filled(9))], "accepted"),
+        forms("big_endian", "another last byte", &[], vec![pda(&be, filled(8)), pda(&[&WIDE.to_be_bytes()], filled(9))], "Custom(2006)"),
+        forms("big_endian", "the words of the u128 swapped", &[], vec![pda(&be, filled(9)), pda(&[&WIDE.rotate_left(64).to_be_bytes()], filled(9))], "Custom(2006)"),
+        forms("big_endian", "the u128 in little-endian", &[], vec![pda(&be, filled(9)), pda(&[&WIDE.to_le_bytes()], filled(9))], "Custom(2006)"),
+        forms("slices", "the addresses", b"sixsix", slices(b"sixsix", b"x"), "accepted"),
+        forms("slices", "another hash", b"sixsiy", slices(b"sixsix", b"x"), "Custom(2006)"),
+        forms("slices", "another text", b"sixsix", slices(b"sixsix", b"y"), "Custom(2006)"),
+        forms("casts", "the addresses", &[], vec![pda(&[&[8, 7], &[9, 0, 0, 0, 0, 0, 0, 0], &[8], &[255, 255, 255, 254]], filled(9))], "accepted"),
+        forms("casts", "not cut to 16 bits", &[], vec![pda(&[&[8, 7, 6], &[9, 0, 0, 0, 0, 0, 0, 0], &[8], &[255, 255, 255, 254]], filled(9))], "Custom(2006)"),
+        forms("compared", "all hold", &space(0x0102), vec![State(filled(8))], "accepted"),
+        forms("compared", "the low byte of c", &space(0x0102), vec![State(filled(9))], "Custom(2003)"),
+        forms("compared", "the length as u16", &space(3), vec![State(filled(8))], "Custom(6001)"),
+        forms("compared", "u32 as i64 >= i64", &space(0x0102), vec![State(numbers(i64::MAX, 8))], "Custom(6002)"),
+        forms("compared", "i64 as u64 > 5", &space(0x0102), vec![State(numbers(5, 8))], "Custom(6000)"),
         c("module_consts", "go", "500 > a::FEE", ix("go", &[]), Acc::State(n(500)), "accepted", Equal),
         c("module_consts", "go", "50 > a::FEE (100), b::FEE = 1", ix("go", &[]), Acc::State(n(50)), "Custom(2003)", Equal),
         c("error_enums", "go", "ErrA::Small, not ErrB::Small", ix("go", &[]), Acc::State(n(0)), "Custom(6000)", Equal),

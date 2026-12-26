@@ -541,7 +541,7 @@ BYTE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", "'": "'"
 
 
 class Parser:
-    """`a.b`, `a.f()`, `T::C`, literals, `&x`, `[x]`, arithmetic, comparisons, `&&`/`||`/`!`."""
+    """`a.b`, `a.f()`, `T::C`, literals, `&x`, `[x]`, `x[..]`, `x as T`, arithmetic, comparisons, `&&`/`||`/`!`."""
 
     def __init__(self, s):
         self.t, self.i, self.src = tokenize(s), 0, s
@@ -607,6 +607,8 @@ class Parser:
             return ("arr", items)
         if t.startswith('b"'):
             return ("bytes", byte_string(t))
+        if re.fullmatch(r'"[ !#-\[\]-~]*"', t) and self.peek() == "." and self.peek(1) in ("as_bytes", "as_ref"):
+            return ("bytes", t[1:-1].encode())  # a `str` without escapes
         if t[0].isdigit():
             return ("int", *int_literal(t))
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", t):
@@ -636,6 +638,11 @@ class Parser:
             t = self.take()
             if t == "?":
                 e = ("try", e)
+                continue
+            if t == "[" and self.peek() == self.peek(1) == ".":  # `x[..]`: all of it
+                self.i += 2
+                self.take("]")
+                e = ("call", e, "as_ref", [])
                 continue
             if t == "[":
                 idx = self.expr()
@@ -1527,6 +1534,16 @@ class Gen:
             return (v, str(len(b))), "bytes"
         if k == "un" and e[1] == "&":
             return self.lower(e[2], env, pre, want)
+        if k == "cast":
+            x, kd = self.lower(e[1], env, pre)
+            ty = e[2]
+            if kd != "u64" or not isinstance(x, Num) or x.ty is None and x.lo != x.hi or ty not in UNSIGNED and ty not in SIGNED:
+                raise Unsupported(f"{getattr(x, 'ty', None) or kd} as {ty}")
+            if (0 if ty in UNSIGNED else -SIGNED[ty] - 1) <= x.lo and x.hi <= {**UNSIGNED, **SIGNED}[ty]:
+                return Num(x, ty, x.lo, x.hi), "u64"
+            if ty in SIGNED and PRIM.get(ty, 8) < 8:
+                raise Unsupported(f"{x.ty} as {ty}")  # its cell would need the sign extended
+            return Num(x if PRIM.get(ty, 8) == 8 else f"({x} &&& {hx(UNSIGNED[ty])})", ty), "u64"
         if k == "try":  # `expr?`: the lowered helpers fail with the error themselves
             return self.lower(e[1], env, pre, want)
         if k == "un" and e[1] == "!":
@@ -1646,12 +1663,28 @@ class Gen:
             base, meth = e[1], e[2]
             if meth in ("to_account_info", "as_ref", "as_bytes", "clone", "deref", "borrow"):
                 return self.lower(base, env, pre, want)
-            if meth == "key":
+            if meth in ("key", "to_bytes"):
                 x, kd = self.lower(base, env, pre)
-                if kd == "acct":
+                if kd == "acct" and meth == "key":
                     return f"(AccountView.keyPtr {x})", "key"
-                if kd == "key":
+                if kd == "key" and meth == "key":
                     return x, "key"
+                if kd == "key" and meth == "to_bytes":
+                    return (x, "32"), "bytes"
+            if meth == "to_be_bytes":
+                x, kd = self.lower(base, env, pre)
+                ty = getattr(x, "ty", None)
+                if ty not in UNSIGNED and ty not in SIGNED and kd != "wide":
+                    raise Unsupported(f"to_be_bytes of a value of type {ty or kd}")
+                words = [(x[1], 8), (x[0], 8)] if kd == "wide" else [(x, PRIM.get(ty, 8))]  # `usize`: 8 on the sBPF target
+                v, at = fresh("be", pre), 0
+                pre.append(f"  let {v} ← stackAlloc {8 * len(words)}")
+                for word, w in words:  # the most significant byte first
+                    n = fresh("n", pre)
+                    pre.append(f"  let {n} : UInt64 := {word}")
+                    pre += [f"  storeU8 {v} {at + i} ({n} >>> {8 * (w - 1 - i)}).toUInt8" for i in range(w)]
+                    at += w
+                return (v, str(at)), "bytes"
             if meth == "to_le_bytes":
                 # as many bytes as the integer's Rust type has (`u8` → 1, …); the first bytes of
                 # a little-endian u64 are those of the narrower value
