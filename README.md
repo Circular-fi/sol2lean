@@ -226,6 +226,8 @@ Research code; nothing produced here is audited.
   It can transfer a property to the compiled program *given* a refinement hypothesis. No theorem
   yet says that every compiled ELF behaves like its Lean program: the differential checks the ELF
   itself. A proof covers only what it states.
+  The pinned version lacks compiler bug fixes made since: [what they are, and whether they reach our
+  programs](docs/COMPILER-AUDIT.md).
 - The generator translates a subset of Anchor. What it does not know it refuses (an error that names
   the construct) or, inside a `constraint = …`, leaves as a hole to write by hand; `gen/cases` holds
   one program per such construct.
