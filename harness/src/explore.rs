@@ -1273,7 +1273,7 @@ impl<'a> Explorer<'a> {
         let old = Self::set_clock(a, b, clock.0, clock.1);
         let (program, programdata) = (self.program, self.programdata());
         let ignored = |k: &Address| *k == program || *k == programdata;
-        let r = variants::run_with(a, b, var, self.payer, seed, &ignored, None, &ignored);
+        let r = variants::run_with(a, b, var, self.payer, seed, &ignored, None, &ignored, None);
         if let Some(c) = old {
             a.set_sysvar(&c);
             b.set_sysvar(&c);

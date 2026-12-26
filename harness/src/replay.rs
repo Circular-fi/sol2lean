@@ -52,9 +52,9 @@ use {
     solana_account::Account,
     solana_address::Address,
     solana_instruction::{account_meta::AccountMeta, Instruction},
-    solana_message::Message,
+    solana_message::v1,
     solana_signature::Signature,
-    solana_transaction::Transaction,
+    solana_transaction::versioned::VersionedTransaction,
     std::collections::{BTreeMap, BTreeSet},
     std::str::FromStr,
 };
@@ -132,6 +132,29 @@ pub struct TxRec {
     /// the message's blockhash: for a durable-nonce transaction, the nonce stored then (rule 26)
     #[serde(default)]
     pub recent_blockhash: Option<String>,
+    /// the budget a version 1 message carries (SIMD-0385); `None` in the other versions
+    #[serde(default)]
+    pub transaction_config: Option<TxConfig>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxConfig {
+    pub priority_fee: Option<u64>,
+    pub compute_unit_limit: Option<u32>,
+    pub loaded_accounts_data_size_limit: Option<u32>,
+    pub heap_size: Option<u32>,
+}
+
+impl From<TxConfig> for v1::TransactionConfig {
+    fn from(c: TxConfig) -> Self {
+        v1::TransactionConfig {
+            priority_fee: c.priority_fee,
+            compute_unit_limit: c.compute_unit_limit,
+            loaded_accounts_data_size_limit: c.loaded_accounts_data_size_limit,
+            heap_size: c.heap_size,
+        }
+    }
 }
 
 const BUILTINS: &[&str] = &[
@@ -751,16 +774,17 @@ impl Replay {
             kind = format!("cpi:{}", names.join("+"));
         }
         let first_sig: [u8; 64] = bs58::decode(&rec.signature).into_vec().unwrap().try_into().unwrap();
+        let budget = rec.transaction_config.map(v1::TransactionConfig::from);
         let build = |svm: &LiteSVM| {
-            let msg = Message::new_with_blockhash(&ixs, Some(&keys[0]), &svm.latest_blockhash());
-            let sigs = (0..msg.header.num_required_signatures as usize)
+            let msg = crate::variants::message(&ixs, &keys[0], svm, budget);
+            let sigs = (0..msg.header().num_required_signatures as usize)
                 .map(|j| {
                     let mut s = first_sig;
                     s[63] ^= j as u8;
                     Signature::from(s)
                 })
                 .collect();
-            Transaction { signatures: sigs, message: msg }
+            VersionedTransaction { signatures: sigs, message: msg }
         };
         let (ta, tb) = (build(&self.a), build(&self.b));
         let loader = Address::from_str("BPFLoaderUpgradeab1e11111111111111111111111").unwrap();
@@ -771,7 +795,7 @@ impl Replay {
             let program = self.program;
             let skip = |k: &Address| *k == program || stubs.contains(k);
             for var in crate::variants::generate(&self.a, &ixs, keys[0], self.program, &self.registry, &rent, self.variants > 1) {
-                variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, self.skeleton.as_ref()));
+                variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, self.skeleton.as_ref(), budget));
             }
         }
         let before: Vec<(Address, Option<Account>, Option<Account>)> =
@@ -873,7 +897,7 @@ impl Replay {
             let program = self.program;
             let skip = |k: &Address| *k == program || stubs.contains(k);
             let var = crate::variants::Variant { label: "replay".into(), setup: vec![], ixs: ixs.clone(), payer: None };
-            variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, self.skeleton.as_ref()));
+            variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, self.skeleton.as_ref(), budget));
             if self.variants > 1 {
                 // the program's instructions to itself through CPI (from the chain's inner instructions)
                 let compiled: Vec<(usize, Vec<usize>, Vec<u8>)> = rec
@@ -885,7 +909,7 @@ impl Replay {
                     .collect();
                 let inner = crate::variants::decompile(&keys, &is_signer, &is_writable, &compiled);
                 for var in crate::variants::promoted(&self.a, &inner, keys[0], self.program, &self.registry) {
-                    variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, self.skeleton.as_ref()));
+                    variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, self.skeleton.as_ref(), budget));
                 }
             }
         }
@@ -1196,7 +1220,7 @@ pub fn sync_to_a(a: &LiteSVM, b: &mut LiteSVM, keys: &[Address], program: &Addre
     }
 }
 
-fn run(svm: &mut LiteSVM, tx: Transaction) -> (String, Vec<String>, u64, u64) {
+fn run(svm: &mut LiteSVM, tx: VersionedTransaction) -> (String, Vec<String>, u64, u64) {
     let r = match svm.send_transaction(tx) {
         Ok(m) => ("ok".to_string(), m.logs.iter().map(|l| norm_log(l)).collect(), m.compute_units_consumed, m.fee),
         Err(f) => (format!("{:?}", f.err), f.meta.logs.iter().map(|l| norm_log(l)).collect(), f.meta.compute_units_consumed, f.meta.fee),
@@ -1259,5 +1283,25 @@ mod tests {
         assert!(agrees(2015, "thrown in programs/p/src/lib.rs:12. Error Code: ConstraintTokenOwner."));
         assert!(agrees(3002, "caused by account: TokenReserve. Error Code: AccountDiscriminatorMismatch."));
         assert!(agrees(3003, "occurred. Error Code: AccountDidNotDeserialize."));
+    }
+
+    /// A version 1 transaction runs with the budget its message carries, and pays its priority fee.
+    #[test]
+    fn version_1_budget() {
+        let transfer = |limit: u32| {
+            let config: TxConfig = serde_json::from_str(&format!(
+                r#"{{"computeUnitLimit": {limit}, "heapSize": null, "loadedAccountsDataSizeLimit": 67108864, "priorityFee": 4000}}"#
+            )).unwrap();
+            let (from, to) = (Address::from([1; 32]), Address::from([2; 32]));
+            let mut svm = LiteSVM::new().with_sigverify(false);
+            svm.airdrop(&from, 1_000_000_000).unwrap();
+            let metas = vec![AccountMeta::new(from, true), AccountMeta::new(to, false)];
+            let ix = Instruction { program_id: Address::default(), accounts: metas, data: [&[2, 0, 0, 0][..], &10_000_000u64.to_le_bytes()].concat() };
+            let message = crate::variants::message(&[ix], &from, &svm, Some(config.into()));
+            let (result, _, cu, fee) = run(&mut svm, VersionedTransaction { signatures: vec![Signature::default()], message });
+            (result, cu, fee)
+        };
+        assert_eq!(transfer(150), ("ok".to_string(), 150, 9000));
+        assert_eq!(transfer(149).0, "InstructionError(0, ComputationalBudgetExceeded)");
     }
 }

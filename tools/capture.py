@@ -84,7 +84,7 @@ def signatures(pid, out):
 def fetch_tx(sig):
     # The public RPC sometimes answers null for a transaction it does have: retry before marking it.
     for i in range(4):
-        t = rpc("getTransaction", [sig["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 0,
+        t = rpc("getTransaction", [sig["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 1,
                                                     "commitment": "confirmed"}])
         if t is not None:
             break
@@ -97,6 +97,8 @@ def fetch_tx(sig):
         # what the signers signed: all signatures and the blockhash (`verify`)
         "signatures": t["transaction"]["signatures"], "recentBlockhash": m["recentBlockhash"],
         "version": t.get("version"), "header": m["header"], "accountKeys": m["accountKeys"],
+        # a version 1 message (SIMD-0385) carries its compute budget
+        "transactionConfig": m.get("transactionConfig"),
         "addressTableLookups": m.get("addressTableLookups"), "loadedAddresses": meta.get("loadedAddresses"),
         "instructions": m["instructions"], "err": meta["err"], "fee": meta["fee"],
         "preBalances": meta["preBalances"], "postBalances": meta["postBalances"],
@@ -251,7 +253,7 @@ def earlier_elf(pid, sig_file, txs, outdir):
                 time.sleep(max(0.0, start[0] - time.monotonic()))
                 start[0] = time.monotonic() + 1.05
             try:
-                return rpc("getTransaction", [s["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 0}])
+                return rpc("getTransaction", [s["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 1}])
             except Exception as e:
                 print(f"{s['signature']}: {e}", flush=True)
                 return None
@@ -340,7 +342,7 @@ def clock(txs, out):
     print(f"{len(res)} slots known, {len(slots)} to fetch", flush=True)
     for n, s in enumerate(slots):
         b = rpc("getBlock", [s, {"encoding": "json", "transactionDetails": "none", "rewards": False,
-                                 "maxSupportedTransactionVersion": 0, "commitment": "confirmed"}])
+                                 "maxSupportedTransactionVersion": 1, "commitment": "confirmed"}])
         res[str(s)] = {"blockTime": b["blockTime"], "parentSlot": b["parentSlot"],
                        "parentBlockTime": rpc("getBlockTime", [b["parentSlot"]])}
         if n % 20 == 19:
@@ -452,10 +454,19 @@ def cu16(n):
 
 
 def message_bytes(r):
-    """The serialized message the signers signed, rebuilt from a captured record (legacy or v0)."""
+    """The serialized message the signers signed, rebuilt from a captured record (legacy, v0 or v1)."""
     h = r["header"]
     out = b"" if r.get("version") in (None, "legacy") else bytes([0x80 | int(r["version"])])
     out += bytes([h["numRequiredSignatures"], h["numReadonlySignedAccounts"], h["numReadonlyUnsignedAccounts"]])
+    if r.get("version") == 1:  # SIMD-0385: which budget fields are set, their values, the instructions' headers first
+        c, keys, ixs = r["transactionConfig"], r["accountKeys"], [(ix, b58dec(ix["data"])) for ix in r["instructions"]]
+        fields = [(c.get(k), mask, size) for k, mask, size in (("priorityFee", 3, 8), ("computeUnitLimit", 4, 4),
+                  ("loadedAccountsDataSizeLimit", 8, 4), ("heapSize", 16, 4)) if c.get(k) is not None]
+        out += sum(m for _, m, _ in fields).to_bytes(4, "little") + b58dec(r["recentBlockhash"]).rjust(32, b"\0")
+        out += bytes([len(ixs), len(keys)]) + b"".join(b58dec(k).rjust(32, b"\0") for k in keys)
+        out += b"".join(v.to_bytes(n, "little") for v, _, n in fields)
+        out += b"".join(bytes([ix["programIdIndex"], len(ix["accounts"])]) + len(d).to_bytes(2, "little") for ix, d in ixs)
+        return out + b"".join(bytes(ix["accounts"]) + d for ix, d in ixs)
     out += cu16(len(r["accountKeys"])) + b"".join(b58dec(k).rjust(32, b"\0") for k in r["accountKeys"])
     out += b58dec(r["recentBlockhash"]).rjust(32, b"\0")
     out += cu16(len(r["instructions"]))
@@ -504,7 +515,7 @@ def ottersec(pid):
         raise SystemExit(1)
 
 
-SAME = ("slot", "blockTime", "version", "header", "accountKeys", "addressTableLookups", "loadedAddresses",
+SAME = ("slot", "blockTime", "version", "header", "accountKeys", "transactionConfig", "addressTableLookups", "loadedAddresses",
         "instructions", "err", "fee", "preBalances", "postBalances", "innerInstructions", "logMessages")
 # compared only when the stored record has them (older records were captured without)
 SAME_IF_STORED = ("preTokenBalances", "postTokenBalances")

@@ -56,6 +56,9 @@ jobs:
       - name: Verify (deployed ELF hashes, transaction signatures)
         run: scripts/verify.sh
 
+      - name: Capture (the messages rebuilt from a record, in each transaction version)
+        run: python3 -I tools/test_capture.py
+
       - name: Phase 0 (hand ports, scenario differentials)
         run: scripts/phase0.sh
 

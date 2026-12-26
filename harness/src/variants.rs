@@ -34,9 +34,9 @@ use {
     solana_account::Account,
     solana_address::Address,
     solana_instruction::Instruction,
-    solana_message::Message,
+    solana_message::{v1, Message, VersionedMessage},
     solana_signature::Signature,
-    solana_transaction::Transaction,
+    solana_transaction::versioned::VersionedTransaction,
     std::collections::{BTreeMap, BTreeSet},
 };
 
@@ -368,22 +368,32 @@ pub fn decompile(keys: &[Address], is_signer: &dyn Fn(usize) -> bool, is_writabl
 /// every account it referenced. `None` when the two sides already differ on those accounts.
 #[allow(clippy::too_many_arguments)]
 pub fn run(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address, seed_sig: [u8; 64],
-           skip: &dyn Fn(&Address) -> bool, skeleton: Option<&Skeleton>) -> Option<VariantRun> {
-    run_with(a, b, var, payer, seed_sig, skip, skeleton, &|_| false)
+           skip: &dyn Fn(&Address) -> bool, skeleton: Option<&Skeleton>, budget: Option<v1::TransactionConfig>) -> Option<VariantRun> {
+    run_with(a, b, var, payer, seed_sig, skip, skeleton, &|_| false, budget)
+}
+
+/// The message that runs `ixs`: legacy, or version 1 (SIMD-0385) for a transaction of that version,
+/// whose `budget` is in the message and not in ComputeBudget instructions.
+pub fn message(ixs: &[Instruction], payer: &Address, svm: &LiteSVM, budget: Option<v1::TransactionConfig>) -> VersionedMessage {
+    match budget {
+        None => VersionedMessage::Legacy(Message::new_with_blockhash(ixs, Some(payer), &svm.latest_blockhash())),
+        Some(c) => VersionedMessage::V1(v1::Message::try_compile_with_config(payer, ixs, svm.latest_blockhash(), c).unwrap()),
+    }
 }
 
 /// `run`, where the accounts `may_differ` names may already differ between the sides (the
 /// explorer: the program's ProgramData, whose bytes are each side's ELF).
 #[allow(clippy::too_many_arguments)]
 pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address, seed_sig: [u8; 64],
-                skip: &dyn Fn(&Address) -> bool, skeleton: Option<&Skeleton>, may_differ: &dyn Fn(&Address) -> bool) -> Option<VariantRun> {
+                skip: &dyn Fn(&Address) -> bool, skeleton: Option<&Skeleton>, may_differ: &dyn Fn(&Address) -> bool,
+                budget: Option<v1::TransactionConfig>) -> Option<VariantRun> {
     let label = var.label.clone();
     let payer = var.payer.unwrap_or(payer);
-    let msg = Message::new_with_blockhash(&var.ixs, Some(&payer), &a.latest_blockhash());
-    let mut keys: Vec<Address> = msg.account_keys.clone();
-    let setup_msg = (!var.setup.is_empty()).then(|| Message::new_with_blockhash(&var.setup, Some(&payer), &a.latest_blockhash()));
+    let msg = message(&var.ixs, &payer, a, budget);
+    let mut keys: Vec<Address> = msg.static_account_keys().to_vec();
+    let setup_msg = (!var.setup.is_empty()).then(|| message(&var.setup, &payer, a, budget));
     if let Some(m) = &setup_msg {
-        keys.extend(m.account_keys.iter().filter(|k| !keys.contains(k)).copied().collect::<Vec<_>>());
+        keys.extend(m.static_account_keys().iter().filter(|k| !keys.contains(k)).copied().collect::<Vec<_>>());
     }
     let snap: Vec<(Address, Option<Account>, Option<Account>)> = keys.iter().map(|k| (*k, a.get_account(k), b.get_account(k))).collect();
     if let Some((k, x, y)) = snap.iter().find(|(k, x, y)| !may_differ(k) && x != y) {
@@ -393,8 +403,8 @@ pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address,
         }
         return None;
     }
-    let sign = |m: Message, salt: u8| {
-        let sigs = (0..m.header.num_required_signatures as usize)
+    let sign = |m: VersionedMessage, salt: u8| {
+        let sigs = (0..m.header().num_required_signatures as usize)
             .map(|j| {
                 let mut s = seed_sig;
                 s[62] ^= 0x5a ^ salt;
@@ -404,7 +414,7 @@ pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address,
                 Signature::from(s)
             })
             .collect();
-        Transaction { signatures: sigs, message: m }
+        VersionedTransaction { signatures: sigs, message: m }
     };
     if let Some(p) = var.payer {
         let fund = Account { lamports: 10_000_000_000, data: vec![], owner: Address::default(), executable: false, rent_epoch: 0 };
@@ -433,7 +443,7 @@ pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address,
         };
     }
     // built again after the setup: the setup expired the blockhash it used
-    let msg = if var.setup.is_empty() { msg } else { Message::new_with_blockhash(&var.ixs, Some(&payer), &a.latest_blockhash()) };
+    let msg = if var.setup.is_empty() { msg } else { message(&var.ixs, &payer, a, budget) };
     let tx = sign(msg, 0);
     let (ra, la) = exec(a, tx.clone());
     let (rb, lb) = exec(b, tx);
@@ -472,7 +482,7 @@ pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address,
     Some(VariantRun { label, ab_match, a: ra, b: rb, account_diffs: diffs, known_gap, logs_a: la })
 }
 
-fn exec(svm: &mut LiteSVM, tx: Transaction) -> (String, Vec<String>) {
+fn exec(svm: &mut LiteSVM, tx: VersionedTransaction) -> (String, Vec<String>) {
     let r = match svm.send_transaction(tx) {
         Ok(m) => ("ok".to_string(), m.logs),
         Err(f) => (format!("{:?}", f.err), f.meta.logs),

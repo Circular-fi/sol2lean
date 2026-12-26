@@ -130,6 +130,10 @@ token balances, rule 23 only with `capture.py clock`'s file; the Serum multisig'
 truth-net's corpora have neither, and replay as before. Rule 29 applies only with `capture.py earlier-elf`'s file
 (`<name>-earlier.json`), which only bootstrap-bond's corpus has.
 
+Version 1 transactions (SIMD-0385, active on mainnet from slot 447 120 000) carry their compute budget in the message instead of
+ComputeBudget instructions. The capture stores it, `capture.py verify` rebuilds that message layout for the signatures,
+and the replay and its variants run such a transaction as version 1 with the same budget. None of the corpora below has one.
+
 | # | Rule | Why | Found by |
 |---|---|---|---|
 | 1 | Chain order: slot, then position in the signature list | the capture is parallel | — |

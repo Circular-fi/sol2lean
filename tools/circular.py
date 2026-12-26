@@ -128,7 +128,7 @@ def fetch(pid, d, *opts):
         sig = s["signature"]
         rp, tp = os.path.join(d, sig + ".replay.json.gz"), os.path.join(d, sig + ".tx.json")
         if not os.path.exists(tp):
-            t = rpc("getTransaction", [sig, {"encoding": "base64", "maxSupportedTransactionVersion": 0,
+            t = rpc("getTransaction", [sig, {"encoding": "base64", "maxSupportedTransactionVersion": 1,
                                              "commitment": "confirmed"}])
             if t is None:
                 print(f"  {sig[:16]}…: not found by the RPC, skipped")
@@ -179,6 +179,10 @@ def shortvec(b, i):
 def wire(tx):
     """Signatures, signed message, static keys and required signer count of a wire transaction."""
     raw = base64.b64decode(tx)
+    if raw[0] == 0x81:  # version 1 (SIMD-0385): the message, whose keys follow a 41-byte header, then the signatures
+        nreq, nk = raw[1], raw[41]
+        end = len(raw) - 64 * nreq
+        return [raw[end + 64 * k:end + 64 * k + 64] for k in range(nreq)], raw[:end], [raw[42 + 32 * k:74 + 32 * k] for k in range(nk)], nreq
     n, i = shortvec(raw, 0)
     sigs, msg = [raw[i + 64 * k:i + 64 * k + 64] for k in range(n)], raw[i + 64 * n:]
     j = 1 if msg[0] & 0x80 else 0
@@ -206,7 +210,7 @@ def verify(d, *opts):
         t = json.load(open(tp))
         if "preBalances" not in t:  # fetched before the balances were stored: ask the RPC again
             for i in range(5):  # a load-balanced public endpoint sometimes answers null
-                r = rpc("getTransaction", [sig, {"encoding": "base64", "maxSupportedTransactionVersion": 0,
+                r = rpc("getTransaction", [sig, {"encoding": "base64", "maxSupportedTransactionVersion": 1,
                                                  "commitment": "confirmed"}])
                 if r:
                     break
@@ -255,7 +259,7 @@ def verify(d, *opts):
         # the slot, and the clock: since Alpenglow, the parent block's time (phase-1 report, rule 23)
         if "parentBlockTime" not in t:
             b = rpc("getBlock", [t["slot"], {"encoding": "json", "transactionDetails": "none", "rewards": False,
-                                             "maxSupportedTransactionVersion": 0, "commitment": "confirmed"}])
+                                             "maxSupportedTransactionVersion": 1, "commitment": "confirmed"}])
             t["parentSlot"], t["parentBlockTime"] = b["parentSlot"], rpc("getBlockTime", [b["parentSlot"]])
             json.dump(t, open(tp, "w"))
         if snap["slot"] == t["slot"] and snap["execution"]["unix_timestamp"] == t["parentBlockTime"]:

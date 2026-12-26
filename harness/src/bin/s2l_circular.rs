@@ -36,6 +36,7 @@ use {
     },
     solana_account::Account,
     solana_address::Address,
+    solana_message::VersionedMessage,
     solana_transaction::versioned::VersionedTransaction,
     std::{
         collections::{BTreeMap, BTreeSet},
@@ -215,13 +216,14 @@ fn main() -> ExitCode {
         let seed: [u8; 64] = bs58::decode(&c.sig).into_vec().unwrap().try_into().unwrap();
         // variants first, from the exact pre-state (each one undone)
         let mut runs = vec![];
+        let budget = if let VersionedMessage::V1(m) = msg { Some(m.config) } else { None };
         if level > 0 && !target.is_empty() {
             let mut reg = Registry::default();
             reg.note(&a, &program, &keys);
             let rent = a.get_sysvar::<solana_rent::Rent>();
             let skip = |k: &Address| *k == program;
             for var in variants::generate(&a, &ixs, payer, program, &reg, &rent, level > 1) {
-                runs.extend(variants::run(&mut a, &mut b, &var, payer, seed, &skip, skeleton.as_ref()));
+                runs.extend(variants::run(&mut a, &mut b, &var, payer, seed, &skip, skeleton.as_ref(), budget));
             }
         }
         // the transaction itself
