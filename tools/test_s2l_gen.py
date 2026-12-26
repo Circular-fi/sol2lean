@@ -377,6 +377,40 @@ class Refusals(unittest.TestCase):
         self.refused("pass --program-id", Gen, m, "T")
         self.assertEqual(Gen(m, "T", program_id=PID).pid, PID)
 
+    def test_ids(self):
+        of = lambda expr, **m: program([], **m).key_const(expr)
+        ids = {"Metadata": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s", "Token": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+               "clock": "SysvarC1ock11111111111111111111111111111111", "2022": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"}
+        for expr, name in (("metadata :: ID", "Metadata"), ("mpl_token_metadata :: ID", "Metadata"), ("anchor_spl :: metadata :: mpl_token_metadata :: ID", "Metadata"),
+                           ("token :: ID", "Token"), ("anchor_spl :: token :: spl_token :: id ()", "Token"), ("spl_token_interface :: ID", "Token"),
+                           ("spl_token_2022_interface :: ID", "2022"), ("anchor_lang :: solana_program :: sysvar :: clock :: ID", "clock")):
+            self.assertEqual(of(expr), key_words(ids[name]), expr)
+        # of a crate, or a module, that only has the name of one that is known
+        for expr in ("another_crate :: ID", "another_crate :: clock :: ID", "evil :: clock :: ID", "crate :: memo :: ID", "token_interface :: ID", "crate :: Token :: id ()", "other :: ID", "my_ID"):
+            self.refused("address", of, expr)
+        # the program's own, whatever constant of a module has this name
+        other = {"consts": {"ID": {"ty": "Pubkey", "expr": 'pubkey ! ("%s")' % ids["clock"]}}, "fns": {"id": {"params": [], "body": 'pubkey ! ("%s")' % ids["clock"]}}}
+        for expr in ("ID", "crate :: ID", "id ()", "crate :: id ()", "super :: super :: ID"):
+            for m in ({}, other):
+                self.assertEqual(of(expr, **m), key_words(PID), expr)
+                pre = []
+                lower(f"s.p == {expr}", "p: Pubkey", pre, **m)
+                self.assertIn(f"{key_words(PID)[0]:#018x}", "".join(pre), expr)
+
+    def test_any_program(self):
+        lean = program([("p", "Program", "__SolanaProgramUnitType")]).validate_lean()
+        self.assertIn("AErr.invalidProgramExecutable", lean)
+        self.assertNotIn("AErr.invalidProgramId", lean)
+
+    def test_keys_the_accounts_hold(self):
+        s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "p", "ty": "Pubkey"}, {"name": "n", "ty": "u64"}], "variants": None}
+        for kind, ptr in (("address", "keyPtr"), ("owner", "ownerPtr")):
+            of = lambda expr: program([("s", "Account", "S"), ("a", "UncheckedAccount", None, {"kind": kind, kind: expr, "error": None})], types=[s]).validate_lean()
+            self.assertIn(f"pubkeyEq (AccountView.{ptr} a1)", of("s . p"))
+            self.assertIn(f"keyIs (AccountView.{ptr} a1)", of("ID"))
+            for expr in ("s . n", "s . none", "b . p"):
+                self.assertRaises(Unsupported, of, expr)
+
     def test_array_lengths(self):
         const = lambda ty, expr: {"ty": ty, "expr": expr}
         consts = {"N": const("usize", "4"), "W": const("u8", "3"), "FAR": const("u16", "300"), "T::HALF": const("usize", "Self :: FULL / 2"),

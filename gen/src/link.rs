@@ -15,8 +15,29 @@ use {
 type Names = Vec<String>;
 
 /// The names the generator gives a meaning to: never those of a copied item.
-const RESERVED: &[&str] = &["Mint", "TokenAccount", "TokenInterface", "ProgramData", "Clock", "Rent", "System", "Token", "Token2022", "AssociatedToken", "Pubkey", "Address",
-    "String", "Vec", "Option", "Box", "Some", "None", "ID", "id", "INIT_SPACE", "DISCRIMINATOR"];
+const RESERVED: &[&str] = &["Pubkey", "Address", "String", "Vec", "Option", "Box", "Some", "None", "ID", "id", "INIT_SPACE", "DISCRIMINATOR", UNREAD];
+/// And those of its account and program types.
+const BUILTIN: &[&str] = &["Mint", "TokenAccount", "TokenInterface", "ProgramData", "Clock", "Rent", "System", "Token", "Token2022", "AssociatedToken", "Metadata", "Memo"];
+
+/// Before a name the generator must not take for one it knows: it comes from a crate that is not read,
+/// or its item is not carried by the model.
+const UNREAD: &str = "another_crate";
+
+/// Anchor's macros know these by their name, whatever else has it.
+const WRAPPERS: &[&str] = &["Account", "AccountInfo", "AccountLoader", "Interface", "InterfaceAccount", "LazyAccount", "Program", "Signer", "SystemAccount", "Sysvar", "UncheckedAccount"];
+
+fn reserved(name: &str) -> bool {
+    RESERVED.contains(&name) || BUILTIN.contains(&name)
+}
+
+/// Whether the generator can take a type of this crate for the one it knows under the same name.
+fn trusted(krate: &str) -> bool {
+    ["anchor_", "solana_", "spl_"].iter().any(|x| krate.starts_with(x)) || ["std", "core", "alloc", "mpl_token_metadata"].contains(&krate)
+}
+
+fn is_id(path: &[String]) -> bool {
+    path.last().is_some_and(|x| x == "ID" || x == "id")
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Space {
@@ -122,8 +143,8 @@ impl Crate {
             let mut more = vec![];
             for i in &items {
                 match i {
-                    // what `declare_id!` declares; the program's own id is the generator's
-                    syn::Item::Macro(m) if !(program && path.is_empty()) && m.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") => {
+                    // what `declare_id!` declares
+                    syn::Item::Macro(m) if m.mac.path.segments.last().is_some_and(|x| x.ident == "declare_id") => {
                         let (id, attrs) = (&m.mac.tokens, &m.attrs);
                         let id = if syn::parse2::<syn::LitStr>(id.clone()).is_ok() { quote::quote!(pubkey!(#id)) } else { id.clone() };
                         more.extend([syn::parse2(quote::quote!(#(#attrs)* pub const ID: Pubkey = #id;))?, syn::parse2(quote::quote!(#(#attrs)* pub fn id() -> Pubkey { ID }))?]);
@@ -177,6 +198,24 @@ impl World {
     /// An item the model does not have already: of another crate, or of a macro.
     fn is_new(&self, c: usize, m: &Names, i: usize) -> bool {
         c > 0 || i >= self.0[c].modules[m].written
+    }
+
+    /// `ID` or `id` of the program, which the generator knows.
+    fn is_own_id(&self, c: usize, m: &Names, i: usize) -> bool {
+        c == 0 && m.is_empty() && i >= self.0[0].modules[m].written
+    }
+
+    /// Whether a name that is nowhere to be found in this module can be of any crate: a glob of one that
+    /// is not read, and not trusted.
+    fn open(&self, c: usize, m: &Names, seen: &mut BTreeSet<(usize, Names)>) -> bool {
+        let module = &self.0[c].modules[m];
+        seen.insert((c, m.clone()))
+            && module.uses.iter().enumerate().filter(|(_, u)| u.name.is_none()).any(|(i, _)| match module.globs.get(&i) {
+                Some(Def::Elsewhere(p)) => !trusted(&p[0]),
+                Some(Def::Module(c2, m2)) => self.open(*c2, m2, seen),
+                Some(_) => false,
+                None => true,
+            })
     }
 
     fn item(&self, c: usize, m: &Names, i: usize) -> &syn::Item {
@@ -321,13 +360,15 @@ struct Linker {
     items: BTreeSet<String>,
     /// the names left as they are that are neither: no copy may have one
     unread: BTreeSet<String>,
+    /// why the program is refused
+    refused: Option<String>,
     out: Vec<syn::Item>,
     links: Links,
 }
 
 impl Linker {
     fn unique(&mut self, c: usize, m: &Names, name: &str) -> String {
-        let of = m.last().filter(|_| c == 0 || RESERVED.contains(&name)).unwrap_or(&self.world.0[c].name);
+        let of = m.last().filter(|_| c == 0 || reserved(name)).unwrap_or(&self.world.0[c].name);
         let upper = name.chars().next().is_some_and(char::is_uppercase) && name.chars().any(char::is_lowercase);
         let longer = if upper { camel(of) + name } else { format!("{of}_{name}") };
         let found = std::iter::once(name.to_string()).chain(std::iter::once(longer.clone())).chain((2..).map(|i| format!("{longer}{i}"))).find(|x| !self.taken.contains(x)).unwrap();
@@ -429,18 +470,23 @@ impl Within<'_> {
     fn apart(&mut self, path: &[String], def: Option<Def>) -> Option<Names> {
         let full = if let Some(Def::Elsewhere(p)) = &def { p } else { path };
         self.linker.unread.extend(full.iter().rev().take(2).cloned());
-        let taken = |x: &Names| x.iter().rev().take(2).any(|n| self.linker.items.contains(n));
+        let taken = |x: &[String]| x.iter().rev().take(2).any(|n| self.linker.items.contains(n));
+        let unread = |x: &[String]| [&[UNREAD.to_string()], x].concat();
+        let id = is_id(path);
         match def {
-            // and `use a::B as C`: the generator knows some of these by their path
-            Some(Def::Elsewhere(p)) => (taken(&p) || p.last() != path.last()).then_some(p),
+            Some(Def::Elsewhere(p)) if id && !trusted(&p[0]) => Some(unread(&p)),
+            // and `use a::B as C`, `a::ID`: the generator knows some of these by their path
+            Some(Def::Elsewhere(p)) => (taken(&p) || id || p.last() != path.last()).then_some(p),
             // read, but not carried by the model
-            Some(Def::Item(c, m, _)) if c > 0 => {
+            Some(Def::Item(c, m, _)) if c > 0 || id => {
                 let p = [vec![self.linker.world.0[c].name.clone()], m, vec![path.last()?.clone()]].concat();
-                taken(&p).then_some(p)
+                if id { Some(unread(&p)) } else { taken(&p).then_some(p) }
             }
-            None if self.c > 0 && !["Self", "crate", "self", "super"].contains(&path[0].as_str()) => {
-                let p = [vec![self.linker.world.0[self.c].name.clone()], path.to_vec()].concat();
-                taken(&p).then_some(p)
+            None if !["Self", "crate", "self", "super"].contains(&path[0].as_str()) && !WRAPPERS.contains(&path[path.len() - 1].as_str()) => {
+                // of `System::id()`, `System`
+                let known = if id && path.len() > 1 { &path[..path.len() - 1] } else { path };
+                let open = (id || BUILTIN.contains(&path[path.len() - 1].as_str())) && self.linker.world.open(self.c, &self.m, &mut BTreeSet::new());
+                (taken(known) || open || id && path.len() == 1).then(|| unread(path))
             }
             _ => None,
         }
@@ -452,6 +498,10 @@ impl Within<'_> {
         match world.find(self.c, &self.m, path, root, Space::Type) {
             Some(Def::Item(c, m, i)) if c > 0 => self.linker.copy(c, &m, i).map(|x| vec![x]).or_else(|| self.apart(path, Some(Def::Item(c, m, i)))),
             Some(Def::Item(..) | Def::Module(..)) => None,
+            Some(Def::Elsewhere(p)) if BUILTIN.contains(&p[p.len() - 1].as_str()) && !trusted(&p[0]) => {
+                self.linker.refused.get_or_insert(format!("type `{}` has the name of another that the generator knows", p.join("::")));
+                None
+            }
             def => self.apart(path, def),
         }
     }
@@ -463,7 +513,12 @@ impl Within<'_> {
         }
         let world = self.linker.world.clone();
         match world.find(self.c, &self.m, path, root, Space::Value) {
-            Some(Def::Item(c, m, i)) if world.is_new(c, &m, i) => return self.linker.copy(c, &m, i).map(|x| vec![x]).or_else(|| self.apart(path, Some(Def::Item(c, m, i)))),
+            Some(Def::Item(c, m, i)) if world.is_own_id(c, &m, i) => {
+                let name = if let syn::Item::Fn(_) = world.item(c, &m, i) { "id" } else { "ID" };
+                return (path[path.len() - 1] != name).then(|| vec!["crate".into(), name.into()]);
+            }
+            // `memo::ID` of a module of the program is not the generator's
+            Some(Def::Item(c, m, i)) if world.is_new(c, &m, i) || is_id(path) => return self.linker.copy(c, &m, i).map(|x| vec![x]).or_else(|| self.apart(path, Some(Def::Item(c, m, i)))),
             Some(Def::Variant(c, m, i, v)) if c > 0 => return self.linker.copy(c, &m, i).map(|x| vec![x, v]),
             Some(Def::Elsewhere(p)) => return self.apart(path, Some(Def::Elsewhere(p))),
             Some(_) => return None,
@@ -474,6 +529,7 @@ impl Within<'_> {
             match world.find(self.c, &self.m, of, root, Space::Type) {
                 Some(Def::Item(c, m, i)) if c > 0 => return Some(vec![self.linker.member(c, &m, i, last), last.clone()]),
                 Some(Def::Elsewhere(p)) => return self.apart(path, Some(Def::Elsewhere([p, vec![last.clone()]].concat()))),
+                Some(Def::Item(..)) if is_id(path) => return Some(vec!["crate".into(), of[of.len() - 1].clone(), last.clone()]),
                 Some(_) => return None,
                 None => {}
             }
@@ -482,6 +538,9 @@ impl Within<'_> {
     }
 
     fn either_path(&mut self, path: &[String]) -> Option<Names> {
+        if path.len() == 1 && self.locals.contains(&path[0]) || path[0] == "_" {
+            return None;
+        }
         let is = |space| self.linker.world.find(self.c, &self.m, path, false, space).is_some();
         if !is(Space::Value) && is(Space::Type) { self.type_path(path, false) } else { self.value_path(path, false) }
     }
@@ -632,6 +691,10 @@ impl VisitMut for Within<'_> {
             }
         }
         visit_mut::visit_type_mut(self, t);
+    }
+
+    fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+        m.tokens = self.tokens(std::mem::take(&mut m.tokens), false);
     }
 
     fn visit_expr_path_mut(&mut self, e: &mut syn::ExprPath) {
@@ -851,7 +914,7 @@ pub fn link(dir: &Path, lib: &Path, features: &BTreeSet<String>, root_of: &dyn F
             _ => None,
         }).map(|x| x.to_string()));
     }
-    let mut taken: BTreeSet<String> = RESERVED.iter().map(|x| x.to_string()).chain(own_items.iter().cloned()).collect();
+    let mut taken: BTreeSet<String> = RESERVED.iter().chain(BUILTIN).map(|x| x.to_string()).chain(own_items.iter().cloned()).collect();
     for (c, m, module) in world.0.iter().enumerate().flat_map(|(c, x)| x.modules.iter().map(move |(m, x)| (c, m, x))) {
         let elsewhere = |u: &&Use| matches!(world.find(c, m, &u.path, u.root, Space::Type), Some(Def::Elsewhere(_)));
         taken.extend(module.uses.iter().filter(elsewhere).filter_map(|u| u.name.clone()));
@@ -860,6 +923,9 @@ pub fn link(dir: &Path, lib: &Path, features: &BTreeSet<String>, root_of: &dyn F
     let (_, first) = copies(&world, &taken, &own_items);
     taken.extend(first.unread);
     let (mut items, linker) = copies(&world, &taken, &own_items);
+    if let Some(why) = linker.refused {
+        anyhow::bail!("{why}");
+    }
     if !linker.out.is_empty() {
         let copied = &linker.out;
         let name = Ident::new(MODULE, Span::call_site());
@@ -877,6 +943,7 @@ fn copies(world: &Rc<World>, taken: &BTreeSet<String>, items: &BTreeSet<String>)
         taken: taken.clone(),
         items: items.clone(),
         unread: BTreeSet::new(),
+        refused: None,
         out: vec![],
         links: Links::default(),
     };
@@ -965,7 +1032,7 @@ mod tests {
         on_disk(crates, |dir| link(dir, &dir.join("src/lib.rs"), &build(dir), &|d| d.into()).unwrap())
     }
 
-    const COMMON: &str = "[dependencies]\napart = \"1\"\ncommon = { path = \"../common\" }\n";
+    const COMMON: &str = "[dependencies]\nanchor-lang = \"1\"\nanchor-spl = \"1\"\napart = \"1\"\ncommon = { path = \"../common\" }\n";
 
     /// The program `lib`, built with the crate `common`, becomes `expected`.
     fn becomes(lib: &str, common: &str, expected: &str) -> Links {
@@ -1050,6 +1117,43 @@ mod tests {
                 #[account] pub struct CommonKind { n: u64 } #[account] pub struct Holder { pub a: Mine, pub b: Unknown, pub c: CommonKind } #[account] pub struct CommonFew { n: u64 }
                 const common_N: u64 = 1; pub const M: u64 = common_N; }",
         );
+    }
+
+    #[test]
+    fn an_id_says_whose_it_is() {
+        let own = "declare_id!(\"SysvarRent111111111111111111111111111111111\");";
+        // imported, renamed, in a macro; the program's own under another name; a method's owner
+        becomes(
+            &format!("{own} use anchor_lang::system_program::{{self as sys, ID as S}}; use apart::pool; mod a {{ use crate::ID as Own; use apart::memo::ID; const A: [Pubkey; 2] = [ID, Own]; }}
+                      const A: [Pubkey; 4] = [S, sys::ID, pool::ID, ID]; fn f() {{ go!(S, x.S, crate::id()) }}"),
+            "",
+            &format!("{own} use anchor_lang::system_program::{{self as sys, ID as S}}; use apart::pool; mod a {{ use crate::ID as Own; use apart::memo::ID; const A: [Pubkey; 2] = [another_crate::apart::memo::ID, crate::ID]; }}
+                      const A: [Pubkey; 4] = [anchor_lang::system_program::ID, anchor_lang::system_program::ID, another_crate::apart::pool::ID, ID]; fn f() {{ go!(anchor_lang::system_program::ID, x.S, crate::id()) }}"),
+        );
+        // a module, or a type, with the name of a known program; a function the model has not
+        becomes(
+            &format!("{own} mod memo {{ pub const ID: Pubkey = K; }} mod clock {{ pub fn id() -> Pubkey {{ let x = K; x }} }} struct Token; const A: [Pubkey; 3] = [memo::ID, clock::id(), Token::id()];"),
+            "",
+            &format!("{own} mod memo {{ pub const ID: Pubkey = K; }} mod clock {{ pub fn id() -> Pubkey {{ let x = K; x }} }} struct Token; const A: [Pubkey; 3] = [memo_ID, another_crate::p::clock::id(), crate::Token::id()];
+                      pub mod s2l_other_crates {{ pub const memo_ID: Pubkey = K; }}"),
+        );
+        // a name that is nowhere: of the crates whose globs are there
+        for (glob, a) in [("anchor_spl", ""), ("apart", "another_crate::"), ("common", "another_crate::")] {
+            becomes(
+                &format!("use {glob}::*; const A: Pubkey = memo::ID; #[derive(Accounts)] pub struct P {{ a: Program<Memo> }}"),
+                "pub use apart::*;",
+                &format!("{} const A: Pubkey = {a}memo::ID; #[derive(Accounts)] pub struct P {{ a: Program<{a}Memo> }}", if glob == "common" { String::new() } else { format!("use {glob}::*;") }),
+            );
+        }
+    }
+
+    #[test]
+    fn a_type_of_another_crate_is_not_a_known_one() {
+        let of = |lib: &str| on_disk(&[("p", COMMON, lib), ("common", "", "")], |dir| link(dir, &dir.join("src/lib.rs"), &build(dir), &|d| d.into()).map(|x| x.0).map_err(|e| e.to_string()));
+        assert!(of("use apart::Token; #[derive(Accounts)] pub struct P { a: Program<Token> }").unwrap_err().contains("`apart::Token` has the name of another"));
+        assert!(of("use anchor_spl::token::Token; #[derive(Accounts)] pub struct P { a: Program<Token> }").is_ok());
+        // Anchor's own wrappers, whatever else has their name
+        assert!(of("use anchor_lang::prelude::*; mod x { #[account] pub struct Signer { n: u64 } } #[derive(Accounts)] pub struct P { a: Signer }").unwrap().ends_with("pub struct P { a : Signer }"));
     }
 
     #[test]

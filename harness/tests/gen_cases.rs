@@ -251,7 +251,55 @@ fn cases() -> Vec<Case> {
         let there = s(&[&first.to_le_bytes(), &[0; 4], &list(&[0; 8]), &list(&[0, 0, 0, 0, 7]), &[9]]);
         c("float_elements", "put", what, ix("put", &[&pair.to_le_bytes()[..], &wide.to_le_bytes(), &point.to_le_bytes()].concat()), Acc::State(there), anchor, Equal)
     };
+    // imported_ids: a config that names two programs, then an account of each and one of the third
+    let ids = |ix_: &'static str, what, list: Vec<One>, anchor| c("imported_ids", ix_, what, ix(ix_, &[]), Acc::Several(list), anchor, Equal);
+    const SYSTEM: &str = "11111111111111111111111111111111";
+    const LOADER: &str = "BPFLoaderUpgradeab1e11111111111111111111111";
+    const METADATA: &str = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s";
+    const MEMO: &str = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+    let routers = |a: &str, b: &str| State([disc("account", "Config"), Address::from_str(a).unwrap().to_bytes().to_vec(), Address::from_str(b).unwrap().to_bytes().to_vec()].concat());
+    let theirs = || Theirs(vec![], vec![]);
+    let of_theirs = || Theirs(vec![b"x".to_vec()], vec![]);
+    // known_programs: the programs `Types` takes, then the ids `Ids` compares, in their order
+    const PROGRAMS: [&str; 4] = [METADATA, MEMO, "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"];
+    const IDS: [&str; 8] = [PROGRAMS[0], PROGRAMS[0], PROGRAMS[1], PROGRAMS[3], PROGRAMS[2], "So11111111111111111111111111111111111111112", LOADER, SYSTEM];
+    // each its own, but for the one at an index
+    let known = |ix_: &'static str, what, wrong: Option<(usize, One)>, anchor| {
+        let mut list: Vec<One> = if ix_ == "types" { PROGRAMS.map(Program).to_vec() } else { IDS.map(Key).to_vec() };
+        if let Some((i, x)) = wrong { list[i] = x }
+        c("known_programs", ix_, what, ix(ix_, &[]), Acc::Several(list), anchor, Equal)
+    };
     vec![
+        ids("far", "each its own", vec![System, Key(LOADER), Key(PID)], "accepted"),
+        ids("far", "ID is the imported one, not ours", vec![Key(PID), Key(LOADER), Key(PID)], "Custom(2012)"),
+        ids("far", "a renamed module's ID", vec![System, System, Key(PID)], "Custom(2012)"),
+        ids("far", "crate::ID", vec![System, Key(LOADER), System], "Custom(2012)"),
+        ids("named", "each its own", vec![System, System, Key(PID), Key(PID)], "accepted"),
+        ids("named", "memo::ID of a module here", vec![Key(MEMO), System, Key(PID), Key(PID)], "Custom(2012)"),
+        ids("named", "metadata::id() of a module here", vec![System, Key(METADATA), Key(PID), Key(PID)], "Custom(2003)"),
+        ids("named", "ID, with another in a module", vec![System, System, System, Key(PID)], "Custom(2012)"),
+        ids("named", "crate::id()", vec![System, System, Key(PID), System], "Custom(2003)"),
+        ids("held", "each its owner", vec![routers(PID, THEIRS), State(vec![]), theirs(), theirs(), of_theirs(), Program(THEIRS)], "accepted"),
+        ids("held", "owner = config.router", vec![routers(PID, THEIRS), theirs(), theirs(), theirs(), of_theirs(), Program(THEIRS)], "Custom(2004)"),
+        ids("held", "owner = config.inner.router @ E", vec![routers(PID, THEIRS), State(vec![]), State(vec![]), theirs(), of_theirs(), Program(THEIRS)], "Custom(6000)"),
+        ids("held", "owner = program.key()", vec![routers(PID, THEIRS), State(vec![]), theirs(), State(vec![]), of_theirs(), Program(THEIRS)], "Custom(2004)"),
+        ids("held", "seeds::program = config.inner.router", vec![routers(PID, SYSTEM), State(vec![]), Payer, theirs(), of_theirs(), Program(THEIRS)], "Custom(2006)"),
+        ids("held", "Program<'info>, not executable", vec![routers(PID, THEIRS), State(vec![]), theirs(), theirs(), of_theirs(), Key(THEIRS)], "Custom(3009)"),
+        known("types", "each its own", None, "accepted"),
+        known("types", "another for Metadata", Some((0, Program(PROGRAMS[1]))), "Custom(3008)"),
+        known("types", "another for Memo", Some((1, Program(PROGRAMS[0]))), "Custom(3008)"),
+        known("types", "another for Token2022", Some((2, Program(PROGRAMS[0]))), "Custom(3008)"),
+        known("types", "another for AssociatedToken", Some((3, Program(PROGRAMS[0]))), "Custom(3008)"),
+        known("types", "not executable", Some((0, Key(PROGRAMS[0]))), "Custom(3009)"),
+        known("ids", "each its own", None, "accepted"),
+        known("ids", "another for mpl_token_metadata::ID", Some((0, Key(THEIRS))), "Custom(2012)"),
+        known("ids", "another for metadata::ID, renamed", Some((1, Key(THEIRS))), "Custom(2012)"),
+        known("ids", "another for memo::ID", Some((2, Key(THEIRS))), "Custom(2012)"),
+        known("ids", "another for associated_token::ID", Some((3, Key(THEIRS))), "Custom(2012)"),
+        known("ids", "another for token_2022::ID", Some((4, Key(THEIRS))), "Custom(2012)"),
+        known("ids", "another for native_mint::ID", Some((5, Key(THEIRS))), "Custom(2012)"),
+        known("ids", "another for bpf_loader_upgradeable::ID", Some((6, Key(THEIRS))), "Custom(2012)"),
+        known("ids", "another for System::id()", Some((7, Key(THEIRS))), "Custom(2012)"),
         nested("read", "every value as it must be", good(), room(0), "accepted"),
         nested("read", "another last field", read(2, &[1], [0, 2], 8), room(0), "Custom(2003)"),
         nested("read", "another number of calls", read(1, &[1], [0, 2], 9), room(0), "Custom(2003)"),

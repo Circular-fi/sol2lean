@@ -149,7 +149,7 @@ fn main() -> anyhow::Result<()> {
         _ => {
             let (source, links) = link::link(&dir, &lib, &asked, &|d| workspace_root(d).into())?;
             std::fs::write(&lib, source)?;
-            let mut m = v12::model(&lib, &anchor)?;
+            let mut m = v12::model(&lib, &anchor, true)?;
             for t in &mut m.types {
                 t.of = links.types.get(&t.name).map(|(krate, name, owner)| model::Elsewhere { krate: krate.clone(), name: name.clone(), owner: owner.clone() });
             }

@@ -429,7 +429,8 @@ pub fn modules(file: &Path, path: &str, items: Vec<syn::Item>, out: &mut Vec<(St
     Ok(())
 }
 
-pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
+/// `linked`: by `link::link`, which leaves no name that an import and an item could both be.
+pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model> {
     let ctx = a::parser::context::CrateContext::parse(lib_rs)?;
     let mut m = Model { anchor: anchor.into(), parser: "anchor-syn 1.2.2".into(), ..Default::default() };
     let mut aliases = std::collections::BTreeMap::new();
@@ -523,7 +524,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
         m.program_id = id.clone();
     }
     let mut external = BTreeMap::new();
-    for module in ctx.modules() {
+    for module in ctx.modules().filter(|_| !linked) {
         for item in module.items() {
             if let syn::Item::Use(u) = item {
                 external_imports(&u.tree, if u.leading_colon.is_some() { "::" } else { "" }, &m.modules, &mut external);
@@ -662,7 +663,7 @@ mod tests {
              {extra}"
         );
         std::fs::write(&lib, src).unwrap();
-        let m = model(&lib, "1.2.2").map_err(|e| e.to_string());
+        let m = model(&lib, "1.2.2", false).map_err(|e| e.to_string());
         std::fs::remove_dir_all(&dir).unwrap();
         m
     }

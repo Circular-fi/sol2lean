@@ -111,6 +111,8 @@ KNOWN_PROGRAMS = {
     "Token": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     "Token2022": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
     "AssociatedToken": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "Metadata": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s",
+    "Memo": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
 }
 
 # the wrapped-SOL mints of the token programs (`native_mint::ID`)
@@ -132,8 +134,19 @@ KNOWN_IDS = {
     "secp256r1_program": "Secp256r1SigVerify1111111111111111111111111",
     "compute_budget": "ComputeBudget111111111111111111111111111111",
     "bpf_loader_upgradeable": "BPFLoaderUpgradeab1e11111111111111111111111",
-    "memo": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+    "memo": KNOWN_PROGRAMS["Memo"],
+    "spl_memo": KNOWN_PROGRAMS["Memo"],
+    "metadata": KNOWN_PROGRAMS["Metadata"],
+    "mpl_token_metadata": KNOWN_PROGRAMS["Metadata"],
+    "spl_associated_token_account": KNOWN_PROGRAMS["AssociatedToken"],
+    "address_lookup_table": "AddressLookupTab1e1111111111111111111111111",
+    "solana_address_lookup_table": "AddressLookupTab1e1111111111111111111111111",
+    "stake": "Stake11111111111111111111111111111111111111",
+    "vote": "Vote111111111111111111111111111111111111111",
+    "solana_instructions_sysvar": "Sysvar1nstructions1111111111111111111111111",
 }
+# …when a longer path starts with one of these crates, or with a module of theirs that a glob brings
+KNOWN_CRATES = re.compile(r"(anchor_(lang|spl)|solana_\w+|spl_\w+|mpl_token_metadata|sysvar|token|token_2022|token_interface|associated_token|metadata|address_lookup_table)$")
 
 # --- Anchor version profiles -----------------------------------------------------------------
 
@@ -912,6 +925,8 @@ class Gen:
         if is_event_authority(e):
             return self.event_authority()[0]
         for _ in range(4):  # resolve constants, and functions without parameters
+            if self.p["declared_id"] and re.fullmatch(r"((crate|self|super)::)*(ID|id\(\))", e):
+                return key_words(self.pid)  # whatever constant of a module has this name
             c = self.const(e.split("::")) if re.fullmatch(r"\w+(::\w+)*", e) else None
             f = self.m.get("fns", {}).get("::".join(e[:-2].split("::")[-2:])) if re.fullmatch(r"\w+(::\w+)*\(\)", e) else None
             if f and not f["params"]:
@@ -920,10 +935,16 @@ class Gen:
             if not c:
                 break
             e = c["expr"].replace(" ", "")
-        path = e.split("::")
+        path, own = e.split("::"), (self.m.get("name") or "").replace("_", "").lower()
         if path[-1] in ("ID", "id()"):
             # `system_program::ID`, `anchor_spl::token_2022::ID`: a known program; a sysvar or a
             # native program (`KNOWN_IDS`); the program's own (`ID`, `crate::ID`); else unknown
+            if path[-2:-1] == ["program"]:  # `address_lookup_table::program::ID`
+                del path[-2]
+            if path[0].startswith(("spl_", "solana_")):
+                path[0] = path[0].removesuffix("_interface")
+            if len(path) > 2 and not KNOWN_CRATES.match(path[0]) and path[-2] not in ("crate", "self", "super"):
+                raise Unsupported(f"address {expr}")
             if len(path) > 1 and path[-2] in KNOWN_IDS:
                 return key_words(KNOWN_IDS[path[-2]])
             if len(path) > 1 and path[-2] == "native_mint":
@@ -933,7 +954,6 @@ class Gen:
             for k_, pk in KNOWN_PROGRAMS.items():
                 if mod == k_.lower():
                     return key_words(pk)
-            own = (self.m.get("name") or "").replace("_", "").lower()
             if len(path) == 1 or path[-2] in ("crate", "self", "super") or path[-2].replace("_", "").lower() == own:
                 return key_words(self.pid)
             raise Unsupported(f"address {expr}")
@@ -948,10 +968,13 @@ class Gen:
         m = re.search(r'(?:pubkey!|from_str)\("([1-9A-HJ-NP-Za-km-z]+)"\)', e)
         if m:
             return key_words(m.group(1))
-        for k_, pk in KNOWN_PROGRAMS.items():
-            if e.split("::")[0].replace("_program", "").replace("_", "").lower() == k_.lower() and e.endswith("ID"):
-                return key_words(pk)
         raise Unsupported(f"address {expr}")
+
+    def key_on_stack(self, expr, pre):
+        """The 32 bytes of a constant key."""
+        v = fresh("kc", pre)
+        pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(self.key_const(expr))]
+        return v
 
     def event_authority(self):
         """`crate::EVENT_AUTHORITY_AND_BUMP`: the words of the key, the bump."""
@@ -1666,19 +1689,10 @@ class Gen:
             if len(p) == 1 and p[0] in env["args"]:
                 return self.arg_value(p[0], env)
             name = "::".join(p)
-            c = self.const(p)
-            if c and c.get("ty", "").replace(" ", "") == "Pubkey":
-                # a constant address: its 32 bytes on the stack
-                w = self.key_const(name)
-                v = fresh("kc", pre)
-                pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(w)]
-                return v, "key"
-            if not c and len(p) >= 2 and p[-1] == "ID":
-                # a known address (`spl_token::native_mint::ID`, `system_program::ID`, …)
-                w = self.key_const(name)
-                v = fresh("kc", pre)
-                pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(w)]
-                return v, "key"
+            # a known address (`spl_token::native_mint::ID`, the program's `ID`), or a constant one
+            c = None if p[-1] == "ID" else self.const(p)
+            if p[-1] == "ID" or c and c.get("ty", "").replace(" ", "") == "Pubkey":
+                return self.key_on_stack(name, pre), "key"
             if c:
                 expr = c["expr"]
                 if len(p) >= 2 and self.m["consts"].get(name) is c:
@@ -1827,6 +1841,8 @@ class Gen:
             return self.lower(e[2][0], env, pre), "some"
         if k == "fn":
             name = "::".join(e[1])
+            if e[1][-1] == "id" and not e[2] and (len(e[1]) == 1 or "::".join(e[1][-2:]) not in self.m.get("fns", {})):
+                return self.key_on_stack(name + "()", pre), "key"
             for n in (name, "::".join(e[1][-2:]), e[1][-1]):
                 if n in (self.m.get("ambiguous") or {}):
                     raise Unsupported(f"{n}: {self.m['ambiguous'][n]}")
@@ -2196,10 +2212,11 @@ class Gen:
             pk = None if given else KNOWN_PROGRAMS.get(inner)
             if not pk and inner.replace("_", "").lower() == (self.m.get("name") or "").replace("_", "").lower():
                 pk = self.pid  # `Program<'info, crate::program::Self>`: the program itself
-            if not pk and not given:
+            anyone = inner == "__SolanaProgramUnitType"  # `Program<'info>`
+            if not pk and not given and not anyone:
                 raise Unsupported(f"Program<{inner}>")
-            w = self.key_const(given) if given else key_words(pk)
-            if self.p.get("program_default_id_unchecked") and not any(w):
+            w = [] if anyone else self.key_const(given) if given else key_words(pk)
+            if anyone or self.p.get("program_default_id_unchecked") and not any(w):
                 # 1.0.0–1.0.1: no key check for an all-zero id (`Program<System>`)
                 out += self.check(ixn, name, "program", "invalidProgramExecutable",
                                   f"  requireA (← AccountView.isExecutable {a}) AErr.invalidProgramExecutable")
@@ -2243,6 +2260,19 @@ class Gen:
             if re.search(rf"\b{var}\b(?! [!=]= 0\))", "\n".join(x for x in lines if not x.strip().startswith("--"))):
                 raise Unsupported(f"{c['kind']} of {f['name']} with the optional account {o}")
         return lines
+
+    def is_key(self, ixn, ptr, expr, c, name, what, code, env):
+        """The key at `ptr` is a constant, or one the accounts hold (`address = config.game_verifier`)."""
+        pre = []
+        try:
+            test = f"(← keyIs ({ptr}) {' '.join(hx(x) for x in self.key_const(expr))})"
+        except Unsupported:
+            x, kd = self.lower(Parser(expr).parse(), env, pre)
+            if kd != "key":
+                raise
+            test = f"(← pubkeyEq ({ptr}) {x})"
+        fail = f"SolanaM.require {test} {self.user_err(c['error'])}" if c.get("error") else f"requireA {test} {self.err(code)}"
+        return self.check(ixn, name, what, code, pre + [f"  {fail}"] if pre else f"  {fail}")
 
     def constraint_lines(self, ixn, f, c, a, env):
         k, name = c["kind"], f["name"]
@@ -2353,29 +2383,9 @@ class Gen:
             return self.check(ixn, name, "executable", "constraintExecutable",
                               f"  requireA (← AccountView.isExecutable {a}) {self.err('constraintExecutable')}")
         if k == "address":
-            fail = self.user_err(c["error"]) if c.get("error") else self.err("constraintAddress")
-            try:
-                w = self.key_const(c["address"])
-            except Unsupported:
-                # an address the accounts hold (`address = config.game_verifier`)
-                pre = []
-                x, kd = self.lower(Parser(c["address"]).parse(), env, pre)
-                if kd != "key":
-                    raise
-                test = f"(← pubkeyEq (AccountView.keyPtr {a}) {x})"
-                return self.check(ixn, name, "address", "constraintAddress",
-                                  pre + [f"  SolanaM.require {test} {fail}" if c.get("error") else f"  requireA {test} {fail}"])
-            return self.check(ixn, name, "address", "constraintAddress",
-                              f"  requireA (← keyIs (AccountView.keyPtr {a}) {' '.join(hx(x) for x in w)}) {fail}"
-                              if not c.get("error") else
-                              f"  SolanaM.require (← keyIs (AccountView.keyPtr {a}) {' '.join(hx(x) for x in w)}) {fail}")
-        if k == "owner":
-            # `owner = <constant>`: the account's owner program (`ConstraintOwner`, or `@ err`)
-            w = " ".join(hx(x) for x in self.key_const(c["owner"]))
-            test = f"(← keyIs (AccountView.ownerPtr {a}) {w})"
-            return self.check(ixn, name, "owner", "constraintOwner",
-                              f"  SolanaM.require {test} {self.user_err(c['error'])}" if c.get("error") else
-                              f"  requireA {test} {self.err('constraintOwner')}")
+            return self.is_key(ixn, f"AccountView.keyPtr {a}", c["address"], c, name, "address", "constraintAddress", env)
+        if k == "owner":  # the account's owner program
+            return self.is_key(ixn, f"AccountView.ownerPtr {a}", c["owner"], c, name, "owner", "constraintOwner", env)
         if k in ("close", "realloc") and self.record_type(f) and self.owner(self.record_type(f)):
             raise Unsupported(f"{k} of an account of another program ({f['inner']})")
         if k == "close":
