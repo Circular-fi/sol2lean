@@ -81,7 +81,8 @@ Builds go to `S2L_WORK` (default `~/.cache/sol2lean`); see `scripts/env.sh`.
 Port a deployed Anchor program (the blind-trial workflow, `docs/blind/REPORT.md`):
 
 ```sh
-./sol2lean port <program id>         # source → capture → replay check → generated Anchor layer
+./sol2lean port <program id> --generate-only    # can it be translated? every construct that cannot, in a minute
+./sol2lean port <program id>         # source → generated Anchor layer → capture → replay check → comparison
 # write ports/Gen/<Module>/Handlers.lean (the Rust handlers are the specification), then:
 ./sol2lean check <name>              # your program vs the deployed ELF: whole history, variants, final state
 ```
@@ -90,14 +91,18 @@ Port a deployed Anchor program (the blind-trial workflow, `docs/blind/REPORT.md`
 
 1. finds the source in OtterSec's verified-build registry, or takes `--repo URL --commit SHA`;
 2. finds the crate that declares the program id, or takes `--crate PATH`;
-3. captures the history (`$RPC_URL`, else the public endpoint);
-4. checks that the replay reproduces the chain (the deployed ELF against itself, with the final
-   state compared to mainnet);
-5. generates the Anchor layer and compares it on the whole history.
+3. generates the Anchor layer, or stops with everything it refuses and where; a constraint it leaves
+   to you is a function to write in `Holes.lean`;
+4. captures the history (`$RPC_URL`, else the public endpoint) and checks that the replay reproduces
+   the chain (the deployed ELF against itself, with the final state compared to mainnet);
+5. compares the generated layer with the deployed ELF on the whole history.
+
+`--features`, `--event-cpi` and `--missing-optionals` say how the deployed program was built, when it
+is not the crate's default or the generator asks.
 
 With `--agents K` it also prepares K isolated workspaces for agents:
 `./sol2lean evaluate <name> K` then checks their handlers, and exits 1 unless all of them pass. The steps are also available one by
-one: `scripts/blind.sh setup|capture|replay|skeleton|check|explore|prepare|evaluate`.
+one: `scripts/blind.sh setup|generate|capture|replay|skeleton|check|explore|prepare|evaluate`.
 
 Two replay backends:
 
@@ -253,10 +258,9 @@ Research code; nothing produced here is audited.
 ## Next
 
 1. Compare generated programs with more deployed ones: most of the 195 accepted programs only compile so far.
-2. The command line: clear errors, and every refusal of a program at once instead of the first.
-3. Upgrade a program in place on devnet, from Anchor to its port, with its accounts and clients kept.
-4. A newer lean-svm. The first trial stopped on code it refuses, while its handling of the stack is changing.
-5. More proofs: 123 of the 373 field-constraint functions of the ports have a theorem, and no handler has one.
+2. Upgrade a program in place on devnet, from Anchor to its port, with its accounts and clients kept.
+3. A newer lean-svm. The first trial stopped on code it refuses, while its handling of the stack is changing.
+4. More proofs: 123 of the 373 field-constraint functions of the ports have a theorem, and no handler has one.
 
 ## Related work
 

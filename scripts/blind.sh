@@ -7,6 +7,8 @@
 #                                       config → blind/<name>.json; the Cargo workspace (its profile:
 #                                       `overflow-checks`) defaults to the crate's nearest ancestor
 #                                       whose Cargo.toml has `[workspace]`, else the repository root
+#   scripts/blind.sh generate <name>    model → generated Lean, without compiling it or reading the
+#                                       chain: lists what is refused and what is left to Holes.lean
 #   scripts/blind.sh fetch <name>       the source at the recorded commit and the deployed ELF, for a
 #                                       target set up before (blind/<name>.json): reproduce its trial
 #   scripts/blind.sh capture <name>     signatures, transactions with their token balances (resumable),
@@ -116,14 +118,19 @@ PY
   python3 -I tools/capture.py ottersec "$pid" || true
 }
 
-# model → generated Lean → sBPF: the skeleton (handlers replaced by a sentinel)
-build_skeleton() {
+# model → generated Lean (ports/Gen/<Module>)
+generate() {
   (cd gen && CARGO_TARGET_DIR="$S2L_GEN_TARGET" cargo build -q --release)
   # `model_args`: the build's `--features`, when it has other ones than the crate's default
   # shellcheck disable=SC2046
   "$S2L_GEN_TARGET/release/s2l-model" "$(cfg crate)" -o "gen/models/$name.json" $(python3 -I -c "import json,sys; print(' '.join(json.load(open(sys.argv[1])).get('model_args', [])))" "$CFG")
   # shellcheck disable=SC2046
   python3 -I tools/s2l_gen.py "gen/models/$name.json" "$mod" $(python3 -I -c "import json,sys; print(' '.join(json.load(open(sys.argv[1]))['gen_args']))" "$CFG")
+}
+
+# … → sBPF: the skeleton (handlers replaced by a sentinel)
+build_skeleton() {
+  generate
   (cd ports && lake build "Gen.$mod.Proofs" "Gen.$mod.Skeleton" 2>&1 | grep -E "error|warning: declaration uses 'sorry'" && exit 1 || true)
   mkdir -p programs/elf/gen
   (cd ports && lake exe lean-svm build "Gen.$mod.Skeleton" "Gen.$mod.Skeleton.entrypoint" -o "../programs/elf/gen/$name.skeleton.so" | grep "ELF .so size")
@@ -167,6 +174,11 @@ if [ "$cmd" = circular ]; then
   REPLAY_PROGRAMS_DIR="$S2L_WORK/mainnet-programs" "$CARGO_TARGET_DIR/release/s2l-circular" --program "$pid" --dir "$D" --b "$B" \
     --variants-all "${EXTRA[@]}" --json "docs/blind/$name/circular-$what.json" | grep -vE "^variants |program override"
   exit "${PIPESTATUS[0]}"
+fi
+
+if [ "$cmd" = generate ]; then
+  generate
+  exit 0
 fi
 
 if [ "$cmd" = capture ]; then

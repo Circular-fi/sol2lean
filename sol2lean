@@ -3,18 +3,25 @@
 deployed ELF on its whole mainnet history.
 
   sol2lean setup                         one-time setup of a fresh clone (scripts/setup.sh)
-  sol2lean port <program_id> [options]   source → capture → replay check → generated skeleton
+  sol2lean port <program_id> [options]   source → generated Anchor layer → capture → replay check →
+                                         the generated layer against the deployed ELF
       --repo URL --commit SHA            the source that builds to the deployed ELF (default: the
                                          OtterSec verified-build registry's answer)
       --crate PATH                       the Anchor crate in the repository (default: the one whose
                                          `declare_id!` is the program id)
       --name NAME --module LeanModule    defaults: the repository's name, its CamelCase
+      --features A,B                     features of the build other than the crate's default ones
+      --event-cpi on|off                 what the build has, when the generator asks because a
+      --missing-optionals on|off         dependency may turn the feature on
+      --generate-only                    stop after the generation: says in a minute whether the
+                                         program can be translated, and everything that cannot
       --agents K                         also prepare K isolated agent workspaces
       --backend circular --recent N      instead of the whole history, the N most recent
                                          transactions, each on the exact state it ran against
-                                         (Circular Replay: CIRCULAR_API_KEY, 25 000 credits each;
-                                         --recent cached: the snapshots already fetched, free)
-  sol2lean check <name> [--backend circular [--recent N]]
+                                         (Circular Replay: CIRCULAR_API_KEY, 25 000 credits each,
+                                         --yes above 50; --recent cached: the snapshots already
+                                         fetched, free)
+  sol2lean check <name> [--backend circular [--recent N] [--yes]]
                                          compile ports/Gen/<Module>/Handlers.lean and compare the
                                          program with the deployed ELF (history, variants, final state,
                                          then calls the history never made; or the recent transactions
@@ -24,22 +31,116 @@ deployed ELF on its whole mainnet history.
   sol2lean verify [--online]             what the results rest on (scripts/verify.sh)
 
 The workflow and its limits: README.md and docs/blind/REPORT.md. Captures use $RPC_URL, else the
-public mainnet endpoint (slow: about 0.5 transaction per second).
+public mainnet endpoint (slow: about one transaction per second).
 """
-import json, os, re, subprocess, sys, urllib.request
+import argparse, json, os, re, subprocess, sys, urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+BLIND = "scripts/blind.sh"
 
 
-def run(*cmd):
+def run(*cmd, **env):
     print("$", " ".join(cmd), flush=True)
-    r = subprocess.run(cmd, cwd=ROOT)
+    r = subprocess.run(cmd, cwd=ROOT, env={**os.environ, **env})
     if r.returncode:
-        sys.exit(r.returncode)
+        print(f"sol2lean: stopped at `{' '.join(cmd)}` (exit code {r.returncode})", file=sys.stderr)
+        sys.exit(r.returncode if r.returncode > 0 else 1)
 
 
-def opt(a, name, default=None):
-    return a[a.index(name) + 1] if name in a else default
+def fail(why):
+    sys.exit(f"sol2lean: {why}")
+
+
+# --- what the options may be ---
+
+def program_id(x):
+    n = 0
+    for c in x:
+        i = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".find(c)
+        if i < 0:
+            raise argparse.ArgumentTypeError(f"{x!r} is not a program id (base58)")
+        n = n * 58 + i
+    zeros = len(x) - len(x.lstrip("1"))
+    if zeros + (n.bit_length() + 7) // 8 != 32:
+        raise argparse.ArgumentTypeError(f"{x!r} is not a program id (32 bytes in base58)")
+    return x
+
+
+def matching(pattern, what):
+    def of(x):
+        if not re.fullmatch(pattern, x):
+            raise argparse.ArgumentTypeError(f"{x!r} is not {what}")
+        return x
+    return of
+
+
+def count(x):
+    if not x.isdigit() or int(x) < 1:
+        raise argparse.ArgumentTypeError(f"{x!r} is not a number of at least 1")
+    return x
+
+
+NAME = matching(r"[a-z0-9][a-z0-9_-]*", "a name (lowercase letters, digits, `-` and `_`)")
+MODULE = matching(r"[A-Z][A-Za-z0-9]*", "a Lean module name (CamelCase)")
+COMMIT = matching(r"[0-9a-f]{40}", "a commit (the 40 hexadecimal digits)")
+URL = matching(r"https?://\S+|git@\S+", "the URL of a repository")
+
+
+def parser():
+    top = argparse.ArgumentParser(prog="sol2lean", allow_abbrev=False)
+    top.format_help = lambda: __doc__
+    sub = top.add_subparsers(dest="cmd", metavar="setup|port|check|evaluate|verify", required=True)
+
+    def command(name, about):
+        return sub.add_parser(name, description=about, help=about, allow_abbrev=False)
+
+    def backend(p):
+        p.add_argument("--backend", choices=["history", "circular"], default="history")
+        p.add_argument("--recent", metavar="N", type=lambda x: x if x == "cached" else count(x), help="with --backend circular: 20, or `cached`")
+        p.add_argument("--yes", action="store_true", help="with --backend circular: more than 50 paid transactions")
+    command("setup", "one-time setup of a fresh clone")
+    p = command("port", "source, generated Anchor layer, capture, replay check, generated layer against the deployed ELF")
+    p.add_argument("program_id", type=program_id)
+    p.add_argument("--repo", metavar="URL", type=URL)
+    p.add_argument("--commit", metavar="SHA", type=COMMIT)
+    p.add_argument("--crate", metavar="PATH")
+    p.add_argument("--name", type=NAME)
+    p.add_argument("--module", type=MODULE)
+    p.add_argument("--features", metavar="A,B", type=matching(r"[A-Za-z0-9_,-]+", "a list of features"))
+    p.add_argument("--event-cpi", choices=["on", "off"])
+    p.add_argument("--missing-optionals", choices=["on", "off"])
+    p.add_argument("--generate-only", action="store_true")
+    p.add_argument("--agents", metavar="K", type=count)
+    backend(p)
+    p = command("check", "your handlers against the deployed ELF")
+    p.add_argument("name")
+    backend(p)
+    p = command("evaluate", "evaluate the agents' workspaces")
+    p.add_argument("name")
+    p.add_argument("workspaces", metavar="K", nargs="?", default="3", type=count)
+    p = command("verify", "what the results rest on")
+    p.add_argument("--online", action="store_true")
+    return top
+
+
+# --- the targets ---
+
+def target(name):
+    """The configuration `port` recorded for this program."""
+    known = sorted(f[:-5] for f in os.listdir(os.path.join(ROOT, "blind")) if f.endswith(".json"))
+    if name not in known:
+        fail(f"no program called {name!r}: run `sol2lean port` first (known: {', '.join(known) or 'none'})")
+    with open(os.path.join(ROOT, "blind", name + ".json")) as f:
+        return json.load(f)
+
+
+def to_write(module, file):
+    """The functions of a generated template that still have their TODO."""
+    p = os.path.join(ROOT, "ports", "Gen", module, file)
+    if not os.path.exists(p):
+        return None
+    with open(p) as f:
+        return re.findall(r"@\[noinline\] def (\w+)(?:(?!@\[noinline\]).)*?-- TODO", f.read(), re.S)
 
 
 def ottersec(pid):
@@ -47,7 +148,7 @@ def ottersec(pid):
     try:
         return json.load(urllib.request.urlopen(req, timeout=60))
     except Exception as e:
-        sys.exit(f"OtterSec registry unreachable ({e}): pass --repo and --commit")
+        fail(f"OtterSec registry unreachable ({e}): pass --repo and --commit")
 
 
 def find_crate(src, pid):
@@ -56,7 +157,7 @@ def find_crate(src, pid):
     for d, dirs, files in os.walk(src):
         dirs[:] = [x for x in dirs if x not in (".git", "target", "node_modules")]
         for f in files:
-            if f.endswith(".rs") and pid in open(os.path.join(d, f), errors="replace").read():
+            if f.endswith(".rs") and os.path.isfile(os.path.join(d, f)) and pid in open(os.path.join(d, f), errors="replace").read():
                 crate = d
                 while crate != src and not os.path.exists(os.path.join(crate, "Cargo.toml")):
                     crate = os.path.dirname(crate)
@@ -64,81 +165,142 @@ def find_crate(src, pid):
                     hits.append(os.path.relpath(crate, src))
     hits = sorted(set(hits))
     if len(hits) != 1:
-        sys.exit(f"cannot tell which crate is the program ({hits or 'none declares ' + pid}): pass --crate")
+        fail(f"cannot tell which crate is the program ({', '.join(hits) or 'none declares ' + pid}): pass --crate")
     return hits[0]
 
 
 def fetch_at(url, d, commit):
+    git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)
     if not os.path.isdir(os.path.join(d, ".git")):
-        subprocess.run(["git", "init", "-q", d], check=True)
-        subprocess.run(["git", "-C", d, "remote", "add", "origin", url], check=True)
-    if subprocess.run(["git", "-C", d, "cat-file", "-e", commit + "^{commit}"], capture_output=True).returncode:
-        subprocess.run(["git", "-C", d, "fetch", "-q", "--depth", "1", "origin", commit], check=True)
-    subprocess.run(["git", "-C", d, "-c", "advice.detachedHead=false", "checkout", "-q", commit], check=True)
+        git("init", "-q", d)
+        git("-C", d, "remote", "add", "origin", url)
+    if git("-C", d, "cat-file", "-e", commit + "^{commit}").returncode:
+        r = git("-C", d, "fetch", "-q", "--depth", "1", "origin", commit)
+        if r.returncode:
+            fail(f"cannot fetch commit {commit} of {url}:\n{r.stderr.strip()}")
+    r = git("-C", d, "-c", "advice.detachedHead=false", "checkout", "-q", commit)
+    if r.returncode:
+        fail(f"cannot check out {commit} in {d}:\n{r.stderr.strip()}")
 
+
+# --- the commands ---
 
 def port(a):
-    pid = a[0]
-    repo, commit = opt(a, "--repo"), opt(a, "--commit")
-    if not (repo and commit):
+    pid, repo, commit = a.program_id, a.repo, a.commit
+    if bool(repo) != bool(commit):
+        fail("--repo and --commit go together: the source at the commit that builds to the deployed ELF")
+    if not repo:
         r = ottersec(pid)
         if not r.get("is_verified"):
-            sys.exit(f"{pid} is not an OtterSec verified build ({r.get('message')}). Pass --repo and --commit of "
-                     "the source that builds to the deployed ELF; the replay will show if it does not.")
+            fail(f"{pid} is not an OtterSec verified build ({r.get('message')}). Pass --repo and --commit of "
+                 "the source that builds to the deployed ELF; the replay will show if it does not.")
         repo, commit = re.sub(r"/tree/[^/]+/?$", "", r["repo_url"]), r["commit"]
+        try:
+            URL(repo), COMMIT(commit)
+        except argparse.ArgumentTypeError as e:
+            fail(f"OtterSec's answer: {e}. Pass --repo and --commit")
         print(f"OtterSec: verified build of {repo} @ {commit}")
-    name = opt(a, "--name") or re.sub(r"[^a-z0-9-]+", "-", repo.rstrip("/").split("/")[-1].lower()).strip("-")
-    module = opt(a, "--module") or "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9]+", name) if w)
+    name = a.name or re.sub(r"[^a-z0-9-]+", "-", re.sub(r"\.git$", "", repo.rstrip("/")).split("/")[-1].lower()).strip("-")
+    module = a.module or "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9]+", name) if w)
+    if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", module):
+        fail(f"{module!r} is not a Lean module name: pass --module")
+    config = os.path.join(ROOT, "blind", name + ".json")
+    if os.path.exists(config):
+        c = target(name)
+        if (c["program_id"], c["commit"]) != (pid, commit):
+            fail(f"{name!r} is already program {c['program_id']} at {c['commit'][:12]} (blind/{name}.json): pass another --name")
+        module = c["module"]
     src = os.path.join(ROOT, "programs", "blind", name)
     fetch_at(repo, src, commit)
-    crate = opt(a, "--crate") or find_crate(src, pid)
+    crate = a.crate or find_crate(src, pid)
+    if not os.path.exists(os.path.join(src, crate, "Cargo.toml")):
+        fail(f"no crate at {crate} in {repo}")
     print(f"program {pid}: {name} (module {module}), crate {crate}")
-    if not os.path.exists(os.path.join(ROOT, "blind", name + ".json")):
-        run("scripts/blind.sh", "setup", name, pid, repo, commit, crate, module)
-    if opt(a, "--backend") == "circular":
-        n = opt(a, "--recent", "20")
-        run("scripts/blind.sh", "circular", name, "replay", n)
-        run("scripts/blind.sh", "circular", name, "skeleton", n)
+    if not os.path.exists(config):
+        run(BLIND, "setup", name, pid, repo, commit, crate, module)
+    c = target(name)
+    for flag, value in (("--event-cpi", a.event_cpi), ("--missing-optionals", a.missing_optionals)):
+        if value:
+            g = c["gen_args"]
+            c["gen_args"] = [x for i, x in enumerate(g) if x != flag and (i == 0 or g[i - 1] != flag)] + [flag, value]
+    if a.features:
+        c["model_args"] = ["--features", a.features]
+    with open(config, "w") as f:
+        json.dump(c, f, indent=1)
+    # before the capture, which can take hours: is the program translated at all?
+    run(BLIND, "generate", name)
+    holes = to_write(module, "Holes.lean")
+    if holes:
+        print(f"{len(holes)} constraint(s) to write by hand in ports/Gen/{module}/Holes.lean: {', '.join(holes)}")
+    if a.generate_only:
+        return
+    n = a.recent or "20"
+    circular = (["circular", name], {"YES": "1"} if a.yes else {})
+    if a.backend == "circular":
+        run(BLIND, *circular[0], "replay", n, **circular[1])
     else:
-        run("scripts/blind.sh", "capture", name)
-        run("scripts/blind.sh", "replay", name)
-        run("scripts/blind.sh", "skeleton", name)
-    k = opt(a, "--agents")
-    if k:
-        run("scripts/blind.sh", "prepare", name, k)
+        run(BLIND, "capture", name)
+        run(BLIND, "replay", name)
+    again = f"scripts/blind.sh circular {name} skeleton {n}" if a.backend == "circular" else f"scripts/blind.sh skeleton {name}"
+    if holes:
+        print(f"the generated layer is not compared yet: it fails where a constraint is to be written")
+    elif a.backend == "circular":
+        run(BLIND, *circular[0], "skeleton", n, **circular[1])
+    else:
+        run(BLIND, "skeleton", name)
+    if a.agents:
+        run(BLIND, "prepare", name, a.agents)
+    first = f"""
+  write the {len(holes)} constraint(s) of ports/Gen/{module}/Holes.lean, then compare the generated layer:
+  {again}""" if holes else ""
     print(f"""
-Next:
+Next:{first}
   write the instruction bodies in ports/Gen/{module}/Handlers.lean (the Rust handlers are the
   specification; the brief tools/phase3/BRIEF.template.md documents the interface and the library),
   then: ./sol2lean check {name}""" + (f"""
   or give each workspace printed above to an agent: "read BRIEF.md, edit only Handlers.lean, test with
-  ./check.sh, keep scratch files in tmp/"; then ./sol2lean evaluate {name} {k}
-  (run agents in a container without network for code nobody has audited: README, Trust model)""" if k else ""))
+  ./check.sh, keep scratch files in tmp/"; then ./sol2lean evaluate {name} {a.agents}
+  (run agents in a container without network for code nobody has audited: README, Trust model)""" if a.agents else ""))
+
+
+def check(a):
+    module = target(a.name)["module"]
+    for file in ("Holes.lean", "Handlers.lean"):
+        todo = to_write(module, file)
+        if todo is None:
+            fail(f"ports/Gen/{module}/{file} does not exist: run `sol2lean port` first")
+        if todo:
+            print(f"warning: still to write in ports/Gen/{module}/{file}, will diverge: {', '.join(todo)}")
+    if a.backend == "circular":
+        run(BLIND, "circular", a.name, "check", a.recent or "20", **({"YES": "1"} if a.yes else {}))
+    else:
+        run(BLIND, "check", a.name)
+        run(BLIND, "explore", a.name)
 
 
 def main():
-    a = sys.argv[1:]
-    if not a or a[0] in ("-h", "--help", "help"):
-        print(__doc__)
-        return
-    cmd, rest = a[0], a[1:]
-    if cmd == "setup":
+    p = parser()
+    argv = sys.argv[1:]
+    if not argv or argv[0] == "help":
+        argv = ["--help"]
+    a = p.parse_args(argv)
+    if getattr(a, "backend", None) == "history" and (a.recent or a.yes):
+        fail("--recent and --yes go with --backend circular")
+    if a.cmd == "setup":
         run("scripts/setup.sh")
-    elif cmd == "port" and rest:
-        port(rest)
-    elif cmd == "check" and rest:
-        if opt(rest, "--backend") == "circular":
-            run("scripts/blind.sh", "circular", rest[0], "check", opt(rest, "--recent", "20"))
-        else:
-            run("scripts/blind.sh", "check", rest[0])
-            run("scripts/blind.sh", "explore", rest[0])
-    elif cmd == "evaluate" and rest:
-        run("scripts/blind.sh", "evaluate", rest[0], rest[1] if len(rest) > 1 else "3")
-    elif cmd == "verify":
-        run("scripts/verify.sh", *rest)
-    else:
-        sys.exit(__doc__)
+    elif a.cmd == "port":
+        port(a)
+    elif a.cmd == "check":
+        check(a)
+    elif a.cmd == "evaluate":
+        target(a.name)
+        run(BLIND, "evaluate", a.name, a.workspaces)
+    elif a.cmd == "verify":
+        run("scripts/verify.sh", *(["--online"] if a.online else []))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
