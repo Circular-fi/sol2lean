@@ -365,13 +365,15 @@ fn fields_of(fs: &syn::Fields) -> Vec<Arg> {
 }
 
 /// A function whose body is one expression: its parameters and that expression.
-fn single_expr_fn(sig: &syn::Signature, block: &syn::Block) -> Option<Fn> {
+fn function(m: &mut Model, key: String, sig: &syn::Signature, block: &syn::Block, cfg: Option<String>) {
+    let params = sig.inputs.iter().filter_map(|a| match a { syn::FnArg::Typed(p) => Some(s(&p.pat)), _ => None }).collect();
     match block.stmts.as_slice() {
-        [syn::Stmt::Expr(e, None)] => Some(Fn {
-            params: sig.inputs.iter().filter_map(|a| match a { syn::FnArg::Typed(p) => Some(s(&p.pat)), _ => None }).collect(),
-            body: s(e),
-        }),
-        _ => None,
+        [syn::Stmt::Expr(e, None)] => known::put(&mut m.fns, &mut m.ambiguous, key, Fn { params, body: s(e) }, cfg),
+        // another of this name, in another module, is not it
+        _ => {
+            m.fns.remove(&key);
+            m.ambiguous.entry(key).or_insert_with(|| "a function whose body is not one expression".into());
+        }
     }
 }
 
@@ -484,18 +486,12 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
                         let ty = last(tp);
                         for it in &im.items {
                             if let syn::ImplItem::Fn(f) = it {
-                                if let Some(x) = single_expr_fn(&f.sig, &f.block) {
-                                    known::put(&mut m.fns, &mut m.ambiguous, format!("{ty}::{}", f.sig.ident), x, cfg_of(&f.attrs).or(cfg_of(&im.attrs)));
-                                }
+                                function(&mut m, format!("{ty}::{}", f.sig.ident), &f.sig, &f.block, cfg_of(&f.attrs).or(cfg_of(&im.attrs)));
                             }
                         }
                     }
                 }
-                syn::Item::Fn(f) => {
-                    if let Some(x) = single_expr_fn(&f.sig, &f.block) {
-                        known::put(&mut m.fns, &mut m.ambiguous, f.sig.ident.to_string(), x, cfg_of(&f.attrs));
-                    }
-                }
+                syn::Item::Fn(f) => function(&mut m, f.sig.ident.to_string(), &f.sig, &f.block, cfg_of(&f.attrs)),
                 _ => {}
             }
         }

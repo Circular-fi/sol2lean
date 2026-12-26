@@ -402,6 +402,34 @@ class Refusals(unittest.TestCase):
         self.assertIn("AErr.invalidProgramExecutable", lean)
         self.assertNotIn("AErr.invalidProgramId", lean)
 
+    def test_computed_addresses(self):
+        def of(expr, **m):
+            pre = []
+            lower(f"s.p == {expr}", "p: Pubkey, n: u16, v: Vec < u8 >", pre, **m)
+            return "\n".join(pre)
+        lean = of('Pubkey :: find_program_address (& [b"a" , s.p.as_ref () , & s.n.to_le_bytes ()] , & ID) . 0')
+        self.assertRegex(lean, r"let sd(\d+) ← stackAlloc 80\n  seedAt sd\1 0 lit\d+ 1\n  seedAt sd\1 1 .* 32\n  seedAt sd\1 2 .* 2\n  let bump\d+ ← findPda sd\1 3 kc\d+ \(sd\1 \+ 48\)$")
+        fns = {"T::pda": {"params": ["k"], "body": "Self :: at (k , Self :: SEED)"}, "T::at": {"params": ["k", "s"], "body": "Pubkey :: find_program_address (& [s , k . as_ref ()] , & crate :: ID)"}}
+        self.assertIn("findPda", of("T :: pda (& s.p) . 0", fns=fns, consts={"T::SEED": {"ty": "& [u8]", "expr": 'b"x"'}}))
+        ata = "get_associated_token_address"
+        self.assertIn(" ← stackAlloc 32\n  ataAddress ", of(f"anchor_spl :: associated_token :: {ata} (& s.p , & ID)"))
+        for expr in (f"another_crate :: {ata} (& s.p , & ID)", f"crate :: T :: {ata} (& s.p , & ID)", f"{ata} (& s.p)", f"{ata} (& s.p , & s.n)", f"{ata}_with_program_id (& s.p , & ID)",
+                     "Pubkey :: find_program_address (s.v , & ID) . 0", "Pubkey :: find_program_address (& [b\"a\"] , & ID) . 2", "Pubkey :: find_program_address (& [b\"a\"] , s.v) . 0",
+                     "Pubkey :: find_program_address (& [b\"a\"] , & ID)", "* s.v"):
+            with self.assertRaises(Unsupported, msg=expr):
+                of(expr)
+
+    def test_functions(self):
+        fns = {"over": {"params": ["x"], "body": "x > 5"}, "S::over": {"params": ["x"], "body": "x > Self :: N"}}
+        k = dict(fns=fns, consts={"S::N": {"ty": "u64", "expr": "7"}}, modules=["a", "b"])
+        for call, n in (("over", 5), ("a :: over", 5), ("crate :: a :: b :: over", 5), ("S :: over", 7), ("crate :: a :: S :: over", 7)):
+            self.assertRegex(lower(f"{call} (s.n)", **k), rf"> {n}\)$", call)
+        for call in ("other :: over", "T :: over", "Self :: over"):
+            self.refused("call", lower, f"{call} (s.n)", **k)
+        # one of the two is not translated: by its name alone, not by its type
+        self.refused("over: twice", lower, "a :: over (s.n)", ambiguous={"over": "twice"}, **k)
+        lower("S :: over (s.n)", ambiguous={"over": "twice"}, **k)
+
     def test_keys_the_accounts_hold(self):
         s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "p", "ty": "Pubkey"}, {"name": "n", "ty": "u64"}], "variants": None}
         for kind, ptr in (("address", "keyPtr"), ("owner", "ownerPtr")):
@@ -409,7 +437,8 @@ class Refusals(unittest.TestCase):
             self.assertIn(f"pubkeyEq (AccountView.{ptr} a1)", of("s . p"))
             self.assertIn(f"keyIs (AccountView.{ptr} a1)", of("ID"))
             for expr in ("s . n", "s . none", "b . p"):
-                self.assertRaises(Unsupported, of, expr)
+                with self.assertRaises(Unsupported, msg=expr):
+                    of(expr)
 
     def test_array_lengths(self):
         const = lambda ty, expr: {"ty": ty, "expr": expr}

@@ -164,6 +164,10 @@
       "body": "8 + 4 + input_len"
     }
   },
+  "ambiguous": {
+    "initialize": "a function whose body is not one expression",
+    "update": "a function whose body is not one expression"
+  },
   "modules": [
     "anchor_realloc"
   ],

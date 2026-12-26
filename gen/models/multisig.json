@@ -388,6 +388,14 @@
   },
   "consts": {},
   "fns": {},
+  "ambiguous": {
+    "approve": "a function whose body is not one expression",
+    "change_threshold": "a function whose body is not one expression",
+    "create_multisig": "a function whose body is not one expression",
+    "create_transaction": "a function whose body is not one expression",
+    "execute_transaction": "a function whose body is not one expression",
+    "set_owners": "a function whose body is not one expression"
+  },
   "modules": [
     "multisig"
   ],

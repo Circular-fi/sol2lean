@@ -70,6 +70,7 @@ enum One {
     /// a program, there
     Program(&'static str),
     Key(&'static str),
+    At(Address),
     Payer,
     System,
 }
@@ -154,6 +155,7 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
                     }
                     One::Same(i) => metas[*i].clone(),
                     One::Key(k) | One::Program(k) => AccountMeta::new_readonly(Address::from_str(k).unwrap(), false),
+                    One::At(k) => AccountMeta::new_readonly(*k, false),
                     One::Payer => AccountMeta::new(payer.pubkey(), true),
                     One::System => AccountMeta::new_readonly(Address::default(), false),
                 });
@@ -301,6 +303,21 @@ fn cases() -> Vec<Case> {
     // known_programs: the programs `Types` takes, then the ids `Ids` compares, in their order
     const PROGRAMS: [&str; 4] = [METADATA, MEMO, "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"];
     const IDS: [&str; 8] = [PROGRAMS[0], PROGRAMS[0], PROGRAMS[1], PROGRAMS[3], PROGRAMS[2], "So11111111111111111111111111111111111111112", LOADER, SYSTEM];
+    // computed_addresses: the right accounts, but for the one at an index; `n` is 700
+    let key = |k: &str| Address::from_str(k).unwrap();
+    let derived = |seeds: &[&[u8]], of: &str| Address::find_program_address(seeds, &key(of));
+    let config_bump = derived(&[b"config"], PID).1;
+    let addresses = |what, n: u16, bump_: u8, wrong: Option<(usize, One)>, anchor| {
+        let mut list = vec![Key(THEIRS), At(derived(&[b"config"], PID).0), At(derived(&[b"vault", key(THEIRS).as_ref(), &n.to_le_bytes()], PID).0), At(derived(&[b"other", &[bump_]], SYSTEM).0), System];
+        if let Some((i, x)) = wrong { list[i] = x }
+        c("computed_addresses", "pdas", what, ix("pdas", &[&n.to_le_bytes()[..], &[bump_]].concat()), Acc::Several(list), anchor, Equal)
+    };
+    let associated = |what, wrong: Option<(usize, One)>, anchor| {
+        let of = |program: &str| At(derived(&[key(THEIRS).as_ref(), key(program).as_ref(), key(PID).as_ref()], PROGRAMS[3]).0);
+        let mut list = vec![Key(THEIRS), Key(PID), Key(PROGRAMS[2]), of(TOKEN), of(PROGRAMS[2]), State(vec![])];
+        if let Some((i, x)) = wrong { list[i] = x }
+        c("computed_addresses", "tokens", what, ix("tokens", &[]), Acc::Several(list), anchor, Equal)
+    };
     // each its own, but for the one at an index
     let known = |ix_: &'static str, what, wrong: Option<(usize, One)>, anchor| {
         let mut list: Vec<One> = if ix_ == "types" { PROGRAMS.map(Program).to_vec() } else { IDS.map(Key).to_vec() };
@@ -358,6 +375,18 @@ fn cases() -> Vec<Case> {
         make("larger than its #[max_len]", named(&[b'a'; 150]), "Custom(3004)"),
         ruled("tell", "a variant without values", vec![0], "accepted"),
         ruled("tell", "a vector of enums", many(&[&pay, &[2, 1], &[0]]), "accepted"),
+        addresses("each its own", 700, config_bump, None, "accepted"),
+        addresses("Config::pda().0 @ E", 700, config_bump, Some((1, System)), "Custom(6000)"),
+        addresses("vault_pda(owner, n).0, of another owner", 700, config_bump, Some((0, System)), "Custom(2012)"),
+        addresses("vault_pda(owner, n).0, another account", 700, config_bump, Some((2, System)), "Custom(2012)"),
+        addresses("a PDA of the System program", 700, config_bump, Some((3, Key(PID))), "Custom(2003)"),
+        addresses("the same, or n == 9", 9, config_bump, Some((3, Key(PID))), "accepted"),
+        addresses("Config::pda().1", 700, config_bump - 1, None, "Custom(2003)"),
+        associated("each its own", None, "accepted"),
+        associated("get_associated_token_address", Some((3, System)), "Custom(2012)"),
+        associated("get_associated_token_address_with_program_id", Some((4, System)), "Custom(2012)"),
+        associated("the first one there: another token program", Some((2, Key(TOKEN))), "Custom(2012)"),
+        associated("*c.to_account_info().owner", Some((5, System)), "Custom(2003)"),
         known("types", "each its own", None, "accepted"),
         known("types", "another for Metadata", Some((0, Program(PROGRAMS[1]))), "Custom(3008)"),
         known("types", "another for Memo", Some((1, Program(PROGRAMS[0]))), "Custom(3008)"),
@@ -703,6 +732,11 @@ fn cases() -> Vec<Case> {
         c("float_nan", "get", "returns 1.5", ix("get", &1.5f64.to_le_bytes()), Acc::State(s(&[&[0; 13]])), "accepted", Equal),
         c("float_nan", "get", "returns a NaN", ix("get", &f64::NAN.to_le_bytes()), Acc::State(s(&[&[0; 13]])), PANIC, Equal),
         c("legacy_idl", "go", "an IDL instruction", [&0x0a69e9a778bcf440u64.to_le_bytes()[..], &[0]].concat(), Acc::Payer, "Custom(102)", Refused("#[program (legacy_idl)]")),
+        c("helper_args", "paths", "6 > 5 by its module, 6 <= 10 and even by its type", ix("paths", &[]), Acc::State(n(6)), "accepted", Equal),
+        c("helper_args", "paths", "not over 5", ix("paths", &[]), Acc::State(n(4)), "Custom(2003)", Equal),
+        c("helper_args", "paths", "over Self::MOST", ix("paths", &[]), Acc::State(n(12)), "Custom(2003)", Equal),
+        c("helper_args", "paths", "Self::odd", ix("paths", &[]), Acc::State(n(7)), "Custom(2003)", Equal),
+        c("helper_names", "go", "6 > 5, where another `over` compares with 50", ix("go", &[]), Acc::State(n(6)), "accepted", Refused("over: a function whose body is not one expression")),
         c("helper_args", "go", "KEY1 == KEY2 in a helper", ix("go", &[]), Acc::State(n(1)), "Custom(2003)", Equal),
         c("instruction_discriminator", "go", "[7]", vec![7], Acc::State(n(5)), "accepted", Equal),
         c("instruction_discriminator", "hidden", "[7, 1], after [7]", vec![7, 1], Acc::State(n(5)), "accepted", Equal),

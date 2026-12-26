@@ -19,6 +19,9 @@ const RESERVED: &[&str] = &["Pubkey", "Address", "String", "Vec", "Option", "Box
 /// And those of its account and program types.
 const BUILTIN: &[&str] = &["Mint", "TokenAccount", "TokenInterface", "ProgramData", "Clock", "Rent", "System", "Token", "Token2022", "AssociatedToken", "Metadata", "Memo"];
 
+/// And its functions.
+const FUNCTIONS: &[&str] = &["get_associated_token_address", "get_associated_token_address_with_program_id"];
+
 /// Before a name the generator must not take for one it knows: it comes from a crate that is not read,
 /// or its item is not carried by the model.
 const UNREAD: &str = "another_crate";
@@ -27,7 +30,7 @@ const UNREAD: &str = "another_crate";
 const WRAPPERS: &[&str] = &["Account", "AccountInfo", "AccountLoader", "Interface", "InterfaceAccount", "LazyAccount", "Program", "Signer", "SystemAccount", "Sysvar", "UncheckedAccount"];
 
 fn reserved(name: &str) -> bool {
-    RESERVED.contains(&name) || BUILTIN.contains(&name)
+    RESERVED.contains(&name) || BUILTIN.contains(&name) || FUNCTIONS.contains(&name)
 }
 
 /// Whether the generator can take a type of this crate for the one it knows under the same name.
@@ -37,6 +40,11 @@ fn trusted(krate: &str) -> bool {
 
 fn is_id(path: &[String]) -> bool {
     path.last().is_some_and(|x| x == "ID" || x == "id")
+}
+
+/// A value the generator knows by its name: an id, or a function of `anchor-spl`.
+fn is_known(path: &[String]) -> bool {
+    is_id(path) || path.last().is_some_and(|x| FUNCTIONS.contains(&x.as_str()))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -472,21 +480,21 @@ impl Within<'_> {
         self.linker.unread.extend(full.iter().rev().take(2).cloned());
         let taken = |x: &[String]| x.iter().rev().take(2).any(|n| self.linker.items.contains(n));
         let unread = |x: &[String]| [&[UNREAD.to_string()], x].concat();
-        let id = is_id(path);
+        let (id, known) = (is_id(path), is_known(path));
         match def {
-            Some(Def::Elsewhere(p)) if id && !trusted(&p[0]) => Some(unread(&p)),
+            Some(Def::Elsewhere(p)) if known && !trusted(&p[0]) => Some(unread(&p)),
             // and `use a::B as C`, `a::ID`: the generator knows some of these by their path
             Some(Def::Elsewhere(p)) => (taken(&p) || id || p.last() != path.last()).then_some(p),
             // read, but not carried by the model
-            Some(Def::Item(c, m, _)) if c > 0 || id => {
+            Some(Def::Item(c, m, _)) if c > 0 || known => {
                 let p = [vec![self.linker.world.0[c].name.clone()], m, vec![path.last()?.clone()]].concat();
-                if id { Some(unread(&p)) } else { taken(&p).then_some(p) }
+                if known { Some(unread(&p)) } else { taken(&p).then_some(p) }
             }
             None if !["Self", "crate", "self", "super"].contains(&path[0].as_str()) && !WRAPPERS.contains(&path[path.len() - 1].as_str()) => {
                 // of `System::id()`, `System`
-                let known = if id && path.len() > 1 { &path[..path.len() - 1] } else { path };
-                let open = (id || BUILTIN.contains(&path[path.len() - 1].as_str())) && self.linker.world.open(self.c, &self.m, &mut BTreeSet::new());
-                (taken(known) || open || id && path.len() == 1).then(|| unread(path))
+                let of = if id && path.len() > 1 { &path[..path.len() - 1] } else { path };
+                let open = (known || BUILTIN.contains(&path[path.len() - 1].as_str())) && self.linker.world.open(self.c, &self.m, &mut BTreeSet::new());
+                (taken(of) || open || id && path.len() == 1).then(|| unread(path))
             }
             _ => None,
         }
@@ -518,7 +526,7 @@ impl Within<'_> {
                 return (path[path.len() - 1] != name).then(|| vec!["crate".into(), name.into()]);
             }
             // `memo::ID` of a module of the program is not the generator's
-            Some(Def::Item(c, m, i)) if world.is_new(c, &m, i) || is_id(path) => return self.linker.copy(c, &m, i).map(|x| vec![x]).or_else(|| self.apart(path, Some(Def::Item(c, m, i)))),
+            Some(Def::Item(c, m, i)) if world.is_new(c, &m, i) || is_known(path) => return self.linker.copy(c, &m, i).map(|x| vec![x]).or_else(|| self.apart(path, Some(Def::Item(c, m, i)))),
             Some(Def::Variant(c, m, i, v)) if c > 0 => return self.linker.copy(c, &m, i).map(|x| vec![x, v]),
             Some(Def::Elsewhere(p)) => return self.apart(path, Some(Def::Elsewhere(p))),
             Some(_) => return None,
@@ -529,7 +537,7 @@ impl Within<'_> {
             match world.find(self.c, &self.m, of, root, Space::Type) {
                 Some(Def::Item(c, m, i)) if c > 0 => return Some(vec![self.linker.member(c, &m, i, last), last.clone()]),
                 Some(Def::Elsewhere(p)) => return self.apart(path, Some(Def::Elsewhere([p, vec![last.clone()]].concat()))),
-                Some(Def::Item(..)) if is_id(path) => return Some(vec!["crate".into(), of[of.len() - 1].clone(), last.clone()]),
+                Some(Def::Item(..)) if is_known(path) => return Some(vec!["crate".into(), of[of.len() - 1].clone(), last.clone()]),
                 Some(_) => return None,
                 None => {}
             }
@@ -914,7 +922,7 @@ pub fn link(dir: &Path, lib: &Path, features: &BTreeSet<String>, root_of: &dyn F
             _ => None,
         }).map(|x| x.to_string()));
     }
-    let mut taken: BTreeSet<String> = RESERVED.iter().chain(BUILTIN).map(|x| x.to_string()).chain(own_items.iter().cloned()).collect();
+    let mut taken: BTreeSet<String> = RESERVED.iter().chain(BUILTIN).chain(FUNCTIONS).map(|x| x.to_string()).chain(own_items.iter().cloned()).collect();
     for (c, m, module) in world.0.iter().enumerate().flat_map(|(c, x)| x.modules.iter().map(move |(m, x)| (c, m, x))) {
         let elsewhere = |u: &&Use| matches!(world.find(c, m, &u.path, u.root, Space::Type), Some(Def::Elsewhere(_)));
         taken.extend(module.uses.iter().filter(elsewhere).filter_map(|u| u.name.clone()));
@@ -1144,6 +1152,23 @@ mod tests {
                 "pub use apart::*;",
                 &format!("{} const A: Pubkey = {a}memo::ID; #[derive(Accounts)] pub struct P {{ a: Program<{a}Memo> }}", if glob == "common" { String::new() } else { format!("use {glob}::*;") }),
             );
+        }
+    }
+
+    #[test]
+    fn a_function_the_generator_knows_is_of_anchor_spl() {
+        let call = |f: &str| format!("fn b(a: Pubkey) -> Pubkey {{ {f}(a, a) }}");
+        let ata = "get_associated_token_address";
+        // of anchor-spl; of a crate that is not read; of the program, with a body the model carries or not
+        for (uses, found, more) in [
+            (format!("use anchor_spl::associated_token::{ata};"), ata.into(), ""),
+            (format!("use apart::{ata};"), format!("another_crate::apart::{ata}"), ""),
+            ("use apart::*;".into(), format!("another_crate::{ata}"), ""),
+            (format!("mod own {{ pub fn {ata}(a: Pubkey, b: Pubkey) -> Pubkey {{ b }} }}"), format!("own_{ata}"), "pub mod s2l_other_crates { pub fn own_get_associated_token_address(a: Pubkey, b: Pubkey) -> Pubkey { b } }"),
+            (format!("mod own {{ pub fn {ata}(a: Pubkey, b: Pubkey) -> Pubkey {{ let c = b; c }} }}"), format!("another_crate::p::own::{ata}"), ""),
+        ] {
+            let called = if uses.starts_with("mod") { format!("own::{ata}") } else { ata.to_string() };
+            becomes(&format!("{uses} {}", call(&called)), "", &format!("{uses} {} {more}", call(&found)));
         }
     }
 

@@ -145,6 +145,8 @@ KNOWN_IDS = {
     "vote": "Vote111111111111111111111111111111111111111",
     "solana_instructions_sysvar": "Sysvar1nstructions1111111111111111111111111",
 }
+# anchor-spl's functions that give the address of an associated token account, with their number of arguments
+ATA_FNS = {"get_associated_token_address": 2, "get_associated_token_address_with_program_id": 3}
 # …when a longer path starts with one of these crates, or with a module of theirs that a glob brings
 KNOWN_CRATES = re.compile(r"(anchor_(lang|spl)|solana_\w+|spl_\w+|mpl_token_metadata|sysvar|token|token_2022|token_interface|associated_token|metadata|address_lookup_table)$")
 
@@ -1783,8 +1785,18 @@ class Gen:
                     x = Num(x, ty, x.lo, x.hi)
                 return x, kd
             raise Unsupported(f"name {name}")
+        if k == "un" and e[1] == "*":  # of a reference
+            x, kd = self.lower(e[2], env, pre, want)
+            if kd not in ("key", "u64", "wide", "bool"):
+                raise Unsupported(f"expression {e}")
+            return x, kd
         if k == "field":
             base, f = e[1], e[2]
+            if base[0] == "fn" and f in ("0", "1"):
+                x, kd = self.lower(base, env, pre)
+                if kd != "pda":
+                    raise Unsupported(f"field {f}")
+                return x[int(f)], ("key", "u64")[int(f)]
             if base[0] == "path" and len(base[1]) == 1 and base[1][0] in env["optional"]:
                 raise Unsupported(f"field {f} of the optional account {base[1][0]}")
             if base[0] == "call" and base[2] == "to_account_info":
@@ -1918,15 +1930,30 @@ class Gen:
             name = "::".join(e[1])
             if e[1][-1] == "id" and not e[2] and (len(e[1]) == 1 or "::".join(e[1][-2:]) not in self.m.get("fns", {})):
                 return self.key_on_stack(name + "()", pre), "key"
-            for n in (name, "::".join(e[1][-2:]), e[1][-1]):
-                if n in (self.m.get("ambiguous") or {}):
-                    raise Unsupported(f"{n}: {self.m['ambiguous'][n]}")
-            f = self.m.get("fns", {}).get(name) or self.m.get("fns", {}).get("::".join(e[1][-2:]))
+            # keyed by its name, whatever its module; by its type and its name
+            of, mods = [x for x in e[1][:-1] if x not in ("crate", "self", "super")], self.m.get("modules")
+            bare = all(not x[:1].isupper() and (mods is None or x in mods) for x in of)
+            key = e[1][-1] if bare else "::".join(e[1][-2:])
+            if key in (self.m.get("ambiguous") or {}):
+                raise Unsupported(f"{key}: {self.m['ambiguous'][key]}")
+            f = self.m.get("fns", {}).get(key)
+            if not f and e[1][-2:] == ["Pubkey", "find_program_address"] and len(e[2]) == 2:
+                return self.find_address(*e[2], env, pre), "pda"
+            if not f and e[1][-1] in ATA_FNS and len(e[2]) == ATA_FNS[e[1][-1]] and e[1][0] not in ("crate", "another_crate"):
+                keys = [self.lower(x, env, pre) for x in e[2]]
+                if any(kd != "key" for _, kd in keys):
+                    raise Unsupported(f"call {name} of {[kd for _, kd in keys]}")
+                if len(keys) == 2:
+                    keys.append((self.key_on_stack("token::ID", pre), "key"))
+                v = fresh("ata", pre)
+                pre += [f"  let {v} ← stackAlloc 32", f"  ataAddress {' '.join(x for x, _ in keys)} {v}"]
+                return v, "key"
             if f and len(f["params"]) == len(e[2]):
                 sub = dict(env.get("subst", {}))
                 for prm, arg in zip(f["params"], e[2]):
                     sub[prm] = self.lower(arg, env, pre)
-                return self.lower(Parser(f["body"]).parse(), {**env, "subst": sub}, pre, want)
+                body = f["body"] if bare else re.sub(r"\bSelf\b", of[-1], f["body"])
+                return self.lower(Parser(body).parse(), {**env, "subst": sub}, pre, want)
             raise Unsupported(f"call {name}")
         if k == "arr" and len(e[1]) == 1:
             x, kd = self.lower(e[1][0], env, pre)
@@ -1975,7 +2002,7 @@ class Gen:
             op = e[1]
             a, ka = self.lower(e[2], env, pre)
             b, kb = self.lower(e[3], env, pre)
-            if op in ("==", "!=") and "key" in (ka, kb):
+            if op in ("==", "!=") and "key" in (ka, kb) and {ka, kb} <= {"key", "acct"}:
                 if ka == "acct":
                     a = f"(AccountView.keyPtr {a})"
                 if kb == "acct":
@@ -2168,15 +2195,32 @@ class Gen:
             return num_cell(f"(← loadU64 ctx {off})", ty[1]), "u64"
         raise Unsupported(f"argument {name}")
 
+    def find_address(self, seeds, program, env, pre):
+        """`Pubkey::find_program_address(&[..], &program)`: a pointer to the address, and the bump."""
+        while seeds[0] == "un" and seeds[1] == "&":
+            seeds = seeds[2]
+        if seeds[0] != "arr":
+            raise Unsupported("find_program_address of seeds that are not in a list")
+        parts, (prog, kd) = [self.seed_of(x, env, pre) for x in seeds[1]], self.lower(program, env, pre)
+        if kd != "key":
+            raise Unsupported(f"find_program_address for a program of kind {kd}")
+        sd, b, n = fresh("sd", pre), fresh("bump", pre), 16 * len(parts)
+        pre += [f"  let {sd} ← stackAlloc {n + 32}", *(f"  seedAt {sd} {i} {p} {ln}" for i, (p, ln) in enumerate(parts)),
+                f"  let {b} ← findPda {sd} {len(parts)} {prog} ({sd} + {n})"]
+        return f"({sd} + {n})", Num(f"{b}.toUInt64", "u8")
+
     def as_seed(self, s, env, pre):
-        x, kd = self.lower(Parser(s).parse(), env, pre)
+        return self.seed_of(Parser(s).parse(), env, pre)
+
+    def seed_of(self, e, env, pre):
+        x, kd = self.lower(e, env, pre)
         if kd == "key":
             return x, "32"
         if kd == "acct":
             return f"(AccountView.keyPtr {x})", "32"
         if kd == "bytes":
             return x
-        raise Unsupported(f"seed {s}")
+        raise Unsupported(f"seed {e} of kind {kd}")
 
     # --- `msg!` texts ---
     def msg_literals(self):

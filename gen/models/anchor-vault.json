@@ -327,6 +327,11 @@
   },
   "consts": {},
   "fns": {},
+  "ambiguous": {
+    "deposit": "a function whose body is not one expression",
+    "initialize": "a function whose body is not one expression",
+    "withdraw": "a function whose body is not one expression"
+  },
   "modules": [
     "anchor_vault"
   ],

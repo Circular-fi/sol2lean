@@ -136,6 +136,9 @@
     }
   },
   "fns": {},
+  "ambiguous": {
+    "set_favorites": "a function whose body is not one expression"
+  },
   "modules": [
     "favorites"
   ],
