@@ -63,6 +63,22 @@ fn is_known(path: &[String]) -> bool {
     is_id(path) || sysvar || path.last().is_some_and(|x| FUNCTIONS.contains(&x.as_str()))
 }
 
+/// What the generator knows by its whole path: a hash, a discriminator or a size of SPL's interfaces.
+fn is_told(path: &[String]) -> bool {
+    is_hash(path) || path[0].starts_with("spl_") && matches!(path, [.., of, last] if last == "SPL_DISCRIMINATOR_SLICE" || of == "ExtraAccountMetaList" && last == "size_of")
+}
+
+/// The integer that a name of Solana's clock stands for: `anchor_lang::solana_program::clock::Slot`.
+fn clock_number(path: &[String]) -> Option<syn::Type> {
+    let [krate, .., of, name] = path else { return None };
+    match name.as_str() {
+        _ if !trusted(krate) || of != "clock" && of != "solana_clock" => None,
+        "Slot" | "Epoch" => Some(syn::parse_quote!(u64)),
+        "UnixTimestamp" => Some(syn::parse_quote!(i64)),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Space {
     Type,
@@ -711,7 +727,7 @@ impl Within<'_> {
         match def {
             Some(Def::Elsewhere(p)) if known && !trusted(&p[0]) => Some(unread(&p)),
             // and `use a::B as C`, `a::ID`: the generator knows some of these by their path
-            Some(Def::Elsewhere(p)) => (taken(&p) || id || is_hash(&p) || p.last() != path.last()).then_some(p),
+            Some(Def::Elsewhere(p)) => (taken(&p) || id || is_told(&p) || p.last() != path.last()).then_some(p),
             // read, but not carried by the model
             Some(Def::Item(c, m, _)) if c > 0 || known => {
                 let p = [vec![self.linker.world.0[c].name.clone()], m, vec![path.last()?.clone()]].concat();
@@ -828,7 +844,7 @@ impl Within<'_> {
                 a.meta = syn::parse_quote!(instruction(#args));
                 continue;
             }
-            let keyed = has(std::slice::from_ref(a), &["account", "event", "error_code"]);
+            let keyed = has(std::slice::from_ref(a), &["account", "event", "error_code", "instruction"]);
             if let (true, syn::Meta::List(l)) = (keyed || has(std::slice::from_ref(a), &["max_len"]), &mut a.meta) {
                 l.tokens = self.tokens(std::mem::take(&mut l.tokens), keyed);
             }
@@ -924,7 +940,11 @@ impl Within<'_> {
     fn alias(&mut self, t: &mut syn::Type) -> bool {
         let syn::Type::Path(syn::TypePath { qself: None, path }) = &t else { return false };
         let world = self.linker.world.clone();
-        let Some(Def::Item(c, m, i)) = world.find(self.c, &self.m, &names(path), path.leading_colon.is_some(), Space::Type) else { return false };
+        let (c, m, i) = match world.find(self.c, &self.m, &names(path), path.leading_colon.is_some(), Space::Type) {
+            Some(Def::Item(c, m, i)) => (c, m, i),
+            Some(Def::Elsewhere(p)) => return clock_number(&p).map(|to| *t = to).is_some(),
+            _ => return false,
+        };
         let syn::Item::Type(alias) = world.item(c, &m, i) else { return false };
         if !alias.generics.params.is_empty() || has(&alias.attrs, &["cfg"]) {
             return false;
@@ -935,8 +955,8 @@ impl Within<'_> {
         true
     }
 
-    /// The path of an item of the program that `use` gives another name (`a::X` for `use a::X as Y`), or of a
-    /// constant or a function whose name is not the only one of the program.
+    /// The path of an item of the program that `use` gives another name (`a::X` for `use a::X as Y`), to it or
+    /// to its module, or of a constant or a function whose name is not the only one of the program.
     fn renamed(&self, path: &[String], m: &Names, item: &syn::Item) -> Option<Names> {
         let name = match item {
             syn::Item::Struct(x) => &x.ident,
@@ -947,7 +967,9 @@ impl Within<'_> {
         };
         let same = |i: &&syn::Item| matches!(i, syn::Item::Const(syn::ItemConst { ident, .. }) | syn::Item::Fn(syn::ItemFn { sig: syn::Signature { ident, .. }, .. }) if ident == name);
         let several = matches!(item, syn::Item::Const(_) | syn::Item::Fn(_)) && self.linker.world.0[0].modules.values().flat_map(|x| x.items.iter().filter(same)).nth(1).is_some();
-        (several || path[path.len() - 1] != name.to_string()).then(|| [&["crate".to_string()], &m[..], &[name.to_string()]].concat())
+        let module = |x: &String| ["crate", "self", "super"].contains(&x.as_str()) || self.linker.world.0[0].modules.keys().any(|m| m.contains(x));
+        let through = path.len() > 1 && !module(&path[0]);
+        (several || through || path[path.len() - 1] != name.to_string()).then(|| [&["crate".to_string()], &m[..], &[name.to_string()]].concat())
     }
 }
 
@@ -1536,6 +1558,29 @@ mod tests {
         of("use anchor_lang::solana_program::{self, keccak};", "solana_program::hash::hash", "anchor_lang::solana_program::hash::hash");
         of("use anchor_lang::solana_program::keccak as sha; mod hash {}", "sha::hash", "anchor_lang::solana_program::keccak::hash");
         of("mod solana { pub fn hash(a: &[u8]) -> Hash { H } } use solana::hash;", "hash", "hash");
+    }
+
+    #[test]
+    fn names_of_solana_and_spl_say_what_they_are() {
+        // an integer of the clock, unless the name is the program's or an unread crate's
+        for (lib, found) in [
+            ("use anchor_lang::solana_program::clock::{Slot, UnixTimestamp as At}; #[account] struct S { a: Slot, b: Option<At> }", "u64, b: Option<i64>"),
+            ("use anchor_lang::solana_program::clock; #[account] struct S { a: clock::Epoch, b: clock::Clock }", "u64, b: clock::Clock"),
+            ("mod own { pub struct Slot; } use own::Slot; #[account] struct S { a: Slot, b: u8 }", "Slot, b: u8"),
+            ("use apart::clock::Slot; #[account] struct S { a: Slot, b: u8 }", "Slot, b: u8"),
+        ] {
+            let at = lib.find("{ a: ").unwrap() + 5;
+            becomes(lib, "", &format!("{}{found} }}", &lib[..at]));
+        }
+        // the discriminator of an instruction: its whole path
+        let of = |uses: &str, found: &str| {
+            let program = |disc: &str| format!("{uses} #[program] mod x {{ use super::*; #[instruction(discriminator = {disc})] pub fn go(ctx: Context<A>) -> Result<()> {{ Ok(()) }} }}");
+            becomes(&program("Go::SPL_DISCRIMINATOR_SLICE"), "pub struct Went; impl Went { pub const SPL_DISCRIMINATOR_SLICE: u8 = 1; }", &program(found))
+        };
+        of("use anchor_spl::token::Go;", "Go::SPL_DISCRIMINATOR_SLICE");
+        of("struct Go; impl Go { const SPL_DISCRIMINATOR_SLICE: u8 = 1; }", "Go::SPL_DISCRIMINATOR_SLICE");
+        // a module that has another name here
+        becomes("use crate::a as b; mod a { #[account] pub struct S { n: u64 } pub const N: u64 = 1; } const M: u64 = b::N + a::N; struct P { s: u8 }", "", "use crate::a as b; mod a { #[account] pub struct S { n: u64 } pub const N: u64 = 1; } const M: u64 = crate::a::N + a::N; struct P { s: u8 }");
     }
 
     #[test]

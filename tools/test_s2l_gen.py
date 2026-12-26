@@ -320,12 +320,25 @@ class Refusals(unittest.TestCase):
         names = re.findall(r"let (kc\d+) ←", "\n".join(pre))
         self.assertEqual((len(names), len(set(names))), (3, 3))
 
+    def test_size_of_extra_metas(self):
+        call = "spl_tlv_account_resolution::state::ExtraAccountMetaList::size_of"
+        for get in ("?", ".unwrap()"):
+            self.assertIn("== 86", lower(f"s.n == {call}(N as usize){get} as u64", consts={"N": {"ty": "u8", "expr": "2"}}))
+        self.refused("constant", lower, f"s.n == {call}(s.n as usize)? as u64")
+        self.refused("call ExtraAccountMetaList::size_of", lower, "s.n == ExtraAccountMetaList::size_of(2)? as u64")
+
     def test_types_of_other_crates(self):
         m = {"types": [{"name": "Pool", "fields": [{"name": "x", "ty": "Vec < amm :: Config >"}]}], "modules": ["state"], "accounts": {},
              "instructions": [{"args": [{"name": "a", "ty": "Option < state :: Pool >"}]}]}
         self.assertEqual(strip_paths(m)["instructions"][0]["args"][0]["ty"], "Option < Pool >")
         m["types"][0]["fields"][0]["ty"] = "Vec < amm :: state :: Pool >"
         self.refused("amm::state::Pool of another crate", strip_paths, m)
+        # SPL's mint, in the accounts of an instruction and in a program that has accounts `Mint`; accounts of another crate
+        m["types"], field = [], lambda kind: {"name": "m", "kind": kind, "inner": "anchor_spl :: token :: Mint"}
+        m["accounts"] = {"Mint": {"fields": [field("Account")]}}
+        self.assertEqual(strip_paths(m)["accounts"]["Mint"]["fields"][0]["inner"], "Mint")
+        m["accounts"]["Mint"]["fields"] = [field("Composite")]
+        self.refused("anchor_spl::token::Mint of another crate", strip_paths, m)
 
     def test_accounts_of_another_program(self):
         theirs = "SharedSharedSharedSharedSharedSharedSharedS"

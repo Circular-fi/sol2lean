@@ -285,14 +285,17 @@ fn external_imports(tree: &syn::UseTree, prefix: &str, modules: &BTreeSet<String
 }
 
 /// Refuse a type of another crate when this one declares a type of the same name: the model names
-/// types by their last segment.
-fn not_ours(tp: &syn::TypePath, own: &BTreeSet<String>, external: &BTreeMap<String, String>, modules: &BTreeSet<String>) -> anyhow::Result<()> {
+/// types by their last segment. `all`, that the model has or not: a type of the program that has the name of SPL's.
+fn not_ours(tp: &syn::TypePath, own: &BTreeSet<String>, all: &BTreeSet<String>, external: &BTreeMap<String, String>, modules: &BTreeSet<String>) -> anyhow::Result<()> {
     let segs: Vec<String> = tp.path.segments.iter().map(|x| x.ident.to_string()).collect();
     let path = match segs.as_slice() {
         [name] => external.get(name).cloned(),
         [root, ..] => (tp.path.leading_colon.is_some() || !["crate", "self", "super"].contains(&root.as_str()) && !modules.contains(root)).then(|| segs.join("::")),
         [] => None,
     };
+    if let (None, Some(name)) = (&path, segs.last().filter(|n| ["Mint", "TokenAccount", "ProgramData"].contains(&n.as_str()) && all.contains(*n))) {
+        anyhow::bail!("account type `{name}` of the program has the name of one that the generator knows");
+    }
     if let Some(path) = path.filter(|p| p.rsplit("::").next().is_some_and(|n| own.contains(n))) {
         anyhow::bail!("type `{path}` of another crate has the name of one of this crate's");
     }
@@ -582,7 +585,11 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
             }
         }
     }
-    let own = ctx.structs().map(|x| x.ident.to_string()).chain(ctx.enums().map(|x| x.ident.to_string())).collect::<BTreeSet<_>>();
+    // the types that the model names
+    let modelled = |attrs: &[syn::Attribute]| borsh(attrs) || ["account", "event", "zero_copy"].iter().any(|n| has_attr(attrs, n));
+    let enums = || ctx.enums().map(|x| x.ident.to_string());
+    let own = ctx.structs().filter(|x| modelled(&x.attrs)).map(|x| x.ident.to_string()).chain(enums()).collect::<BTreeSet<_>>();
+    let all = ctx.structs().map(|x| x.ident.to_string()).chain(enums()).collect::<BTreeSet<_>>();
     for st in ctx.structs() {
         if derives(&st.attrs, "Accounts") {
             known_attrs(&format!("accounts struct `{}`", st.ident), &st.attrs, known::ACCOUNTS)?;
@@ -592,7 +599,7 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
             known_fields(&st.ident.to_string(), &st.fields, known::ACCOUNTS_FIELD)?;
             let acc = a::parser::accounts::parse(st).map_err(|e| anyhow::anyhow!("{}: {e}", st.ident))?;
             for tp in acc.fields.iter().filter_map(account_type) {
-                not_ours(tp, &own, &external, &m.modules)?;
+                not_ours(tp, &own, &all, &external, &m.modules)?;
             }
             let ix_args = st
                 .attrs
@@ -751,6 +758,11 @@ mod tests {
             ("other", "amm::state::Vault", "use amm::state::Config;"),
         ] {
             assert!(of(name, &format!("pub a: Account<'info, {ty}>"), extra).is_ok(), "{name}");
+        }
+        // SPL's next to one that no account can be, and the program's where SPL's is meant
+        assert!(of("spl", "pub a: Account<'info, anchor_spl::token::Mint>", "pub struct Mint { n: u64 }").is_ok());
+        for (name, extra) in [("own_reader", "pub struct Mint { n: u64 } impl AccountDeserialize for Mint {}"), ("own_account", "#[account] pub struct Mint { n: u64 }")] {
+            assert!(of(name, "pub a: Account<'info, Mint>", extra).err().unwrap().contains("`Mint` of the program has the name of one that the generator knows"));
         }
     }
 

@@ -1892,6 +1892,43 @@ fn argument_cases() -> Vec<Case> {
     out
 }
 
+/// known_names: names of Solana's and SPL's crates, next to items of the program that have the same.
+fn known_cases() -> Vec<Case> {
+    let hook = |name: &str| disc("spl-transfer-hook-interface", name);
+    let seen = |slot: u64, at: i64| [&disc("account", "Seen")[..], &slot.to_le_bytes(), &at.to_le_bytes(), &[7; 8]].concat();
+    let (spl, amount) = (TOKEN.parse::<Address>().unwrap(), 5u64.to_le_bytes());
+    let mint = |decimals: u8| [&[0; 44][..], &[decimals, 1], &[0; 36]].concat();
+    let token = |amount: u64| [&[3; 64][..], &amount.to_le_bytes(), &[0; 36], &[1], &[0; 56]].concat();
+    let of = |owner: Address, data: Vec<u8>| One::Owned(owner, Address::new_unique(), data);
+    let right = || One::State(seen(41, -1));
+    [
+        ("hook", "SPL's discriminator", [&hook("execute")[..], &amount].concat(), right(), "accepted"),
+        ("hook", "7 bytes of the amount", [&hook("execute")[..], &amount[1..]].concat(), right(), "Custom(102)"),
+        ("hook", "Anchor's discriminator", [&disc("global", "hook")[..], &amount].concat(), right(), "Custom(101)"),
+        ("start", "SPL's discriminator", hook("initialize-extra-account-metas"), right(), "accepted"),
+        ("start", "Anchor's discriminator", disc("global", "start"), right(), "Custom(101)"),
+        ("update", "SPL's discriminator", hook("update-extra-account-metas"), right(), "accepted"),
+        ("update", "slot 40", hook("update-extra-account-metas"), One::State(seen(40, -1)), "Custom(6000)"),
+        ("update", "a slot above 2^63", hook("update-extra-account-metas"), One::State(seen(1 << 63, -1)), "accepted"),
+        ("update", "time 0", hook("update-extra-account-metas"), One::State(seen(41, 0)), "Custom(6001)"),
+        ("update", "one byte more", hook("update-extra-account-metas"), One::State([seen(41, -1), vec![0]].concat()), "Custom(6002)"),
+        ("mint", "a mint", disc("global", "mint"), of(spl, mint(6)), "accepted"),
+        ("mint", "other decimals", disc("global", "mint"), of(spl, mint(9)), "Custom(6003)"),
+        ("mint", "a token account", disc("global", "mint"), of(spl, token(6)), "InvalidAccountData"),
+        ("mint", "of the program", disc("global", "mint"), of(PID.parse().unwrap(), mint(6)), "Custom(3007)"),
+        ("token", "a token account", disc("global", "token"), of(spl, token(6)), "accepted"),
+        ("token", "another amount", disc("global", "token"), of(spl, token(5)), "Custom(6004)"),
+        ("token", "a mint", disc("global", "token"), of(spl, mint(6)), "InvalidAccountData"),
+    ]
+    .map(|(ix, what, data, acc, anchor)| (ix, what, data, vec![acc], anchor))
+    .into_iter()
+    .chain([(86, 16, "accepted"), (85, 16, "Custom(2003)"), (86, 51, "Custom(2003)")].map(|(list, none, anchor)| {
+        ("sizes", "two metas and none", disc("global", "sizes"), [list, none].map(|n| of(PID.parse().unwrap(), vec![1; n])).to_vec(), anchor)
+    }))
+    .map(|(ix, what, data, acc, anchor)| Case { krate: "known_names", ix, what, data, acc: Acc::Several(acc), anchor, expect: Equal })
+    .collect()
+}
+
 /// hashes, hashes_032: SHA-256 and Keccak-256 of Solana's crates.
 fn hash_cases() -> Vec<Case> {
     let sha = |x: &[&[u8]]| -> [u8; 32] { Sha256::digest(x.concat()).into() };
@@ -1948,7 +1985,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).chain(known_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

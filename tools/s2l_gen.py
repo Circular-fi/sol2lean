@@ -358,6 +358,12 @@ SOLANA_CONSTS = {n: {"ty": ty, "expr": str(v)} for n, ty, v in (
     ("PUBKEY_BYTES", "usize", 32), ("SECP256K1_PUBLIC_KEY_LENGTH", "usize", 64), ("SECP256K1_SIGNATURE_LENGTH", "usize", 64))}
 
 
+# `T::SPL_DISCRIMINATOR_SLICE` of `spl_transfer_hook_interface::instruction`: the start of the hash of a name
+SPL_DISCRIMINATORS = {t: {"ty": "&[u8]", "expr": str([*hashlib.sha256(b"spl-transfer-hook-interface:" + name).digest()[:8]])} for t, name in (
+    ("ExecuteInstruction", b"execute"), ("InitializeExtraAccountMetaListInstruction", b"initialize-extra-account-metas"),
+    ("UpdateExtraAccountMetaListInstruction", b"update-extra-account-metas"))}
+
+
 def is_event_authority(expr):
     return re.sub(r"\s|^crate\s*::", "", expr) == "EVENT_AUTHORITY_AND_BUMP.0"
 
@@ -382,15 +388,18 @@ def type_fields(model):
     return [f for t in model["types"] for f in (t.get("fields") or []) + [x for _, fs in t.get("variants") or [] for x in fs]]
 
 
-def retype(model, f):
-    """A copy of the model where `f` rewrote every type: arguments, results, fields, account inners."""
+def retype(model, f, account=None):
+    """A copy of the model where `f` rewrote every type: arguments, results, fields, account inners (`account`:
+    for those that are not accounts structs)."""
     m = json.loads(json.dumps(model))
     args = [a for ix in m["instructions"] for a in ix["args"]] + [a for st in m["accounts"].values() for a in st.get("ix_args") or []]
     for x in args + type_fields(m):
         x["ty"] = f(x["ty"])
-    for x, k in [(ix, "returns") for ix in m["instructions"]] + [(x, "inner") for st in m["accounts"].values() for x in st["fields"]]:
-        if x.get(k):
-            x[k] = f(x[k])
+    for ix in m["instructions"]:
+        if ix.get("returns"):
+            ix["returns"] = f(ix["returns"])
+    for x in [x for st in m["accounts"].values() for x in st["fields"] if x.get("inner")]:
+        x["inner"] = (f if x["kind"] == "Composite" else account or f)(x["inner"])
     return m
 
 
@@ -399,16 +408,16 @@ def strip_paths(model):
     `use crate::structs as Structs`), `crate::state::Vault` → the last segment. Types of one crate
     are unique by name. Only types are rewritten (arguments, record fields, account inners), never
     constraint or constant expressions."""
-    own, ours = {*model["accounts"], *(t["name"] for t in model["types"])}, {"crate", "self", "super", *(model.get("modules") or [])}
+    types, ours = {t["name"] for t in model["types"]}, {"crate", "self", "super", *(model.get("modules") or [])}
 
-    def strip(ty):
+    def strip(ty, own={*model["accounts"], *types}):
         for x in PATH_PREFIX.finditer(ty) if model.get("modules") is not None else ():
             path, name = re.sub(r"\s", "", x.group(0)), re.match(r"\w+", ty[x.end():]).group(0)
             if name in own and path.split("::")[0] not in ours:
                 raise Unsupported(f"type {path}{name} of another crate has the name of one of this crate's")
         return PATH_PREFIX.sub("", ty)
 
-    return retype(model, strip)
+    return retype(model, strip, lambda ty: strip(ty, types))  # `Account<anchor_spl::token::Mint>` next to accounts `Mint`
 
 
 def merge_idl(model):
@@ -1372,6 +1381,8 @@ class Gen:
                 raise Unsupported(f"{name} (a constant of a primitive type)")
             if not path[-2][:1].isupper() and (mods is None or path[-2] in mods):
                 name = path[-1]
+        if path[:-2] == ["spl_transfer_hook_interface", "instruction"] and path[-1] == "SPL_DISCRIMINATOR_SLICE" and path[-2] in SPL_DISCRIMINATORS:
+            return SPL_DISCRIMINATORS[path[-2]]
         given = SOLANA_CONSTS.get(path[-1])
         if given and len(path) > 1 and re.match(r"solana_\w+$|anchor_lang$", path[0]) and path[0] not in (self.m.get("modules") or []):
             return given
@@ -2447,8 +2458,9 @@ class Gen:
             return self.arith("-", int_num(0, x.ty), x, pre), "u64"
         if k == "path":
             p = e[1]
-            if len(p) == 2 and p[1] == "INIT_SPACE" and p[0] in self.T.defs and self.T.defs[p[0]].get("init_space"):
-                n = self.T.init_space(("named", p[0]))
+            within = {"crate", "self", "super", *(self.m.get("modules") or [])}
+            if len(p) > 1 and p[-1] == "INIT_SPACE" and {*p[:-2]} <= within and self.T.defs.get(p[-2], {}).get("init_space"):
+                n = self.T.init_space(("named", p[-2]))
                 return Num(n, "usize", n, n), "u64"
             if p[-1] == "None" and p[:-1][-1:] in ([], ["Option"], ["COption"]):
                 return None, "none"
@@ -2655,6 +2667,8 @@ class Gen:
                 return (v, str(w)), "bytes"
             if meth in ("is_some", "is_none", "unwrap"):
                 x, kd = self.lower(base, env, pre)
+                if kd == "ok" and meth == "unwrap":
+                    return x
                 if kd == "optacct" and meth != "unwrap":
                     return f"({x} {'!=' if meth == 'is_some' else '=='} 0)", "bool"
                 if kd == "opt":
@@ -2740,6 +2754,9 @@ class Gen:
                 return self.find_address(*e[2], env, pre), "pda"
             if not f and (algorithm := hash_of(e[1])) and len(e[2]) == 1:
                 return self.hashed(algorithm, e[1][-1] == "hashv", e[2][0], env, pre), "bytes"
+            if not f and e[1][0] == "spl_tlv_account_resolution" and e[1][-2:] == ["ExtraAccountMetaList", "size_of"] and len(e[2]) == 1:
+                n = 16 + 35 * self.const_int(e[2][0])  # a discriminator and two lengths, then the metas
+                return (Num(n, "usize", n, n), "u64"), "ok"
             if not f and e[1][-1] in ATA_FNS and len(e[2]) == ATA_FNS[e[1][-1]] and e[1][0] not in ("crate", "another_crate"):
                 keys = [self.lower(x, env, pre) for x in e[2]]
                 if any(kd != "key" for _, kd in keys):

@@ -1813,6 +1813,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "known_names"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 1.2.2",
+ "anchor-spl 1.2.2",
+ "spl-discriminator 0.4.1",
+ "spl-tlv-account-resolution",
+ "spl-transfer-hook-interface",
+]
+
+[[package]]
 name = "known_programs"
 version = "0.1.0"
 dependencies = [

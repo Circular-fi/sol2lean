@@ -38,6 +38,7 @@ members = [
     "instruction_discriminator",
     "instruction_names",
     "key_field",
+    "known_names",
     "known_programs",
     "legacy_idl",
     "module_consts",
