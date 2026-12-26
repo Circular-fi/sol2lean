@@ -25,6 +25,9 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           rustup toolchain install stable --profile minimal
           python3 -m pip install --user cryptography
+          # the evaluator's sandbox; Ubuntu 24.04 denies it the user namespaces it needs
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Cache Lean builds
         uses: actions/cache@v4
@@ -64,6 +67,15 @@ jobs:
 
       - name: Generator cases (each construct translated, refused, or a known gap)
         run: scripts/gen-cases.sh
+
+      - name: Evaluator (what it refuses, its sandbox, its verdict on whole workspaces)
+        run: python3 -I tools/test_evaluate.py
+
+      - name: The agents' ports of the blind trials (whole history, variants, explorer)
+        run: scripts/blind-ports.sh
+
+      - name: The explorer finds the bugs put into three of them
+        run: scripts/explore-mutants.sh
 
       - name: Keccak syscall against Rust
         run: |

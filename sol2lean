@@ -16,9 +16,11 @@ deployed ELF on its whole mainnet history.
                                          --recent cached: the snapshots already fetched, free)
   sol2lean check <name> [--backend circular [--recent N]]
                                          compile ports/Gen/<Module>/Handlers.lean and compare the
-                                         program with the deployed ELF (history, variants, final state;
-                                         or the recent transactions on their exact state)
-  sol2lean evaluate <name> [K]           evaluate K agent workspaces (integrity, fresh re-check)
+                                         program with the deployed ELF (history, variants, final state,
+                                         then calls the history never made; or the recent transactions
+                                         on their exact state)
+  sol2lean evaluate <name> [K]           evaluate K agent workspaces (integrity, fresh re-check in a
+                                         sandbox, explorer); exit 1 unless all pass
   sol2lean verify [--online]             what the results rest on (scripts/verify.sh)
 
 The workflow and its limits: README.md and docs/blind/REPORT.md. Captures use $RPC_URL, else the
@@ -129,6 +131,7 @@ def main():
             run("scripts/blind.sh", "circular", rest[0], "check", opt(rest, "--recent", "20"))
         else:
             run("scripts/blind.sh", "check", rest[0])
+            run("scripts/blind.sh", "explore", rest[0])
     elif cmd == "evaluate" and rest:
         run("scripts/blind.sh", "evaluate", rest[0], rest[1] if len(rest) > 1 else "3")
     elif cmd == "verify":
