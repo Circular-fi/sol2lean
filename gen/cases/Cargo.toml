@@ -11,6 +11,7 @@ members = [
     "cfg_items",
     "checked_arith",
     "custom_interface",
+    "data_enums",
     "double_realloc",
     "empty_elements",
     "error_enums",

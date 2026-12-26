@@ -1,7 +1,7 @@
 //! What the generator does with each construct of `gen/cases`: the same transaction on the ELF
 //! Anchor builds (A, `gen/cases/elf`) and on the generated program (B). Build side B first:
 //!   scripts/gen-cases.sh
-//! Compared: the result, the instruction the dispatch logs, the data of the CPIs, the return data,
+//! Compared: the result, the instruction the dispatch logs, the events, the data of the CPIs, the return data,
 //! and the accounts afterwards.
 //! A construct is translated (`Equal`), or refused: by an `Unsupported` or as a hole (`Refused`).
 //! `Gap` is a construct the generator still gets wrong without saying so. Any change of a case,
@@ -94,8 +94,8 @@ fn payer() -> Keypair {
     Keypair::new_from_array([7; 32])
 }
 
-/// The result, and what else must not differ: the `Instruction: …` log, the data of the CPIs, the
-/// return data, the accounts afterwards.
+/// The result, and what else must not differ: the `Instruction: …` log, the events, the data of the
+/// CPIs, the return data, the accounts afterwards.
 fn run(elf: &[u8], c: &Case) -> (String, Value) {
     let pid = Address::from_str(PID).unwrap();
     let mut svm = LiteSVM::new();
@@ -173,8 +173,9 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
     };
     let cpis: Vec<_> = meta.inner_instructions.iter().flatten().map(|i| i.instruction.data.clone()).collect();
     let ran = meta.logs.iter().find(|l| l.starts_with("Program log: Instruction: "));
+    let events: Vec<_> = meta.logs.iter().filter(|l| l.starts_with("Program data: ")).collect();
     let after: Vec<_> = keys.iter().map(|k| svm.get_account(k).map(|a| (a.lamports, a.owner.to_string(), a.data))).collect();
-    (result, serde_json::json!([ran, cpis, meta.return_data.data, after]))
+    (result, serde_json::json!([ran, events, cpis, meta.return_data.data, after]))
 }
 
 fn camel(s: &str) -> String {
@@ -260,6 +261,23 @@ fn cases() -> Vec<Case> {
     let routers = |a: &str, b: &str| State([disc("account", "Config"), Address::from_str(a).unwrap().to_bytes().to_vec(), Address::from_str(b).unwrap().to_bytes().to_vec()].concat());
     let theirs = || Theirs(vec![], vec![]);
     let of_theirs = || Theirs(vec![b"x".to_vec()], vec![]);
+    // data_enums: a plan with this rule, these steps, this last step, this rate, and room after it
+    let plan = |rule: &[u8], steps: &[&[u8]], last: &[u8], rate: &[u8], room: usize| {
+        [disc("account", "Plan"), vec![5; 32], rule.to_vec(), (steps.len() as u32).to_le_bytes().to_vec(), steps.concat(), last.to_vec(), rate.to_vec(), 7u64.to_le_bytes().to_vec(), vec![0; room]].concat()
+    };
+    let pay = [&[1u8][..], &9u64.to_le_bytes()].concat();
+    let cap = |kind: &[u8]| [&[1u8][..], &8u64.to_le_bytes(), kind].concat();
+    let between = |strict: u8, last: u8| [&[2u8][..], &3u32.to_le_bytes(), &[strict, 1, last]].concat();
+    let named = |s: &[u8]| [&[4u8][..], &(s.len() as u32).to_le_bytes(), s].concat();
+    let many = |steps: &[&[u8]]| [&[5u8][..], &(steps.len() as u32).to_le_bytes(), &steps.concat()].concat();
+    let only = [&[3u8][..], &[6; 32]].concat();
+    let live = |bits: u32| [&[1u8][..], &bits.to_le_bytes()].concat();
+    let ruled = |ix_: &'static str, what, rule: Vec<u8>, anchor| c("data_enums", ix_, what, ix(ix_, &[]), Acc::State(plan(&rule, &[&pay, &[0], &[2, 1]], &[1, 2, 0], &[0, 4, 0], 0)), anchor, Equal);
+    let rest = |what, steps: &[&[u8]], last: &[u8], rate: &[u8], anchor| c("data_enums", "read", what, ix("read", &[]), Acc::State(plan(&[0], steps, last, rate, 0)), anchor, Equal);
+    let put = |what, new: Vec<u8>, step: &[u8], bits: u32, old: Vec<u8>, room, anchor| {
+        c("data_enums", "put", what, ix("put", &[&new, step, &bits.to_le_bytes()].concat()), Acc::State(plan(&old, &[&pay, &[2, 1]], &[1, 2, 0], &live(5), room)), anchor, Equal)
+    };
+    let make = |what, rule: Vec<u8>, anchor| c("data_enums", "make", what, ix("make", &rule), Acc::Init(b"plan", None), anchor, Equal);
     // known_programs: the programs `Types` takes, then the ids `Ids` compares, in their order
     const PROGRAMS: [&str; 4] = [METADATA, MEMO, "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"];
     const IDS: [&str; 8] = [PROGRAMS[0], PROGRAMS[0], PROGRAMS[1], PROGRAMS[3], PROGRAMS[2], "So11111111111111111111111111111111111111112", LOADER, SYSTEM];
@@ -285,6 +303,39 @@ fn cases() -> Vec<Case> {
         ids("held", "owner = program.key()", vec![routers(PID, THEIRS), State(vec![]), theirs(), State(vec![]), of_theirs(), Program(THEIRS)], "Custom(2004)"),
         ids("held", "seeds::program = config.inner.router", vec![routers(PID, SYSTEM), State(vec![]), Payer, theirs(), of_theirs(), Program(THEIRS)], "Custom(2006)"),
         ids("held", "Program<'info>, not executable", vec![routers(PID, THEIRS), State(vec![]), theirs(), theirs(), of_theirs(), Key(THEIRS)], "Custom(3009)"),
+        ruled("read", "a variant without values", vec![0], "accepted"),
+        ruled("read", "a number, None", cap(&[0]), "accepted"),
+        ruled("read", "a number, Some of a variant", cap(&[1, 1]), "accepted"),
+        ruled("read", "a struct and an array", between(1, 0), "accepted"),
+        ruled("read", "a key", only.clone(), "accepted"),
+        ruled("read", "a string", named("é".as_bytes()), "accepted"),
+        ruled("read", "a vector of enums", many(&[&pay, &[2, 1], &[0]]), "accepted"),
+        ruled("read", "no such variant", vec![6], "Custom(3003)"),
+        ruled("read", "no such option in a variant", cap(&[2, 1]), "Custom(3003)"),
+        ruled("read", "no such variant in a variant", cap(&[1, 2]), "Custom(3003)"),
+        ruled("read", "a bool of 2 in the struct", between(2, 0), "Custom(3003)"),
+        ruled("read", "a bool of 2 in the array", between(1, 2), "Custom(3003)"),
+        ruled("read", "a string not in UTF-8", named(&[0xff]), "Custom(3003)"),
+        ruled("read", "no such variant in the vector", many(&[&[3]]), "Custom(3003)"),
+        ruled("read", "a bool of 2 in the vector", many(&[&pay, &[2, 2]]), "Custom(3003)"),
+        rest("nothing, None", &[], &[0], &live(0), "accepted"),
+        rest("no such variant in the account's vector", &[&pay, &[3]], &[0], &live(0), "Custom(3003)"),
+        rest("Some of no such variant", &[], &[1, 3], &live(0), "Custom(3003)"),
+        rest("infinity", &[], &[0], &live(f32::INFINITY.to_bits()), "accepted"),
+        rest("NaN", &[], &[0], &live(f32::NAN.to_bits()), "Custom(3003)"),
+        c("data_enums", "read", "values past the end", ix("read", &[]), Acc::State([disc("account", "Plan"), vec![5; 32], vec![3; 32]].concat()), "Custom(3003)", Equal),
+        put("the same length", cap(&[0]), &[2, 1], 6, cap(&[0]), 0, "accepted"),
+        put("longer: what follows moves", many(&[&pay, &pay]), &pay, 6, vec![0], 40, "accepted"),
+        put("shorter", vec![0], &[0], 6, only.clone(), 0, "accepted"),
+        put("longer than the account", only.clone(), &pay, 6, vec![0], 38, "Custom(3004)"),
+        put("just fits", only.clone(), &pay, 6, vec![0], 39, "accepted"),
+        put("a NaN", vec![0], &[0], f32::NAN.to_bits(), vec![0], 0, "Custom(3004)"),
+        put("an argument that is no variant", vec![6], &[0], 6, vec![0], 0, "Custom(102)"),
+        put("an argument with a bool of 2", between(1, 2), &[0], 6, vec![0], 0, "Custom(102)"),
+        make("the largest variant: INIT_SPACE", only.clone(), "accepted"),
+        make("larger than its #[max_len]", named(&[b'a'; 150]), "Custom(3004)"),
+        ruled("tell", "a variant without values", vec![0], "accepted"),
+        ruled("tell", "a vector of enums", many(&[&pay, &[2, 1], &[0]]), "accepted"),
         known("types", "each its own", None, "accepted"),
         known("types", "another for Metadata", Some((0, Program(PROGRAMS[1]))), "Custom(3008)"),
         known("types", "another for Memo", Some((1, Program(PROGRAMS[0]))), "Custom(3008)"),

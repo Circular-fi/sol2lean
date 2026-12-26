@@ -464,6 +464,29 @@ class Refusals(unittest.TestCase):
             self.refused("array", lean, ty)
         self.refused("type S, which contains itself", lean, "Vec < S >")
 
+    def test_enums_with_values(self):
+        field = lambda ty, n="0", **k: {"name": n, "ty": ty, **k}
+        t = lambda name, attr=None, variants=None, *fields, **k: {"name": name, "attr": attr, "init_space": True, "variants": variants, "fields": list(fields), **k}
+        rule = t("Rule", None, [["Free", []], ["Cap", [field("u64"), field("Kind", "1")]], ["Text", [field("String", max_len=[20])]]])
+        rate = t("Rate", None, [["Live", [field("f32")]]])
+        types = [rule, rate, t("Kind", None, [["A", []], ["B", []]])]
+        of = lambda ty, attr="account", anchor="1.2.2": program([], anchor, types=[t("S", attr, None, field(ty, "x"), field("u8", "y")), *types])
+        for ty, cells, space in (("Rule", 3, 26), ("Option < Rule >", 4, 27), ("Rate", 3, 6)):
+            g = of(ty)
+            self.assertEqual((g.T.cells(parse_ty(ty)), g.T.init_space(("named", "S")), g.T.fixed(parse_ty(ty))), (cells, space, None), ty)
+        lean = of("Rule").types_lean()
+        for x in ("    1: Cap(u64, Kind)\n", "  if tag == 1 then\n", "  else if tag == 2 then\n", "SolanaM.require (tag.toUInt64 < 3) err\n  Rule.skipValues r err tag.toUInt64\n", "p0 == c0 + 1)"):
+            self.assertIn(x, lean)
+        self.assertLess(lean.index("def Rule.skip "), lean.index("def S.load "))
+        # a NaN: checked where the account is written, refused where it would be a panic
+        self.assertIn("Rate.skipValues r (aerr AErr.accountDidNotSerialize) (← loadU64 (rec + 0) 0)", of("Rate").types_lean())
+        self.assertNotIn("Rule.skipValues r (aerr", lean)
+        self.refused("floats", of("Rate", anchor="0.32.1").types_lean)
+        self.refused("floats", of("Rate", "event").types_lean)
+        self.refused("array", of("[Rule ; 2]").types_lean)
+        self.refused("which contains itself", program([], types=[t("Tree", None, [["Leaf", []], ["Node", [field("Vec < Tree >")]]])]).types_lean)
+        self.refused("size_of", of("Rule").rust_sizes, "size_of::<Rule>()")
+
 
 if __name__ == "__main__":
     unittest.main()

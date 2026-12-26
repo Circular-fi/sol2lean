@@ -406,6 +406,11 @@ def parse_ty(s):
     return r
 
 
+def kinds(d):
+    """The fields of a struct, or of each variant of an enum."""
+    return [d["fields"]] if d["variants"] is None else [fs for _, fs in d["variants"]]
+
+
 class Types:
     """Borsh layouts of the program's types and their decoded cell records.
 
@@ -413,6 +418,7 @@ class Types:
       integer / bool / unit enum: 1 (value; u128: 2)   Pubkey, [u8; N]: 1 (pointer)
       Vec<T>, String: 3 (pointer to the first element, count, byte length)
       Option<T>: 1 (tag) + cells of T                  named struct: its fields, inline
+      enum: 1 (tag); when its variants hold values, 3 (tag, ptr to them as encoded, their bytes)
     """
 
     # anchor-lang's own account types the generator knows how to check (`bpf_upgradeable_state.rs`)
@@ -427,6 +433,10 @@ class Types:
         if n not in self.defs:
             raise Unsupported(f"type {n} not in the crate")
         return self.defs[n]
+
+    def data(self, t):
+        """An enum whose variants hold values."""
+        return t[0] == "named" and any(fs for _, fs in self.named(t[1])["variants"] or [])
 
     def fixed(self, t):
         k = t[0]
@@ -470,13 +480,12 @@ class Types:
         if t[0] != "named":
             return False
         d = self.named(t[1])
-        kinds = [d["fields"]] if d["variants"] is None else [f for _, f in d["variants"]]
-        return len(kinds) < 2 and all(self.empty(parse_ty(f["ty"])) for fs in kinds for f in fs)
+        return len(kinds(d)) < 2 and all(self.empty(parse_ty(f["ty"])) for fs in kinds(d) for f in fs)
 
     def floats(self, t):
         if t[0] == "prim":
             return t[1] in NAN
-        inner = [parse_ty(f["ty"]) for f in self.named(t[1])["fields"] or ()] if t[0] == "named" else [x for x in t[1:] if isinstance(x, tuple)]
+        inner = [parse_ty(f["ty"]) for fs in kinds(self.named(t[1])) for f in fs] if t[0] == "named" else [x for x in t[1:] if isinstance(x, tuple)]
         return any(self.floats(x) for x in inner)
 
     def cells(self, t):
@@ -491,9 +500,7 @@ class Types:
             return 1 + self.cells(t[1])
         d = self.named(t[1])
         if d["variants"] is not None:
-            if all(not f for _, f in d["variants"]):
-                return 1
-            raise Unsupported(f"enum with data {t[1]}")
+            return 3 if self.data(t) else 1
         return sum(self.cells(parse_ty(f["ty"])) for f in d["fields"])
 
     def field_space(self, f):
@@ -1296,7 +1303,7 @@ class Gen:
             if t["name"] in seen:
                 return
             seen.add(t["name"])
-            for f in t["fields"]:
+            for f in (f for fs in kinds(t) for f in fs):
                 for n in names(parse_ty(f["ty"])):
                     if n in self.T.defs:
                         visit(self.T.defs[n], (*inside, t["name"]))
@@ -1350,7 +1357,7 @@ class Gen:
 
         def has_ptr(ty):
             k = ty[0]
-            if k in ("pubkey", "arr", "vec", "string"):
+            if k in ("pubkey", "arr", "vec", "string") or self.T.data(ty):
                 return True
             if k == "opt":
                 return has_ptr(ty[1])
@@ -1364,10 +1371,10 @@ class Gen:
             for i, (_, ty, o) in enumerate(fields):
                 o += base
                 k = ty[0]
-                if k in ("pubkey", "arr", "vec", "string"):
-                    pre = 4 if k in ("vec", "string") else 0
+                if k in ("pubkey", "arr", "vec", "string") or self.T.data(ty):
+                    pre = 4 if k in ("vec", "string") else 1 if k == "named" else 0
                     v = f"p{i}" if top else fresh("q")
-                    L.append(f"  let {v} ← loadU64 rec {o}")
+                    L.append(f"  let {v} ← loadU64 rec {o + 8 if k == 'named' else o}")
                     conds.append(f"({v} < dp || {v} >= dp + len || {v} == {cur} + {pre})")
                 elif k == "opt" and has_ptr(ty[1]):
                     t = fresh("t")
@@ -1459,8 +1466,9 @@ class Gen:
             d = self.T.named(ty[1])
             if d["variants"] is not None:
                 nv = len(d["variants"])
-                if any(f for _, f in d["variants"]):
-                    raise Unsupported(f"enum with data {ty[1]}")
+                if self.T.data(ty):
+                    return [f"  let p ← loadU64 {r} 0", f"  {self.skipper(ty)}.skip {r} err", f"  storeU64 ({dst}) 0 (← loadU8 p 0).toUInt64",
+                            f"  storeU64 ({dst}) 8 (p + 1)", f"  storeU64 ({dst}) 16 ((← loadU64 {r} 0) - (p + 1))"]
                 return [f"  let tag ← rdU8 {r} err", f"  SolanaM.require (tag.toUInt64 < {nv}) err",
                         f"  storeU64 ({dst}) 0 tag.toUInt64"]
             lay, _ = self.T.layout(ty[1])
@@ -1479,7 +1487,7 @@ class Gen:
 
     def skip_one(self, ty):
         k = ty[0]
-        if k == "named" and self.T.named(ty[1])["variants"] is None:
+        if k == "named" and self.T.named(ty[1])["variants"] is None or self.T.data(ty):
             return [f"  {self.skipper(ty)}.skip r err"]
         if k == "arr":
             return self.skip_all(ty[1], "r", ty[2])
@@ -1496,12 +1504,28 @@ class Gen:
         """The prefix of `skip` and `skipN` for this type; what they need comes before the type now written."""
         struct = ty[0] == "named" and self.T.named(ty[1])["variants"] is None
         word = lambda t: {"prim": lambda: t[1], "named": lambda: t[1], "arr": lambda: f"arr{t[2]}_{word(t[1])}"}.get(t[0], lambda: "_".join([t[0], *map(word, t[1:])]))()
-        name = ty[1] if struct else f"Elements.{word(ty)}"
+        name = ty[1] if struct or self.T.data(ty) else f"Elements.{word(ty)}"
         if name not in self.skippers and not (struct and self.T.validates(ty)):
             self.skippers.add(name)
-            body = [f"  let tmp ← stackAlloc {max(8 * self.T.cells(ty), 8)}", f"  {name}.load r tmp err"] if struct else self.skip_one(ty)
+            if self.T.data(ty):
+                self.skips += self.skip_values(name)
+                body = ["  let tag ← rdU8 r err", f"  SolanaM.require (tag.toUInt64 < {len(self.T.named(name)['variants'])}) err", f"  {name}.skipValues r err tag.toUInt64"]
+            else:
+                body = [f"  let tmp ← stackAlloc {max(8 * self.T.cells(ty), 8)}", f"  {name}.load r tmp err"] if struct else self.skip_one(ty)
             self.skips += [f"@[noinline] def {name}.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do", *body, "", *self.skip_loop(name)]
         return name
+
+    def skip_values(self, name):
+        """What follows the tag of an enum."""
+        variants, L = self.T.named(name)["variants"], []
+        for i, (_, fs) in enumerate(variants):
+            if fs:
+                L += [f"  {'else ' if L else ''}if tag == {i} then", *("  " + x for f in fs for x in self.skip_one(parse_ty(f["ty"])))]
+        holds = lambda fs: "" if not fs else f"({', '.join(f['ty'] for f in fs)})" if fs[0]["name"] == "0" else " { " + ", ".join(f"{f['name']}: {f['ty']}" for f in fs) + " }"
+        return [f"/-- `{name}`: [0] the variant, [8] a pointer to its values as Borsh writes them, [16] their bytes.",
+                *(f"    {i}: {v}{holds(fs)}".replace(" < ", "<").replace(" >", ">") for i, (v, fs) in enumerate(variants)),
+                "    Checks the values of the variant `tag`, and passes them. -/",
+                f"@[noinline] def {name}.skipValues (r : Ptr) (err tag : UInt64) : SolanaM Unit := do", *L, ""]
 
     def skip_loop(self, name):
         return [f"def {name}.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do",
@@ -1528,6 +1552,8 @@ class Gen:
         if k == "named":
             if f is not None:
                 return f, []
+            if self.T.data(ty):
+                return 1, [f"(← loadU64 rec {o + 16})"]
             lay, _ = self.T.layout(ty[1])
             a, d = 0, []
             for _, t2, o2 in lay:
@@ -1550,15 +1576,17 @@ class Gen:
             if fn:
                 return [f"  {fn} {w} (← loadU64 ({src}) 0)"]
             return [f"  wrU64 {w} (← loadU64 ({src}) 0)", f"  wrU64 {w} (← loadU64 ({src}) 8)"]
-        if k in ("arr", "vec") and unwrap and self.T.floats(ty):  # the handler's bytes, copied
-            raise Unsupported(f"floats in an array or a vector of an event or of a result, where a NaN panics: {ty}")
-        check = []
-        if k in ("arr", "vec") and self.T.floats(ty):  # those a handler put there may hold a NaN
+        check, data = [], self.T.data(ty)
+        if (k in ("arr", "vec") or data) and self.T.floats(ty):  # the handler's bytes, copied: they may hold a NaN
+            if unwrap:
+                raise Unsupported(f"floats in an array, a vector or an enum of an event or of a result, where a NaN panics: {ty}")
             if not self.anchor.startswith("1."):
-                raise Unsupported(f"floats in an array or a vector, where a NaN panics: {ty}")
-            end = self.T.fixed(ty) if k == "arr" else f"(← loadU64 ({src}) 16)"
-            check = ["  let r ← stackAlloc 24", f"  rdInit r (← loadU64 ({src}) 0) ((← loadU64 ({src}) 0) + {end})",
-                     *self.skip_all(ty[1], "r", ty[2] if k == "arr" else f"(← loadU64 ({src}) 8)", f"(aerr {self.err('accountDidNotSerialize')})")]
+                raise Unsupported(f"floats in an array, a vector or an enum, where a NaN panics: {ty}")
+            end, err = self.T.fixed(ty) if k == "arr" else f"(← loadU64 ({src}) 16)", f"(aerr {self.err('accountDidNotSerialize')})"
+            at = f"(← loadU64 ({src}) {8 if data else 0})"
+            check = ["  let r ← stackAlloc 24", f"  rdInit r {at} ({at} + {end})",
+                     *([f"  {self.skipper(ty)}.skipValues r {err} (← loadU64 ({src}) 0)"] if data else
+                       self.skip_all(ty[1], "r", ty[2] if k == "arr" else f"(← loadU64 ({src}) 8)", err))]
         if k in ("pubkey", "arr"):
             return [*check, f"  wrBytesKeep {w} (← loadU64 ({src}) 0) {self.T.fixed(ty)}"]
         if k in ("vec", "string"):
@@ -1569,7 +1597,8 @@ class Gen:
         if k == "named":
             d = self.T.named(ty[1])
             if d["variants"] is not None:
-                return [f"  wrU8 {w} (← loadU64 ({src}) 0)"]
+                values = [f"  wrBytesKeep {w} (← loadU64 ({src}) 8) (← loadU64 ({src}) 16)"] if data else []
+                return [*check, f"  wrU8 {w} (← loadU64 ({src}) 0)", *values]
             lay, _ = self.T.layout(ty[1])
             out = []
             for _, t2, o in lay:
