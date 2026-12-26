@@ -25,6 +25,10 @@ pub struct Model {
     /// dependency may ask for it.
     #[serde(skip_serializing_if = "is_off")]
     pub event_cpi: Option<bool>,
+    /// Whether it turns on `allow-missing-optionals` (left out when it does not, or when no account is
+    /// optional). `None`: a dependency may ask for it.
+    #[serde(skip_serializing_if = "is_off")]
+    pub missing_optionals: Option<bool>,
     /// Parser used (`anchor-syn` version).
     pub parser: String,
     pub name: String,

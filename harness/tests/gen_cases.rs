@@ -49,6 +49,23 @@ enum Acc {
     Init(&'static [u8], Option<Vec<u8>>),
     /// the payer, an account (`None`: the program's event authority) and a program
     Event(Option<&'static str>, &'static str),
+    Several(Vec<One>),
+}
+
+/// One of `Several` accounts.
+#[derive(Clone)]
+enum One {
+    /// the program's id: `None` for an optional account
+    Absent,
+    /// owned by the program, at any address
+    State(Vec<u8>),
+    /// owned by the program, at the PDA of these seeds; not created without data
+    Pda(Vec<Vec<u8>>, Option<Vec<u8>>),
+    /// the account at this index, again
+    Same(usize),
+    Key(&'static str),
+    Payer,
+    System,
 }
 
 struct Case {
@@ -104,6 +121,24 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
             let authority = authority.map_or(Address::find_program_address(&[b"__event_authority"], &pid).0, |k| Address::from_str(k).unwrap());
             vec![AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(authority, false), AccountMeta::new_readonly(Address::from_str(program).unwrap(), false)]
         }
+        Acc::Several(list) => {
+            let mut metas: Vec<AccountMeta> = vec![];
+            for x in list {
+                metas.push(match x {
+                    One::Absent => AccountMeta::new_readonly(pid, false),
+                    One::State(d) => AccountMeta::new(state(Address::new_unique(), d), false),
+                    One::Pda(seeds, d) => {
+                        let k = Address::find_program_address(&seeds.iter().map(|s| &s[..]).collect::<Vec<_>>(), &pid).0;
+                        AccountMeta::new(d.as_ref().map_or(k, |d| state(k, d)), false)
+                    }
+                    One::Same(i) => metas[*i].clone(),
+                    One::Key(k) => AccountMeta::new_readonly(Address::from_str(k).unwrap(), false),
+                    One::Payer => AccountMeta::new(payer.pubkey(), true),
+                    One::System => AccountMeta::new_readonly(Address::default(), false),
+                });
+            }
+            metas
+        }
     };
     let keys: Vec<_> = accounts.iter().map(|m| m.pubkey).collect();
     let ix = Instruction { program_id: pid, accounts, data: c.data.clone() };
@@ -139,7 +174,82 @@ fn cases() -> Vec<Case> {
     const PANIC: &str = "ProgramFailedToComplete";
     let pid = Address::from_str(PID).unwrap();
     let event_tag = 0x1d9acb512ea545e4u64.to_le_bytes().to_vec();
+    use One::*;
+    let some = |v: u64| State(n(v));
+    let owned_by = |k: &str| State([disc("account", "O"), Address::from_str(k).unwrap().to_bytes().to_vec()].concat());
+    let at = |seed: &[u8], d: Option<Vec<u8>>| Pda(vec![seed.to_vec()], d);
+    let bump = |seed: &[u8]| Address::find_program_address(&[seed], &pid).1;
+    let kept = |b: u8| Pda(vec![b"kept".to_vec()], Some([disc("account", "B"), vec![b]].concat()));
+    let of = |k: &str| Pda(vec![b"of".to_vec(), Address::from_str(k).unwrap().to_bytes().to_vec()], Some(n(1)));
+    let opt = |ix_: &'static str, what, list: Vec<One>, anchor, expect| c("optional_accounts", ix_, what, ix(ix_, &[]), Acc::Several(list), anchor, expect);
+    let missing = |ix_: &'static str, what, list: Vec<One>, anchor| c("optional_missing", ix_, what, ix(ix_, &[]), Acc::Several(list), anchor, Equal);
     vec![
+        opt("read", "both there", vec![some(5), Payer, some(1)], "accepted", Equal),
+        opt("read", "both absent", vec![Absent, Absent, some(1)], "accepted", Equal),
+        opt("read", "its constraint", vec![some(6), Absent, some(1)], "Custom(2003)", Equal),
+        opt("read", "another type", vec![kept(1), Absent, some(1)], "Custom(3002)", Equal),
+        opt("read", "not a signer", vec![Absent, Key(TOKEN), some(1)], "Custom(3010)", Equal),
+        opt("read", "the program for a required one", vec![Absent, Absent, Absent], "Custom(3007)", Equal),
+        opt("read", "none left for the required one", vec![Absent, Absent], "Custom(3005)", Equal),
+        opt("read", "none left for an optional one", vec![Absent], "Custom(3005)", Equal),
+        opt("owned", "has_one, there", vec![owned_by(TOKEN), Key(TOKEN), owned_by(TOKEN)], "accepted", Equal),
+        opt("owned", "has_one, target absent", vec![owned_by(TOKEN), Absent, Absent], "Custom(2020)", Equal),
+        opt("owned", "has_one, another", vec![owned_by(PID), Key(TOKEN), Absent], "Custom(2001)", Equal),
+        opt("owned", "has_one of an optional one", vec![owned_by(TOKEN), Key(TOKEN), owned_by(PID)], "Custom(6000)", Equal),
+        opt("named", "has_one with an error, target absent", vec![owned_by(TOKEN), Absent], "Custom(2020)", Equal),
+        opt("named", "has_one with an error, both absent", vec![Absent, Absent], "accepted", Equal),
+        opt("either", "is_some, there", vec![some(1), some(1), Absent], "accepted", Equal),
+        opt("either", "is_some, absent", vec![some(1), Absent, Absent], "Custom(2003)", Equal),
+        opt("either", "is_some or 5", vec![some(5), Absent, Absent], "accepted", Equal),
+        opt("either", "is_none, there", vec![some(5), some(1), Payer], "Custom(2003)", Equal),
+        opt("either", "is_none of an absent one's", vec![some(5), Absent, Payer], "accepted", Equal),
+        opt("opened", "unwrap, there", vec![some(1), some(2), Same(1)], "accepted", Equal),
+        opt("opened", "unwrap, too small", vec![some(2), some(2), Same(1)], "Custom(2003)", Equal),
+        opt("opened", "unwrap, another key", vec![some(1), some(2), Same(0)], "Custom(2003)", Equal),
+        opt("opened", "unwrap, absent", vec![some(1), Absent, Same(0)], PANIC, Equal),
+        opt("required", "ok_or in a seed, there", vec![of(TOKEN), Key(TOKEN)], "accepted", Equal),
+        opt("required", "ok_or in a seed, another", vec![of(TOKEN), Payer], "Custom(2006)", Equal),
+        opt("required", "ok_or in a seed, absent", vec![of(TOKEN), Absent], "Custom(6001)", Equal),
+        opt("found", "seeds, both there", vec![at(b"pda", Some(n(5))), kept(bump(b"kept"))], "accepted", Equal),
+        opt("found", "seeds, both absent", vec![Absent, Absent], "accepted", Equal),
+        opt("found", "seeds, another address", vec![some(5), Absent], "Custom(2006)", Equal),
+        opt("found", "seeds, then its constraint", vec![at(b"pda", Some(n(6))), Absent], "Custom(2003)", Equal),
+        opt("found", "seeds, a wrong bump", vec![Absent, kept(bump(b"kept") - 1)], "Custom(2006)", Equal),
+        opt("add", "written back", vec![some(1), some(2), some(3)], "accepted", Equal),
+        opt("add", "absent, nothing written", vec![Absent, some(2), some(3)], "accepted", Equal),
+        opt("add", "both absent", vec![Absent, Absent, some(3)], "accepted", Equal),
+        opt("add", "twice, the first and the last", vec![some(1), Absent, Same(0)], "Custom(2040)", Equal),
+        opt("add", "twice, the last two", vec![Absent, some(2), Same(1)], "Custom(2040)", Equal),
+        opt("add", "twice, both optional", vec![some(1), Same(0), some(3)], "Custom(2040)", Equal),
+        opt("shut", "close", vec![some(1), Payer], "accepted", Equal),
+        opt("shut", "close, absent", vec![Absent, Payer], "accepted", Equal),
+        opt("shut", "close to an absent one", vec![some(1), Absent], "Custom(2020)", Equal),
+        opt("shut", "close, both absent", vec![Absent, Absent], "Custom(2020)", Equal),
+        opt("shut", "close to itself", vec![some(1), Same(0)], "Custom(2011)", Equal),
+        opt("create", "init", vec![at(b"new", None), Payer, System], "accepted", Equal),
+        opt("create", "init, absent", vec![Absent, Absent, Absent], "accepted", Equal),
+        opt("create", "init, no payer", vec![at(b"new", None), Absent, System], "Custom(2020)", Equal),
+        opt("create", "init, no System program", vec![at(b"new", None), Payer, Absent], "Custom(2020)", Equal),
+        opt("create", "init, the address first", vec![at(b"old", None), Absent, Absent], "Custom(2006)", Equal),
+        opt("ensure", "init_if_needed, new", vec![at(b"new", None), Payer, System], "accepted", Equal),
+        opt("ensure", "init_if_needed, new, no payer", vec![at(b"new", None), Absent, System], "Custom(2020)", Equal),
+        opt("ensure", "init_if_needed, there, no payer", vec![at(b"new", Some(n(1))), Absent, System], "accepted", Equal),
+        opt("ensure", "init_if_needed, no System program", vec![at(b"new", Some(n(1))), Payer, Absent], "Custom(2020)", Equal),
+        opt("fresh", "zero", vec![State(vec![0; 16]), State(vec![0; 16])], "accepted", Equal),
+        opt("fresh", "zero, absent", vec![Absent, State(vec![0; 16])], "accepted", Equal),
+        opt("fresh", "zero twice", vec![State(vec![0; 16]), Same(0)], "Custom(2013)", Equal),
+        opt("fresh", "zero, the other not zero", vec![State(vec![0; 16]), some(1)], "Custom(2013)", Equal),
+        opt("fresh", "zero, not zero", vec![some(1), State(vec![0; 16])], "Custom(2013)", Equal),
+        opt("grow", "realloc", vec![some(1), some(2), Payer, System], "accepted", Equal),
+        opt("grow", "realloc, absent", vec![Absent, some(2), Payer, System], "accepted", Equal),
+        opt("grow", "realloc twice", vec![some(1), Same(0), Payer, System], "Custom(3017)", Equal),
+        missing("go", "all there", vec![some(1), some(6), State(vec![0; 16])], "accepted"),
+        missing("go", "the last left out", vec![some(1), some(6)], "accepted"),
+        missing("go", "both left out", vec![some(5)], "accepted"),
+        missing("go", "left out is `None`", vec![some(1)], "Custom(2003)"),
+        missing("go", "absent, then left out", vec![some(5), Absent], "accepted"),
+        missing("between", "a required one left out", vec![some(1)], "Custom(3005)"),
+        missing("between", "absent, then the required one", vec![Absent, some(1)], "accepted"),
         c("checked_arith", "sub", "500 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), arith(500, 1, 1), "accepted", Equal),
         c("checked_arith", "sub", "50 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), arith(50, 1, 1), "Custom(2003)", Equal),
         c("checked_arith", "sub", "0 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), arith(0, 1, 1), PANIC, Equal),

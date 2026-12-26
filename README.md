@@ -233,8 +233,8 @@ Research code; nothing produced here is audited.
   one program per such construct.
 - The model describes one build of the crate: its default features, or those of `s2l-model`'s
   `--features` and `--no-default-features`. Give the ones the compared ELF was built with. Whether
-  anchor-lang has its `event-cpi` feature can depend on another crate: the generator then asks for
-  `--event-cpi on` or `off`.
+  anchor-lang has its features `event-cpi` and `allow-missing-optionals` can depend on another crate:
+  the generator then asks for `--event-cpi on` or `off`, `--missing-optionals on` or `off`.
 - The differential tests what its transactions reach.
 - The replay runs the real Token, Token-2022 and associated-token programs, and rebuilds the token
   accounts and mints its history does not create from the chain's token balances (rules 19 to 22

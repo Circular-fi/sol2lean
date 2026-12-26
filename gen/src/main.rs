@@ -5,8 +5,8 @@
 //! order the version's codegen checks them, Borsh types, errors, constants. `--features` and
 //! `--no-default-features` are those of the build (`cargo build-sbf`) the model is to describe.
 
+mod anchor_feature;
 mod cfg;
-mod event_cpi;
 mod known;
 mod model;
 mod v014;
@@ -152,10 +152,12 @@ fn main() -> anyhow::Result<()> {
     let lock = lock_file(&dir);
     m.anchor_lock = lock.as_deref().and_then(|l| anchor_lock(l, &anchor));
     m.anchor_syn = m.anchor_lock.as_ref().and_then(|v| anchor_syn(lock.as_deref()?, v).filter(|s| s != v));
+    let root = std::fs::canonicalize(&dir).map(|d| read(workspace_root(&d).join("Cargo.toml"))).unwrap_or_default();
+    let is_on = |feature: &str| anchor_feature::is_on(feature, package_name(&manifest), &manifest, &root, lock.as_deref(), &passed);
     if m.event_cpi.is_none() {
-        let root = std::fs::canonicalize(&dir).map(|d| read(workspace_root(&d).join("Cargo.toml"))).unwrap_or_default();
-        m.event_cpi = event_cpi::event_cpi(package_name(&manifest), &manifest, &root, lock.as_deref(), &passed);
+        m.event_cpi = is_on("event-cpi");
     }
+    m.missing_optionals = if m.accounts.values().any(|a| a.fields.iter().any(|f| f.optional)) { is_on("allow-missing-optionals") } else { Some(false) };
     m.overflow_checks = overflow_checks(&dir);
     m.logs = msg_formats(&dir.join("src"));
     let json = serde_json::to_string_pretty(&m)?;

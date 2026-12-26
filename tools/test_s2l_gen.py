@@ -16,15 +16,16 @@ def lower(expr, fields="n: u64, k: u8, w: u16, d: i64, big: u128, f: f64, v: Vec
     fs = [dict(zip(("name", "ty"), x.strip().split(": "))) for x in fields.split(",")]
     g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {},
              "types": [{"name": "S", "attr": "account", "init_space": True, "fields": fs, "variants": None}], **model}, "T")
-    env = {"accounts": {"s": "a0"}, "records": {"s": ("S", 8)}, "args": {}, "fields": []}
+    env = {"accounts": {"s": "a0"}, "records": {"s": ("S", 8)}, "args": {}, "fields": [], "optional": set(), "opened": set()}
     return g.lower(Parser(expr).parse(), env, [] if pre is None else pre, want="bool")[0]
 
 
-def program(fields, anchor="1.2.2", said=False, option=None, types=()):
-    """A program with one instruction, whose accounts are these: name, kind, inner type, constraints."""
-    fields = [{"name": n, "kind": k, "inner": i, "boxed": False, "optional": False, "constraints": cs} for n, k, i, *cs in fields]
+def program(fields, anchor="1.2.2", said=False, option=None, types=(), **model):
+    """A program with one instruction, whose accounts are these: name (`name?`: an optional one), kind,
+    inner type, constraints."""
+    fields = [{"name": n.rstrip("?"), "kind": k, "inner": i, "boxed": False, "optional": n[-1] == "?", "constraints": cs} for n, k, i, *cs in fields]
     return Gen({"anchor": anchor, "name": "t", "program_id": PID, "errors": None, "consts": {}, "fns": {}, "types": list(types), "event_cpi": said,
-                "accounts": {"Go": {"ix_args": None, "fields": fields}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}]}, "T", event_cpi=option)
+                "accounts": {"Go": {"ix_args": None, "fields": fields}}, "instructions": [{"name": "go", "args": [], "accounts": "Go"}], **model}, "T", event_cpi=option)
 
 
 def with_features(anchor, *features, **model):
@@ -128,6 +129,29 @@ class Refusals(unittest.TestCase):
         self.refused("--event-cpi", event_cpi, said=None)
         for option, event in ((True, "runEvent input"), (False, "eventInstructionStub")):
             self.assertIn(event, event_cpi(said=None, option=option).entry_lean(False))
+
+    def test_optional_accounts(self):
+        s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "n", "ty": "u64"}], "variants": None}
+        raw = lambda e: {"kind": "raw", "expr": e, "error": None}
+        go = lambda *fields, **k: program([*fields, ("system_program", "Program", "System")], types=[s], **k)
+        a, b = lambda *cs: ("a", "Account", "S", *cs), ("b?", "Account", "S")
+        # a value the constraint computes from the option itself: left to write by hand
+        for e in ("b . as_ref () . map (| b | b . n) . unwrap_or (0) > 1", "b . n > 1", "b . key () == a . key ()"):
+            g = go(a(raw(e)), b)
+            g.validate_lean()
+            self.assertEqual(len(g.holes), 1, e)
+        g = go(a(raw("b . is_none () || b . as_ref () . unwrap () . n > 1")), b)
+        self.assertIn("  if a1 == 0 then rustPanic", g.validate_lean())
+        self.assertEqual(g.holes, [])
+        # its tests of the payer and of the System program come between others
+        resize = {"kind": "realloc", "space": "16", "payer": "p", "zero": "false"}
+        go(a(resize), ("p", "Signer", None)).validate_lean()
+        self.refused("realloc of a with the optional account p", go(a(resize), ("p?", "Signer", None)).validate_lean)
+        # the feature that lets them be left out
+        next_b = lambda **k: next(x.strip() for x in go(a(), b, **k).validate_lean().split("\n") if "let a1" in x)
+        self.assertEqual(next_b(), "let a1 ← nextAccOpt w progId")
+        self.assertEqual(next_b(missing_optionals=True), "let a1 ← nextAccOptMissing w progId")
+        self.refused("--missing-optionals", next_b, missing_optionals=None)
 
     def test_pda(self):
         self.assertTrue(on_curve(bytes([0x58] + [0x66] * 31)))  # the base point
@@ -239,7 +263,7 @@ class Refusals(unittest.TestCase):
 
     def test_mint_init_bump(self):
         g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")
-        env = {"accounts": {"m": "a0", "payer": "a1"}, "records": {}, "args": {"x": (8, ("prim", "u8"))}, "bumps": {"m": 16}, "fields": [], "system": "a2", "token_program": "a3"}
+        env = {"accounts": {"m": "a0", "payer": "a1"}, "records": {}, "args": {"x": (8, ("prim", "u8"))}, "bumps": {"m": 16}, "fields": [], "system": "a2", "token_program": "a3", "optional": set()}
         for bump, checks in ((None, 0), ("x", 1)):
             c = {"if_needed": False, "payer": "payer", "space": None, "args": {"decimals": "6", "authority": "payer"}, "seeds": {"list": ['b"m"'], "bump": bump}}
             lines = g.init_mint("Go", {"name": "m", "kind": "Account", "inner": "Mint", "constraints": []}, c, "a0", env)

@@ -29,6 +29,8 @@ members = [
     "module_consts",
     "mut_error",
     "no_log_ix_name",
+    "optional_accounts",
+    "optional_missing",
     "primitive_consts",
     "radix_literals",
     "realloc_large",

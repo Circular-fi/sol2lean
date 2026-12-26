@@ -127,6 +127,23 @@ abbrev walkBytes : UInt64 := 32 + 8 * 24
   if (← loadU64 w 24) == 0 then rustPanic
   nextAccE w 1
 
+/-- `Option<…>`: the next account, or 0 for `None`, which the program's own id stands for. -/
+@[noinline] def nextAccOpt (w progId : Ptr) : SolanaM AccountView := do
+  let a ← nextAcc w
+  if ← pubkeyEq (AccountView.keyPtr a) progId then return 0
+  return a
+
+/-- `nextAccOpt` with anchor-lang's `allow-missing-optionals`: also `None` when no account is left. -/
+@[noinline] def nextAccOptMissing (w progId : Ptr) : SolanaM AccountView := do
+  if (← loadU64 w 24) == 0 then return 0
+  nextAccOpt w progId
+
+/-- Add the account `a` to the `n` views at `arr`, unless it is `None`; returns their number. -/
+@[noinline] def pushSome (arr n a : UInt64) : SolanaM UInt64 := do
+  if a == 0 then return n
+  storeU64 arr (8 * n) a
+  return n + 1
+
 /-! ### Instruction data -/
 
 /-- Little-endian `u64` of the first 8 bytes of instruction data (callers check `len ≥ 8`). -/

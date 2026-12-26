@@ -1,5 +1,6 @@
-//! Whether the build turns on `event-cpi`, a feature of anchor-lang: the program then answers its
-//! own event CPI, whichever crate asked for the feature.
+//! Whether the build turns on a feature of anchor-lang, whichever crate asked for it: with
+//! `event-cpi` the program answers its own event CPI, with `allow-missing-optionals` the optional
+//! accounts at the end may be left out.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,20 +45,20 @@ fn others_use_anchor(lock: &str, name: &str) -> Option<bool> {
 
 /// `manifest` is the crate's, `root` its workspace's, `passed` the features its own features turn
 /// on in its dependencies. `None`: another crate may ask for it.
-pub fn event_cpi(name: &str, manifest: &str, root: &str, lock: Option<&str>, passed: &BTreeSet<String>) -> Option<bool> {
-    let asks = |x: &str| x.split(['"', '\'']).any(|x| x == "event-cpi");
+pub fn is_on(feature: &str, name: &str, manifest: &str, root: &str, lock: Option<&str>, passed: &BTreeSet<String>) -> Option<bool> {
+    let asks = |x: &str| x.split(['"', '\'']).any(|x| x == feature);
     let is_anchor = |(n, text): &(String, String)| n == "anchor-lang" || text.contains("\"anchor-lang\"");
     let (own, shared) = (dependencies(manifest, "dependencies"), dependencies(root, "workspace.dependencies"));
     let anchor: Vec<_> = own.iter().filter(|d| is_anchor(d)).collect();
     let inherited = anchor.iter().any(|(_, text)| text.contains("workspace"));
-    if passed.iter().any(|f| ["anchor-lang/event-cpi", "anchor-lang?/event-cpi"].contains(&f.as_str()))
+    if passed.iter().any(|f| f.replace('?', "") == format!("anchor-lang/{feature}"))
         || anchor.iter().any(|(_, text)| asks(text))
         || inherited && shared.iter().any(|d| is_anchor(d) && asks(&d.1))
     {
         return Some(true);
     }
     // asked for elsewhere: of another dependency, for another target
-    if asks(manifest) || passed.iter().any(|f| f.ends_with("/event-cpi")) {
+    if asks(manifest) || passed.iter().any(|f| f.ends_with(&format!("/{feature}"))) {
         return None;
     }
     let others = match lock {
@@ -73,7 +74,8 @@ mod tests {
 
     #[test]
     fn who_asks_for_event_cpi() {
-        let of = |manifest: &str, root: &str, lock: Option<&str>, passed: &[&str]| event_cpi("p", manifest, root, lock, &passed.iter().map(|x| x.to_string()).collect());
+        let of = |manifest: &str, root: &str, lock: Option<&str>, passed: &[&str]| is_on("event-cpi", "p", manifest, root, lock, &passed.iter().map(|x| x.to_string()).collect());
+        assert_eq!(is_on("allow-missing-optionals", "p", "[dependencies]\nanchor-lang = { version = \"1\", features = [\"allow-missing-optionals\"] }\n", "", None, &BTreeSet::new()), Some(true));
         let plain = "[package]\nname = \"p\"\n[dependencies]\nanchor-lang = \"1.2.2\"\n";
         assert_eq!(of(plain, "", None, &[]), Some(false));
         assert_eq!(of(plain, "", None, &["anchor-lang/event-cpi"]), Some(true));
