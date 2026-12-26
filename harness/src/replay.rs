@@ -23,6 +23,9 @@
 //!   `preBalances` lamports, on both sides at their first appearance (`external`); so are the
 //!   Token / Token-2022 mints such an instruction receives that no token balance of the history
 //!   shows, with today's data (rule 25: only the target reads them, so no history changes them);
+//! * the accounts of other programs that the target receives, and that no token balance and no
+//!   instruction the replay runs could give, hold today's bytes; the programs it receives as
+//!   accounts are stubs like those it calls (rule 30, `capture.py others`);
 //! * a durable-nonce transaction finds its nonce account initialized with the instruction's
 //!   authority and the transaction's blockhash as the stored nonce (rule 26, `durable_nonce`);
 //! * the clock is warped to each transaction's slot, its `epoch` set from that slot (mainnet's
@@ -314,6 +317,11 @@ pub struct Replay {
     pub external_created: usize,
     /// mints created from today's chain (rule 25)
     pub external_mints: usize,
+    /// accounts of other programs the target receives, not yet seen: owner and bytes today, or
+    /// `None` for a program (rule 30)
+    pub others: BTreeMap<Address, Option<(Address, Vec<u8>)>>,
+    /// how many of them the replay created with those bytes
+    pub others_created: usize,
     /// nonce accounts made an initialized nonce before a durable-nonce transaction (rule 26)
     pub nonces_synthesized: usize,
     /// accounts of the target credited by another program in a transaction the target did not run in
@@ -405,6 +413,8 @@ impl Replay {
             external: BTreeMap::new(),
             external_created: 0,
             external_mints: 0,
+            others: BTreeMap::new(),
+            others_created: 0,
             nonces_synthesized: 0,
             credited: BTreeSet::new(),
             registry: Default::default(),
@@ -633,7 +643,9 @@ impl Replay {
                 }
             }
         }
-        for p in &programs {
+        // ... and those it only receives as accounts (rule 30: `prover.executable`)
+        let given = keys.iter().filter(|k| self.others.get(k).is_some_and(|o| o.is_none()));
+        for p in programs.iter().chain(given) {
             if *p != self.program && !self.builtins.contains(p) && !self.stubs.contains(p) && !self.is_real(p) {
                 self.a.add_program(*p, &self.stub).expect("stub A");
                 self.b.add_program(*p, &self.stub).expect("stub B");
@@ -708,6 +720,22 @@ impl Replay {
             } else {
                 self.external_created += 1;
             }
+        }
+        // Accounts of other programs, which do not run here: today's bytes, unless something the
+        // replay ran already gave the account its own (rule 30)
+        for (i, k) in keys.iter().enumerate() {
+            let lamports = rec.pre_balances.get(i).copied().unwrap_or(0);
+            if lamports == 0 || !self.others.get(k).is_some_and(|o| o.is_some()) {
+                continue;
+            }
+            let (owner, data) = self.others.remove(k).flatten().unwrap();
+            if self.a.get_account(k).is_some_and(|a| a.owner != Address::default() || !a.data.is_empty()) {
+                continue;
+            }
+            for s in [&mut self.a, &mut self.b] {
+                s.set_account(*k, Account { lamports, data: data.clone(), owner, executable: false, rent_epoch: 0 }).unwrap();
+            }
+            self.others_created += 1;
         }
         // Token accounts and mints (rules 20 to 22): before the lamports, which they then follow.
         self.token_context(rec, &keys);

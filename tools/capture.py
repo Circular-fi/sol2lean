@@ -19,6 +19,9 @@ Usage:
                                                               its history (a bare System CreateAccount
                                                               in another transaction): owner and size
                                                               today, for the replay to recreate them
+  capture.py others <txs.jsonl> <program_id> <out.json>       accounts of other programs that the
+                                                              program's instructions receive: owner and
+                                                              bytes today, for the replay to show them
   capture.py elf <program_id> <out.so> --expect <sha256>      … refused unless its hash is that one
   capture.py earlier-elf <program_id> <signatures.json> <txs.jsonl> <outdir>
                                                               each version of the program that ran
@@ -442,6 +445,41 @@ def external(sig_file, txs, pid, out, dry=None):
     print(f"{len(res) - n_mints} of them owned by the program today, {n_mints} mints no token balance shows")
 
 
+# what the replay has or rebuilds: System accounts, builtins, sysvars, token accounts and mints
+REBUILT = {"11111111111111111111111111111111", "NativeLoader1111111111111111111111111111111",
+           "Sysvar1111111111111111111111111111111111111", *TOKEN_PROGRAMS}
+
+
+def others(txs, pid, out):
+    """The accounts of other programs that the program's instructions receive, at the top level or
+    through CPI: owner and bytes today, or only that it is a program (replay rule 30)."""
+    keys_of = lambda r: r["accountKeys"] + (r.get("loadedAddresses") or {}).get("writable", []) + (r.get("loadedAddresses") or {}).get("readonly", [])
+    given = set()
+    for r in records(txs):
+        if "accountKeys" in r:
+            keys = keys_of(r)
+            for ix in list(r["instructions"]) + [ix for s in (r.get("innerInstructions") or []) for ix in s["instructions"]]:
+                if keys[ix["programIdIndex"]] == pid:
+                    given.update(keys[a] for a in ix["accounts"])
+    given, res, small = sorted(given - {pid}), {}, []
+    for i in range(0, len(given), 90):
+        r = rpc("getMultipleAccounts", [given[i:i + 90], {"encoding": "base64", "dataSlice": {"offset": 0, "length": 0}}])
+        for k, v in zip(given[i:i + 90], r["value"]):
+            if v is None or v["owner"] in REBUILT or v["owner"] == pid:
+                continue
+            if v["executable"]:
+                res[k] = {"owner": v["owner"], "executable": True}
+            elif v.get("space", 0) <= 1 << 18:  # larger ones are left out: the RPC would refuse the page
+                small.append(k)
+    for i in range(0, len(small), 20):
+        for k, v in zip(small[i:i + 20], rpc("getMultipleAccounts", [small[i:i + 20], {"encoding": "base64"}])["value"]):
+            if v is not None:
+                res[k] = {"owner": v["owner"], "data": base64.b64decode(v["data"][0]).hex()}
+    json.dump(res, open(out, "w"), indent=0)
+    print(f"{len(given)} accounts given to the program: {sum(1 for v in res.values() if 'data' in v)} of other programs, "
+          f"{sum(1 for v in res.values() if 'executable' in v)} programs")
+
+
 def cu16(n):
     """Solana's compact-u16 (shortvec) length prefix."""
     out = b""
@@ -557,5 +595,5 @@ def verify(txs, *opts):
 if __name__ == "__main__":
     cmd = sys.argv[1]
     {"signatures": signatures, "transactions": transactions, "elf": elf, "accounts": accounts,
-     "clock": clock, "prefix": prefix, "external": external, "verify": verify,
+     "clock": clock, "prefix": prefix, "external": external, "others": others, "verify": verify,
      "ottersec": ottersec, "programdata": programdata, "earlier-elf": earlier_elf}[cmd](*sys.argv[2:])

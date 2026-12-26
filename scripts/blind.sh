@@ -176,6 +176,7 @@ if [ "$cmd" = capture ]; then
   rm -f "$ORIG"  # read it again from the chain, against the recorded hash when there is one
   fetch_elf
   python3 -I tools/capture.py external "$C-signatures.json" "$C-transactions.jsonl" "$pid" "$C-external.json"
+  python3 -I tools/capture.py others "$C-transactions.jsonl" "$pid" "$C-others.json"
   python3 -I tools/capture.py clock "$C-transactions.jsonl" "$C-clock.json"
   python3 -I tools/capture.py programdata "$pid" "$C-programdata.json"
   # the versions that ran before the last deployment, when the history has more than one (rule 29):
@@ -203,6 +204,7 @@ TOTAL=$(python3 -I -c "import json,sys; print(len(json.load(open(sys.argv[1]))))
 echo "captured without a gap: $N / $TOTAL transactions"
 ARGS=(--program "$pid" --corpus "$C-transactions.jsonl" --signatures "$C-signatures.json" --a "$ORIG" --stub "$STUB" --limit "$N")
 [ -f "$C-external.json" ] && ARGS+=(--external "$C-external.json")
+[ -f "$C-others.json" ] && ARGS+=(--others "$C-others.json")
 [ -f "$C-clock.json" ] && ARGS+=(--clock "$C-clock.json")
 [ -f "$C-programdata.json" ] && ARGS+=(--program-data "$C-programdata.json")
 [ -f "$C-earlier.json" ] && ARGS+=(--earlier "$C-earlier.json")
