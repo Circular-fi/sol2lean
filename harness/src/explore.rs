@@ -25,6 +25,10 @@
 //!
 //! It is then committed on both sides, so that the next round starts from the state it made.
 //!
+//! Against a generated skeleton (`--skeleton`), a call that its validation accepts stops at the
+//! sentinel, and must be one that the original's validation accepts; after a commit it takes the
+//! original's state.
+//!
 //! There is no chain truth for these calls, only A = B. Signatures are not verified (the replay's
 //! LiteSVM), so any account can sign, as the program's authorities do on chain.
 
@@ -32,7 +36,7 @@ use {
     crate::{
         anchor::disc,
         diff_account,
-        replay::TxRec,
+        replay::{sync_to_a, Skeleton, TxRec},
         variants::{self, Registry, Variant, VariantRun},
         AccountDiff,
     },
@@ -842,6 +846,8 @@ pub struct Explorer<'a> {
     token_info: BTreeMap<Address, (Address, Address)>,
     /// the clock's time when the round's state was read
     now: i64,
+    /// B is a skeleton: judged by its rule
+    pub skeleton: Option<&'a Skeleton>,
     pub report: ExploreReport,
 }
 
@@ -883,6 +889,7 @@ impl<'a> Explorer<'a> {
             leaves: BTreeMap::new(),
             token_info: BTreeMap::new(),
             now: 0,
+            skeleton: None,
             report,
         }
     }
@@ -1273,7 +1280,7 @@ impl<'a> Explorer<'a> {
         let old = Self::set_clock(a, b, clock.0, clock.1);
         let (program, programdata) = (self.program, self.programdata());
         let ignored = |k: &Address| *k == program || *k == programdata;
-        let r = variants::run_with(a, b, var, self.payer, seed, &ignored, None, &ignored, None);
+        let r = variants::run_with(a, b, var, self.payer, seed, &ignored, self.skeleton, &ignored, None);
         if let Some(c) = old {
             a.set_sysvar(&c);
             b.set_sysvar(&c);
@@ -1832,25 +1839,26 @@ impl<'a> Explorer<'a> {
             })
             .collect();
         let tx = Transaction { signatures: sigs, message: msg };
-        let ra = a.send_transaction(tx.clone()).map(|_| ()).map_err(|e| format!("{:?}", e.err));
-        let rb = b.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}", e.err));
-        a.expire_blockhash();
-        b.expire_blockhash();
+        let ((ra, la), (rb, lb)) = (variants::exec(a, tx.clone().into()), variants::exec(b, tx.into()));
+        let verdict = self.skeleton.and_then(|sk| sk.verdict(&ra, &rb, &la, &lb));
         if let Some(c) = old {
             a.set_sysvar(&c);
             b.set_sysvar(&c);
         }
         let mut diffs = vec![];
         let programdata = self.programdata();
-        for k in keys.iter().filter(|k| **k != self.program && **k != programdata) {
+        let keys: Vec<Address> = keys.into_iter().filter(|k| *k != self.program && *k != programdata).collect();
+        if verdict.is_some() {
+            sync_to_a(a, b, &keys, &self.program);
+        }
+        for k in &keys {
             diff_account(k, a.get_account(k), b.get_account(k), &mut diffs);
             if a.get_account(k).is_some_and(|x| x.owner == self.program) && owned.insert(*k) {
                 self.created.push(*k);
             }
         }
-        let fmt = |r: &Result<(), String>| r.clone().err().unwrap_or("ok".into());
-        if ra != rb || !diffs.is_empty() {
-            self.report.divergences.push(Divergence { round, instruction: def.name.clone(), label: "commit".into(), a: fmt(&ra), b: fmt(&rb), account_diffs: diffs });
+        if !verdict.unwrap_or(ra == rb) || !diffs.is_empty() {
+            self.report.divergences.push(Divergence { round, instruction: def.name.clone(), label: "commit".into(), a: ra, b: rb, account_diffs: diffs });
         }
         let rep = &mut self.report.instructions[i];
         rep.ok_rounds.push(round);

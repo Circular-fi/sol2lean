@@ -19,7 +19,8 @@
 #                                       the replay context), then the final state vs mainnet now
 #                                       (KEEP_SNAPSHOT=1: vs the snapshot already taken)
 #   scripts/blind.sh skeleton <name>    model → generated Lean skeleton → sBPF → skeleton differential
-#                                       on the history (validates the generator on this program)
+#                                       on the history, then on calls the history never made, guided by
+#                                       the original's errors (validates the generator on this program)
 #   scripts/blind.sh check <name>       compile ports/Gen/<Module>/Handlers.lean and compare the program
 #                                       with the deployed ELF on the whole history, every variant
 #                                       family, and the final state
@@ -135,7 +136,7 @@ build_skeleton() {
   mkdir -p programs/elf/gen
   (cd ports && lake exe lean-svm build "Gen.$mod.Skeleton" "Gen.$mod.Skeleton.entrypoint" -o "../programs/elf/gen/$name.skeleton.so" | grep "ELF .so size")
   profile=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['profile'])" "ports/Gen/$mod/Report.json")
-  vcodes=$(python3 -I -c "import json,sys; c=json.load(open(sys.argv[1])).get('validation_codes',[]); print(','.join(map(str,c)) if c else '0')" "ports/Gen/$mod/Report.json")
+  vcodes=$(python3 -I -c "import json,sys; c=json.load(open(sys.argv[1])).get('validation_codes',[]); print(','.join(map(str,c)))" "ports/Gen/$mod/Report.json")
 }
 
 # the whole program: the generated layer and ports/Gen/<Module>/Handlers.lean
@@ -240,7 +241,8 @@ case "$cmd" in
   skeleton)
     build_skeleton
     "$REPLAY" "${ARGS[@]}" --b "programs/elf/gen/$name.skeleton.so" --variants-all --skeleton "$profile" --validation-codes "$vcodes" \
-      --json "$RUNS/skeleton.json" | grep -E "^A = B|^skeleton|DIVERGE|known gap" ;;
+      --explore "gen/models/$name.json" --explore-json "$RUNS/explore-skeleton.json" \
+      --json "$RUNS/skeleton.json" | grep -E "^A = B|^skeleton|DIVERGE|known gap|^explore: [0-9]" ;;
   check)
     # the handlers (ports/Gen/<Module>/Handlers.lean) against the deployed ELF: the whole history,
     # every variant family, and the final state against mainnet when the history is complete

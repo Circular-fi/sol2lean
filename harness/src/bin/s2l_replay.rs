@@ -30,7 +30,7 @@
 //! instruction of the program built from its model, the history's values and the state the
 //! replay left, steered by the original's errors, compared A vs B (`explore.rs`).
 //! `--explore-budget N` (probes per instruction and round, 150), `--explore-rounds N` (2),
-//! `--explore-json <out.json>`.
+//! `--explore-json <out.json>`. With `--skeleton`, B's validation alone is compared on these calls.
 //!
 //! `--names` maps Anchor instruction discriminators back to names for the report.
 //! `--final` compares, at the end, the replayed state (side A) of every account owned by the
@@ -346,14 +346,11 @@ fn main() -> ExitCode {
     // calls the history never made (explore.rs): last, as they change the state
     let mut explore_ok = true;
     if let Some(m) = arg(&args, "--explore") {
-        if r.skeleton.is_some() {
-            eprintln!("--explore compares whole programs: not with --skeleton");
-            return ExitCode::from(2);
-        }
         let budget = arg(&args, "--explore-budget").map(|x| x.parse().unwrap()).unwrap_or(150);
         let rounds = arg(&args, "--explore-rounds").map(|x| x.parse().unwrap()).unwrap_or(2);
         let mut owned = r.owned.clone();
         let mut x = Explorer::new(Model::load(&m), program, &recs, budget, rounds, &m);
+        x.skeleton = r.skeleton.as_ref();
         x.run(&mut r.a, &mut r.b, &mut owned, &r.registry);
         x.print();
         explore_ok = x.report.hard_divergences() == 0;

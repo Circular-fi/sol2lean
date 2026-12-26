@@ -482,7 +482,7 @@ pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address,
     Some(VariantRun { label, ab_match, a: ra, b: rb, account_diffs: diffs, known_gap, logs_a: la })
 }
 
-fn exec(svm: &mut LiteSVM, tx: VersionedTransaction) -> (String, Vec<String>) {
+pub fn exec(svm: &mut LiteSVM, tx: VersionedTransaction) -> (String, Vec<String>) {
     let r = match svm.send_transaction(tx) {
         Ok(m) => ("ok".to_string(), m.logs),
         Err(f) => (format!("{:?}", f.err), f.meta.logs),
