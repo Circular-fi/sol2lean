@@ -290,7 +290,8 @@
           "ty": "u8"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "Transaction",
@@ -322,7 +323,8 @@
           "ty": "bool"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "TransactionAccount",
@@ -342,7 +344,8 @@
           "ty": "bool"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     }
   ],
   "errors": {
@@ -394,6 +397,12 @@
     "create_multisig": "a function whose body is not one expression",
     "create_transaction": "a function whose body is not one expression",
     "execute_transaction": "a function whose body is not one expression",
+    "multisig::approve": "a function whose body is not one expression",
+    "multisig::change_threshold": "a function whose body is not one expression",
+    "multisig::create_multisig": "a function whose body is not one expression",
+    "multisig::create_transaction": "a function whose body is not one expression",
+    "multisig::execute_transaction": "a function whose body is not one expression",
+    "multisig::set_owners": "a function whose body is not one expression",
     "set_owners": "a function whose body is not one expression"
   },
   "modules": [

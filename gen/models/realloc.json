@@ -151,7 +151,8 @@
           "ty": "String"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     }
   ],
   "errors": null,
@@ -169,6 +170,8 @@
     }
   },
   "ambiguous": {
+    "anchor_realloc::initialize": "a function whose body is not one expression",
+    "anchor_realloc::update": "a function whose body is not one expression",
     "initialize": "a function whose body is not one expression",
     "update": "a function whose body is not one expression"
   },

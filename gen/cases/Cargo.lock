@@ -1933,6 +1933,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "named-values-base"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 1.2.2",
+]
+
+[[package]]
+name = "named_values"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 1.2.2",
+ "named-values-base",
+]
+
+[[package]]
+name = "named_values_032"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 0.32.1",
+ "solana-hash 2.3.0",
+ "solana-native-token 2.3.0",
+ "solana-secp256k1-recover 2.2.1",
+]
+
+[[package]]
 name = "nested_values"
 version = "0.1.0"
 dependencies = [

@@ -352,6 +352,12 @@ EVENT_AUTHORITY = b"__event_authority"
 EVENT_SEEDS = {"kind": "seeds", "list": [f'b"{EVENT_AUTHORITY.decode()}"'], "expr": None, "bump": None, "has_bump": True, "program": None}
 
 
+# the constants of Solana's crates (`solana_program::hash::HASH_BYTES`): never one of the program's
+SOLANA_CONSTS = {n: {"ty": ty, "expr": str(v)} for n, ty, v in (
+    ("HASH_BYTES", "usize", 32), ("LAMPORTS_PER_SOL", "u64", 10**9), ("MAX_SEEDS", "usize", 16), ("MAX_SEED_LEN", "usize", 32),
+    ("PUBKEY_BYTES", "usize", 32), ("SECP256K1_PUBLIC_KEY_LENGTH", "usize", 64), ("SECP256K1_SIGNATURE_LENGTH", "usize", 64))}
+
+
 def is_event_authority(expr):
     return re.sub(r"\s|^crate\s*::", "", expr) == "EVENT_AUTHORITY_AND_BUMP.0"
 
@@ -507,11 +513,13 @@ class Types:
                                           {"name": "upgrade_authority_address", "ty": "Option < Pubkey >"}]}}
 
     def __init__(self, model):
-        self.defs = {**self.BUILTIN, **{t["name"]: t for t in model["types"]}}
+        self.defs = {**self.BUILTIN, **(model.get("enums") or {}), **{t["name"]: t for t in model["types"]}}
+        self.ambiguous = model.get("ambiguous") or {}
+        self.own_space = None  # the `INIT_SPACE` that a type gives itself: `Gen` computes it
 
     def named(self, n):
         if n not in self.defs:
-            raise Unsupported(f"type {n} not in the crate")
+            raise Unsupported(f"type {n}: {self.ambiguous[n]}" if n in self.ambiguous else f"type {n} not in the crate")
         return self.defs[n]
 
     def data(self, t):
@@ -608,6 +616,8 @@ class Types:
             at0, at1 = next(lens, (0, t[2]))
             return at0 + (at1 - at0) * size
         d = self.named(t[1])
+        if not d.get("init_space"):
+            return self.own_space(t[1])
         if d["variants"] is not None:
             return 1 + max([sum(self.field_space(f) for f in fs) for _, fs in d["variants"]] or [0])
         return sum(self.field_space(f) for f in d["fields"])
@@ -1045,6 +1055,21 @@ def replaced(e, by):
     return tuple(replaced(x, by) for x in e)
 
 
+def slice_of(ty):
+    """`T` of the type `&[T]`, `None` of any other."""
+    m = re.fullmatch(r"&?\s*\[(.+)\]", ty)
+    return m.group(1).strip() if m and ";" not in re.sub(r"\[.*\]", "", m.group(1)) else None
+
+
+def sizes(e, slices):
+    """`e` with `size_of_val(x)` as a product, for the parameters `x: &[T]` of `slices` ({x: T})."""
+    if not isinstance(e, (tuple, list)):
+        return e
+    if e and e[0] == "fn" and e[1][-1] == "size_of_val" and len(e[2]) == 1 and e[2][0][0] == "path" and e[2][0][1][0] in slices:
+        return ("bin", "*", ("call", e[2][0], "len", []), ("size_of", slices[e[2][0][1][0]]))
+    return type(e)(sizes(x, slices) for x in e)
+
+
 def renamed(p, new):
     """A pattern whose names are changed."""
     if p[0] == "bind":
@@ -1269,6 +1294,7 @@ class Gen:
                 self.m = model = merge_idl(model)
         self.E = self.p["err"]
         self.T = Types(model)
+        self.T.own_space = lambda name: self.const_int(("path", [name, "INIT_SPACE"]))
         self.pid = program_id or model["program_id"]
         if not self.pid:
             raise Unsupported("the program's id is not in the model (no declare_id! with a literal): pass --program-id")
@@ -1317,16 +1343,30 @@ class Gen:
                 raise Unsupported(f"{name} (a constant of a primitive type)")
             if not path[-2][:1].isupper() and (mods is None or path[-2] in mods):
                 name = path[-1]
+        given = SOLANA_CONSTS.get(path[-1])
+        if given and len(path) > 1 and re.match(r"solana_\w+$|anchor_lang$", path[0]) and path[0] not in (self.m.get("modules") or []):
+            return given
+        return self.item(self.m["consts"], name, path, full) or (given if path[0] != "another_crate" else None)
+
+    def item(self, table, name, path, full):
+        """The constant or the function of the crate that has this name; of several, the one that its path says."""
         ambiguous = self.m.get("ambiguous") or {}
         for n in (name, "::".join(path)):
             if n in ambiguous:
                 # `a::FEE` with several `FEE`: the one of the only module whose path ends with `a`
                 key = "::".join(path) if len(path) > 1 else "::".join(full)
-                found = [k for k in {**self.m["consts"], **ambiguous} if k == key or full[0] != "crate" and k.endswith("::" + key)]
-                if len(full) > 1 and full[0] not in ("self", "super") and len(found) == 1 and found[0] in self.m["consts"]:
-                    return self.m["consts"][found[0]]
+                found = [k for k in {**table, **ambiguous} if k == key or full[0] != "crate" and k.endswith("::" + key)]
+                if len(full) > 1 and full[0] not in ("self", "super") and len(found) == 1 and found[0] in table:
+                    return table[found[0]]
                 raise Unsupported(f"{n}: {ambiguous[n]}")
-        return self.m["consts"].get(name)
+        return table.get(name)
+
+    def function(self, path):
+        """The function of the crate that `path` names (`None`: another's), and its type for `Type::f`."""
+        of, mods = [x for x in path[:-1] if x not in ("crate", "self", "super")], self.m.get("modules")
+        of_module = all(not x[:1].isupper() and (mods is None or x in mods) for x in of)
+        f = self.item(self.m.get("fns", {}), path[-1] if of_module else "::".join(path[-2:]), [*of, path[-1]], path)
+        return f, None if of_module else of[-1]
 
     def array_lengths(self, model):
         """The model with the lengths of its arrays as numbers: `[u8; HASH_BYTES]`, `[u8; 2 * a::N]`. One that
@@ -1373,7 +1413,7 @@ class Gen:
     def key_const(self, expr):
         """A constant `Pubkey` (`address = …`): the four LE words of its 32 bytes. Accepts the
         program's own `ID`, a const or literal `Pubkey::new_from_array([..])`, `pubkey!("..")`,
-        `Pubkey::from_str("..")`, and the known program ids."""
+        `Pubkey::from_str("..")`, `from_str_const`, and the known program ids."""
         e = expr.replace(" ", "")
         if is_event_authority(e):
             return self.event_authority()[0]
@@ -1381,7 +1421,7 @@ class Gen:
             if self.p["declared_id"] and re.fullmatch(r"((crate|self|super)::)*(ID|id\(\))", e):
                 return key_words(self.pid)  # whatever constant of a module has this name
             c = self.const(e.split("::")) if re.fullmatch(r"\w+(::\w+)*", e) else None
-            f = self.m.get("fns", {}).get("::".join(e[:-2].split("::")[-2:])) if re.fullmatch(r"\w+(::\w+)*\(\)", e) else None
+            f = self.function(e[:-2].split("::"))[0] if re.fullmatch(r"\w+(::\w+)*\(\)", e) else None
             if f and not f["params"]:
                 e = f["body"].replace(" ", "")
                 continue
@@ -1420,7 +1460,7 @@ class Gen:
             b = bytes(int_literal(x)[0] for x in m.group(1).split(",") if x)
             assert len(b) == 32, expr
             return [u64le(b[i:i + 8]) for i in (0, 8, 16, 24)]
-        m = re.search(r'(?:pubkey!|from_str)\("([1-9A-HJ-NP-Za-km-z]+)"\)', e)
+        m = re.search(r'(?:pubkey!|from_str(?:_const)?)\("([1-9A-HJ-NP-Za-km-z]+)"\)', e)
         if m:
             return key_words(m.group(1))
         raise Unsupported(f"address {expr}")
@@ -2190,6 +2230,9 @@ class Gen:
             off += 8 * self.T.cells(parse_ty(ix["returns"])) or 8
         return lay, off
 
+    def unknown_account(self, name):
+        return Unsupported(f"Account<{name}>" + (f": {self.T.ambiguous[name]}" if name in self.T.ambiguous else ""))
+
     def record_type(self, f):
         if f["kind"] == "Account" and self.T.defs.get(f["inner"], {}).get("zero_copy"):
             raise Unsupported(f"Account<{f['inner']}> of a zero-copy type")
@@ -2326,12 +2369,16 @@ class Gen:
                 return Num(n, "usize", n, n), "u64"
             if p[-1] == "None" and p[:-1][-1:] in ([], ["Option"], ["COption"]):
                 return None, "none"
+            if p == ["__program_id"]:  # Anchor's own name for the program's id, that 1.x hides
+                return self.key_on_stack("crate::ID", pre), "key"
             if p in (["true"], ["false"]):
                 return ("true" if p[0] == "true" else "false"), "bool"
             if len(p) == 1 and p[0] in env["accounts"]:
                 return env["accounts"][p[0]], "optacct" if p[0] in env["optional"] else "acct"
             if len(p) == 1 and p[0] in env["args"]:
                 return self.arg_value(p[0], env)
+            if len(p) > 1 and p[-2] in self.T.ambiguous:
+                raise Unsupported(f"{p[-2]}: {self.T.ambiguous[p[-2]]}")
             if len(p) > 1 and (of := self.T.defs.get(p[-2])) and of["variants"] is not None and (at := next((i for i, v in enumerate(of["variants"]) if v[0] == p[-1]), None)) is not None:
                 if of["variants"][at][1]:
                     raise Unsupported(f"{p[-2]}::{p[-1]} without its values")
@@ -2360,13 +2407,15 @@ class Gen:
             if self.derefs(t := self.static_type(e[2], env)):
                 raise Unsupported(f"`*` on {t[1]}, which gives another value")
             x, kd = self.lower(e[2], env, pre, want)
-            if kd not in ("key", "u64", "wide", "bool", "bytes", "opt", "vec", "enum"):
+            if kd not in ("key", "u64", "wide", "bool", "bytes", "opt", "vec", "enum", "struct", "encoded"):
                 raise Unsupported(f"expression {e}")
             return x, kd
         if k == "field":
             base, f = e[1], e[2]
             if base[0] in ("fn", "call", "lowered", "try", "if", "match", "let", "tuple") and f in ("0", "1", "2", "3") and not self.struct_at(base, env):
                 x, kd = self.lower(base, env, pre)
+                if kd == "encoded":
+                    return self.encoded_field(*x, f, pre)
                 if kd == "tuple" and int(f) < len(x):
                     return x[int(f)]
                 if kd != "pda" or f not in "01":
@@ -2590,17 +2639,16 @@ class Gen:
             return self.lower(e[2][0], env, pre), "some"
         if k == "fn" and e[1][-2:] == ["Pubkey", "default"] and not e[2]:
             return self.key_on_stack("Pubkey::default()", pre), "key"
+        if k == "fn" and e[1][-2:] in (["Pubkey", "from"], ["Pubkey", "new_from_array"]) and len(e[2]) == 1:
+            x, kd = self.lower(e[2][0], env, pre)
+            if kd != "bytes" or x[1] != "32":
+                raise Unsupported(f"{'::'.join(e[1])} of {kd}")
+            return x[0], "key"
         if k == "fn":
             name = "::".join(e[1])
             if e[1][-1] == "id" and not e[2] and (len(e[1]) == 1 or "::".join(e[1][-2:]) not in self.m.get("fns", {})):
                 return self.key_on_stack(name + "()", pre), "key"
-            # keyed by its name, whatever its module; by its type and its name
-            of, mods = [x for x in e[1][:-1] if x not in ("crate", "self", "super")], self.m.get("modules")
-            of_module = all(not x[:1].isupper() and (mods is None or x in mods) for x in of)
-            key = e[1][-1] if of_module else "::".join(e[1][-2:])
-            if key in (self.m.get("ambiguous") or {}):
-                raise Unsupported(f"{key}: {self.m['ambiguous'][key]}")
-            f = self.m.get("fns", {}).get(key)
+            f, of = self.function(e[1])
             if not f and e[1][-2:] == ["Pubkey", "find_program_address"] and len(e[2]) == 2:
                 return self.find_address(*e[2], env, pre), "pda"
             if not f and e[1][-1] in ATA_FNS and len(e[2]) == ATA_FNS[e[1][-1]] and e[1][0] not in ("crate", "another_crate"):
@@ -2613,7 +2661,7 @@ class Gen:
                 pre += [f"  let {v} ← stackAlloc 32", f"  ataAddress {' '.join(x for x, _ in keys)} {v}"]
                 return v, "key"
             if f:
-                return self.follow(f, None if of_module else of[-1], e[2], called, pre, want)
+                return self.follow(f, of, e[2], called, pre, want)
             raise Unsupported(f"call {name}")
         if k == "arr" and len(e[1]) == 1:
             x, kd = self.lower(e[1][0], env, pre)
@@ -2641,6 +2689,16 @@ class Gen:
                 if self.T.defs[a[2]].get("own_eq") or all(x[1] or not x[0].isdigit() and self.T.data(("named", x[2])) for x in (a, b)):
                     raise Unsupported(f"`{e[1]}` of two {a[2]}")
                 return f"({a[0]} {e[1]} {b[0]})", "bool"  # one of them holds no value: the tags say it all
+            if ka in ("struct", "encoded") and kb in ("struct", "encoded") and a[-1] == b[-1]:  # `derive(PartialEq)`: field by field
+                d = self.T.named(a[-1])
+                if d.get("own_eq"):
+                    raise Unsupported(f"`{e[1]}` of two {a[-1]}, which derives no `PartialEq`")
+                a, b, same = ("lowered", a, ka), ("lowered", b, kb), ("path", ["true"])
+                for f in reversed(d["fields"]):
+                    one = ("bin", "==", ("field", a, f["name"]), ("field", b, f["name"]))
+                    same = one if same == ("path", ["true"]) else ("bin", "&&", one, same)
+                x, _ = self.lower(same, env, pre, "bool")
+                return (x if e[1] == "==" else f"(!{x})"), "bool"
             if {ka, kb} == {"opt", "some"}:
                 (ob, oo, inner), (x, kx) = (a, b) if ka == "opt" else (b, a)
                 if inner == ("pubkey",) and kx in ("key", "acct"):
@@ -2692,6 +2750,11 @@ class Gen:
                 return f"({a} {op} {b})", "bool"
             if "wide" in (ka, kb) and {ka, kb} <= {"wide", "u64"}:
                 return self.wide(op, a, b, pre)
+            if ka == kb == "enum" and a[2] == b[2] and op in ("<", "<=", ">", ">="):  # by their numbers
+                d = self.T.defs[a[2]]
+                if not d.get("ordered") or d.get("discriminants") or self.T.data(("named", a[2])) or a[0].isdigit() and b[0].isdigit():
+                    raise Unsupported(f"`{op}` of two {a[2]}")
+                return f"({a[0]} {op} {b[0]})", "bool"
             if ka != "u64" or kb != "u64":
                 raise Unsupported(f"`{op}` on {ka} and {kb}")
             if op in ("==", "!=", "<", "<=", ">", ">="):
@@ -2808,6 +2871,8 @@ class Gen:
         """What the names of a `let` stand for."""
         if isinstance(names, list):
             x, kd = self.lower(e, env, pre)
+            if kd == "pda":
+                x, kd = [(x[0], "key"), (x[1], "u64")], "tuple"
             if kd != "tuple" or len(x) != len(names):
                 raise Unsupported(f"`let` of {len(names)} names on {kd}")
             return {n: ("lowered", *v) for n, v in zip(names, x) if n != "_"}
@@ -2818,6 +2883,9 @@ class Gen:
             root = root[2] if root[0] == "un" else root[1]
         if place(e) and ty not in INTS and (root[0] == "lowered" or root[1][0] in env["accounts"] or root[1][0] in env["args"]):
             return {names: e}
+        if bare(e) == ("arr", []) and (of := slice_of(ty)):  # `&[]`
+            of = parse_ty(of)
+            return {names: ("lowered", ("0", "0"), "bytes") if of == ("prim", "u8") else ("lowered", ("0", "0", "0", of), "vec")}
         x, kd = self.lower(e, env, pre)
         if kd == "u64" and ty in INTS and isinstance(x, Num) and x.ty is None:
             x, kd = (widen(x, ty), "wide") if ty in WIDE else (Num(x, ty, x.lo, x.hi), kd)
@@ -3208,6 +3276,7 @@ class Gen:
         if env.get("depth", 0) > 8:
             raise Unsupported("functions that call each other too deep")
         body = Parser(re.sub(r"\bSelf\b", of, f["body"]) if of else f["body"]).parse(body=True)
+        body = sizes(body, {p: of for p, ty in zip(f["params"], f.get("types") or []) if (of := slice_of(ty))})
         if hidden := (free(body) - {*f["params"], "self"}) & {*env["accounts"], *env["args"]}:
             raise Unsupported(f"a function that reads {', '.join(sorted(hidden))}, a name the accounts have too")
         calm, by = {**env, "tried": False}, {}
@@ -3627,6 +3696,8 @@ class Gen:
 
     # --- Validate.lean ---
     def validate_lean(self):
+        if not self.m["instructions"]:
+            raise Unsupported("no instruction: not a program")
         L = [f"/- Generated by tools/s2l_gen.py (profile {self.prof_name}). Do not edit: regenerate. -/",
              f"import Gen.{self.mod}.Types", f"import Gen.{self.mod}.Holes", "", "open LeanSVM", "open Sol2Lean",
              "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}", ""]
@@ -3661,7 +3732,7 @@ class Gen:
                 out += self.check(ixn, name, "spl-token-account", "accountOwnedByWrongProgram/DidNotDeserialize",
                                   f"  chkSplTokenAccount {a}")
             else:
-                raise Unsupported(f"Account<{inner}>")
+                raise self.unknown_account(inner)
         elif k == "AccountLoader":
             if P == "0.14":
                 raise Unsupported("AccountLoader in 0.14")
@@ -3754,6 +3825,8 @@ class Gen:
             return []
         if k == "zeroed":
             rt = self.record_type(f) or self.loader(f)
+            if not rt:
+                raise self.unknown_account(f["inner"])
             own = len(self.disc(self.T.defs[rt], "account")) != 8
             if P["zero"] == "0.14":
                 lines = self.check(ixn, name, "zero", "constraintZero", f"  A014.chkZeroDisc {a}")

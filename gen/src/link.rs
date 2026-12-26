@@ -4,7 +4,7 @@
 //! under a name of its own. A name of any other crate is left as it is, for the generator to refuse.
 
 use {
-    crate::{anchor_feature::{dependencies, User}, cfg, known::followed, v12},
+    crate::{anchor_feature::{dependencies, User}, cfg, known::{followed, OWN}, v12},
     proc_macro2::{Group, Ident, Span, TokenStream, TokenTree},
     quote::ToTokens,
     std::{collections::{BTreeMap, BTreeSet}, path::{Path, PathBuf}, rc::Rc},
@@ -21,6 +21,9 @@ const BUILTIN: &[&str] = &["Mint", "TokenAccount", "TokenInterface", "ProgramDat
 
 /// And its functions.
 const FUNCTIONS: &[&str] = &["get_associated_token_address", "get_associated_token_address_with_program_id"];
+
+/// And the constants of Solana's crates.
+const VALUES: &[&str] = &["HASH_BYTES", "LAMPORTS_PER_SOL", "MAX_SEEDS", "MAX_SEED_LEN", "PUBKEY_BYTES", "SECP256K1_PUBLIC_KEY_LENGTH", "SECP256K1_SIGNATURE_LENGTH"];
 
 /// Before a name the generator must not take for one it knows: it comes from a crate that is not read,
 /// or its item is not carried by the model.
@@ -41,7 +44,8 @@ fn reserved(name: &str) -> bool {
 
 /// Whether the generator can take a type of this crate for the one it knows under the same name.
 fn trusted(krate: &str) -> bool {
-    ["anchor_", "solana_", "spl_"].iter().any(|x| krate.starts_with(x)) || ["std", "core", "alloc", "mpl_token_metadata"].contains(&krate)
+    // `solana_hash_512::HASH_BYTES` is not the 32 of the others
+    ["anchor_", "solana_", "spl_"].iter().any(|x| krate.starts_with(x)) && krate != "solana_hash_512" || ["std", "core", "alloc", "mpl_token_metadata"].contains(&krate)
 }
 
 fn is_id(path: &[String]) -> bool {
@@ -131,7 +135,7 @@ fn derives(attrs: &[syn::Attribute], names: &[&str]) -> bool {
 }
 /// A type the model describes.
 fn modelled(attrs: &[syn::Attribute]) -> bool {
-    has(attrs, &["account", "event", "zero_copy", "error_code"]) || derives(attrs, &["AnchorSerialize", "AnchorDeserialize"])
+    has(attrs, &["account", "event", "zero_copy", "error_code"]) || derives(attrs, &["AnchorSerialize", "AnchorDeserialize", "BorshSerialize", "BorshDeserialize"])
 }
 fn uses_of(items: &[syn::Item]) -> Vec<Use> {
     fn walk(t: &syn::UseTree, at: &Names, u: &syn::ItemUse, out: &mut Vec<Use>) {
@@ -529,7 +533,7 @@ impl Linker {
         let program = if let syn::Item::Struct(_) = &item { world.program_id(c, m, i) } else { None };
         let ident = match &mut item {
             syn::Item::Struct(x) if modelled(&x.attrs) || program.is_some() => &mut x.ident,
-            syn::Item::Enum(x) if modelled(&x.attrs) => &mut x.ident,
+            syn::Item::Enum(x) if modelled(&x.attrs) || x.variants.iter().all(|v| matches!(v.fields, syn::Fields::Unit)) => &mut x.ident,
             syn::Item::Const(x) => &mut x.ident,
             syn::Item::Fn(x) if followed(&x.block) => &mut x.sig.ident,
             _ => {
@@ -548,7 +552,20 @@ impl Linker {
         self.within(c, m).item(&mut item);
         if let syn::Item::Struct(syn::ItemStruct { attrs, .. }) | syn::Item::Enum(syn::ItemEnum { attrs, .. }) = &item {
             if !modelled(attrs) {
+                if let syn::Item::Enum(_) = &item {
+                    self.out.push(item);
+                }
                 return Some(name);
+            }
+            // what the type says of itself, when it derives neither
+            let codec = OWN.iter().find_map(|x| world.impls(c, m, i, Some(x)).next().map(|_| Ident::new(x, Span::call_site())));
+            let ty = Ident::new(&name, Span::call_site());
+            self.out.extend(codec.map(|x| syn::parse_quote!(impl #x for #ty {})));
+            for (at, x) in world.impls(c, m, i, Some("Space")) {
+                for mut k in x.items.iter().filter(|k| matches!(k, syn::ImplItem::Const(k) if k.ident == "INIT_SPACE")).cloned() {
+                    self.within(c, at).member(&mut k);
+                    self.out.push(syn::parse_quote!(impl #ty { #k }));
+                }
             }
             // `#[account]` implements `Owner` with the `crate::ID` of the crate it is in
             let owner = if has(attrs, &["account"]) { world.find(c, &vec![], &["ID".to_string()], false, Space::Value) } else { None };
@@ -680,11 +697,12 @@ struct Within<'a> {
 impl Within<'_> {
     /// Where the name would be taken for another's: a path from the crate that has it.
     fn apart(&mut self, path: &[String], def: Option<Def>) -> Option<Names> {
-        let full = if let Some(Def::Elsewhere(p)) = &def { p } else { path };
+        let full = if let Some(Def::Elsewhere(p)) = &def { p.clone() } else { path.to_vec() };
         self.linker.unread.extend(full.iter().rev().take(2).cloned());
         let taken = |x: &[String]| x.iter().rev().take(2).any(|n| self.linker.items.contains(n));
         let unread = |x: &[String]| [&[UNREAD.to_string()], x].concat();
-        let (id, known) = (is_id(path), is_known(path));
+        // under its name here, or its own: `use a::ID as B`
+        let (id, known) = (is_id(path), is_known(path) || is_known(&full) || VALUES.contains(&full[full.len() - 1].as_str()));
         match def {
             Some(Def::Elsewhere(p)) if known && !trusted(&p[0]) => Some(unread(&p)),
             // and `use a::B as C`, `a::ID`: the generator knows some of these by their path
@@ -709,7 +727,8 @@ impl Within<'_> {
         let world = self.linker.world.clone();
         match world.find(self.c, &self.m, path, root, Space::Type) {
             Some(Def::Item(c, m, i)) if c > 0 => self.linker.copy(c, &m, i).map(|x| vec![x]).or_else(|| self.apart(path, Some(Def::Item(c, m, i)))),
-            Some(Def::Item(..) | Def::Module(..)) => None,
+            Some(Def::Item(c, m, i)) => self.renamed(path, &m, world.item(c, &m, i)),
+            Some(Def::Module(..)) => None,
             Some(Def::Elsewhere(p)) if BUILTIN.contains(&p[p.len() - 1].as_str()) && !trusted(&p[0]) => {
                 self.linker.refused.get_or_insert(format!("type `{}` has the name of another that the generator knows", p.join("::")));
                 None
@@ -733,6 +752,8 @@ impl Within<'_> {
             Some(Def::Item(c, m, i)) if world.is_new(c, &m, i) || is_known(path) => return self.linker.copy(c, &m, i).map(|x| vec![x]).or_else(|| self.apart(path, Some(Def::Item(c, m, i)))),
             Some(Def::Variant(c, m, i, v)) if c > 0 => return self.linker.copy(c, &m, i).map(|x| vec![x, v]),
             Some(Def::Elsewhere(p)) => return self.apart(path, Some(Def::Elsewhere(p))),
+            Some(Def::Item(c, m, i)) => return self.renamed(path, &m, world.item(c, &m, i)),
+            Some(Def::Variant(c, m, i, v)) => return self.renamed(&path[..path.len() - 1], &m, world.item(c, &m, i)).map(|p| [p, vec![v]].concat()),
             Some(_) => return None,
             None => {}
         }
@@ -742,6 +763,7 @@ impl Within<'_> {
                 Some(Def::Item(c, m, i)) if c > 0 => return Some(vec![self.linker.member(c, &m, i, last), last.clone()]),
                 Some(Def::Elsewhere(p)) => return self.apart(path, Some(Def::Elsewhere([p, vec![last.clone()]].concat()))),
                 Some(Def::Item(..)) if is_known(path) => return Some(vec!["crate".into(), of[of.len() - 1].clone(), last.clone()]),
+                Some(Def::Item(c, m, i)) => return self.renamed(of, &m, world.item(c, &m, i)).map(|p| [p, vec![last.clone()]].concat()),
                 Some(_) => return None,
                 None => {}
             }
@@ -815,7 +837,8 @@ impl Within<'_> {
         }
     }
 
-    fn function(&mut self, sig: &syn::Signature, body: &mut syn::Block) {
+    fn function(&mut self, sig: &mut syn::Signature, body: &mut syn::Block) {
+        Aliases(self).visit_signature_mut(sig);
         struct Bound<'a>(&'a mut BTreeSet<String>);
         impl VisitMut for Bound<'_> {
             fn visit_pat_ident_mut(&mut self, p: &mut syn::PatIdent) {
@@ -823,7 +846,7 @@ impl Within<'_> {
             }
         }
         let before = self.locals.clone();
-        Bound(&mut self.locals).visit_signature_mut(&mut sig.clone());
+        Bound(&mut self.locals).visit_signature_mut(sig);
         Bound(&mut self.locals).visit_block_mut(&mut body.clone());
         self.visit_block_mut(body);
         self.locals = before;
@@ -835,7 +858,7 @@ impl Within<'_> {
                 self.visit_type_mut(&mut k.ty);
                 self.visit_expr_mut(&mut k.expr);
             }
-            syn::ImplItem::Fn(f) if followed(&f.block) => self.function(&f.sig, &mut f.block),
+            syn::ImplItem::Fn(f) if followed(&f.block) => self.function(&mut f.sig, &mut f.block),
             _ => {}
         }
     }
@@ -864,9 +887,20 @@ impl Within<'_> {
                 self.visit_type_mut(&mut x.ty);
                 self.visit_expr_mut(&mut x.expr);
             }
-            syn::Item::Fn(x) if followed(&x.block) => self.function(&x.sig, &mut x.block),
+            syn::Item::Fn(x) if followed(&x.block) => self.function(&mut x.sig, &mut x.block),
             syn::Item::Impl(x) => x.items.iter_mut().filter(|i| x.trait_.is_none() || matches!(i, syn::ImplItem::Const(_))).for_each(|i| self.member(i)),
             _ => {}
+        }
+    }
+}
+
+/// In a signature, the types that have another name: the others stay as they are.
+struct Aliases<'a, 'b>(&'a mut Within<'b>);
+
+impl VisitMut for Aliases<'_, '_> {
+    fn visit_type_mut(&mut self, t: &mut syn::Type) {
+        if !self.0.alias(t) {
+            visit_mut::visit_type_mut(self, t);
         }
     }
 }
@@ -880,22 +914,45 @@ fn to_path(p: &[String]) -> syn::Path {
     syn::parse_str(&p.join("::")).unwrap()
 }
 
+impl Within<'_> {
+    /// Puts the type that an alias stands for in its place, when `t` is one.
+    fn alias(&mut self, t: &mut syn::Type) -> bool {
+        let syn::Type::Path(syn::TypePath { qself: None, path }) = &t else { return false };
+        let world = self.linker.world.clone();
+        let Some(Def::Item(c, m, i)) = world.find(self.c, &self.m, &names(path), path.leading_colon.is_some(), Space::Type) else { return false };
+        let syn::Item::Type(alias) = world.item(c, &m, i) else { return false };
+        if !alias.generics.params.is_empty() || has(&alias.attrs, &["cfg"]) {
+            return false;
+        }
+        let mut to = (*alias.ty).clone();
+        self.linker.within(c, &m).visit_type_mut(&mut to);
+        *t = to;
+        true
+    }
+
+    /// The path of an item of the program that `use` gives another name (`a::X` for `use a::X as Y`), or of a
+    /// constant or a function whose name is not the only one of the program.
+    fn renamed(&self, path: &[String], m: &Names, item: &syn::Item) -> Option<Names> {
+        let name = match item {
+            syn::Item::Struct(x) => &x.ident,
+            syn::Item::Enum(x) => &x.ident,
+            syn::Item::Const(x) => &x.ident,
+            syn::Item::Fn(x) => &x.sig.ident,
+            _ => return None,
+        };
+        let same = |i: &&syn::Item| matches!(i, syn::Item::Const(syn::ItemConst { ident, .. }) | syn::Item::Fn(syn::ItemFn { sig: syn::Signature { ident, .. }, .. }) if ident == name);
+        let several = matches!(item, syn::Item::Const(_) | syn::Item::Fn(_)) && self.linker.world.0[0].modules.values().flat_map(|x| x.items.iter().filter(same)).nth(1).is_some();
+        (several || path[path.len() - 1] != name.to_string()).then(|| [&["crate".to_string()], &m[..], &[name.to_string()]].concat())
+    }
+}
+
 impl VisitMut for Within<'_> {
     fn visit_type_mut(&mut self, t: &mut syn::Type) {
+        if self.alias(t) {
+            return;
+        }
         if let syn::Type::Path(syn::TypePath { qself: None, path }) = t {
             let (segs, root) = (names(path), path.leading_colon.is_some());
-            let world = self.linker.world.clone();
-            // an alias is the type it stands for
-            if let Some(Def::Item(c, m, i)) = world.find(self.c, &self.m, &segs, root, Space::Type) {
-                if let syn::Item::Type(alias) = world.item(c, &m, i) {
-                    if alias.generics.params.is_empty() && !has(&alias.attrs, &["cfg"]) {
-                        let mut to = (*alias.ty).clone();
-                        self.linker.within(c, &m).visit_type_mut(&mut to);
-                        *t = to;
-                        return;
-                    }
-                }
-            }
             if let Some(new) = self.type_path(&segs, root) {
                 let arguments = path.segments.last().map(|x| x.arguments.clone()).unwrap_or_default();
                 *path = to_path(&new);
@@ -1379,6 +1436,31 @@ mod tests {
         let own = "#[derive(AnchorSerialize)] pub struct H([u8; 2]); impl H { pub fn a(&self) -> u8 { self.b() } fn b(&self) -> u8 { let mut x = 1; x } fn c(&self) -> u8 { 1 } } impl std::ops::Deref for H { type Target = [u8; 2]; fn deref(&self) -> &[u8; 2] { &self.0 } }";
         assert_eq!(of(&format!("use common::*; #[account] pub struct S {{ h: H }} {}", accounts("s.h.a() == 3")), own),
             text("#[derive(AnchorSerialize)] pub struct H([u8; 2]); impl H { pub fn a(&self) -> u8 { self.b() } } impl H { fn deref(&self) -> &[u8; 2] { &self.0 } } impl H { fn b() { loop {}; } }"));
+    }
+
+    #[test]
+    fn a_name_that_use_changes() {
+        // of the program: an item under its own name, by its module when it has the name of another
+        becomes(
+            "use a::{Pool as P, Mode as M, N as OLD, f as g, S as T}; const A: u64 = OLD + g(M::Fast) + T::Z + b::N; #[account] pub struct H { p: P } mod a { pub const N: u64 = 1; pub fn f(m: Mode) -> u64 { 1 } #[account] pub struct Pool { n: u64 } pub enum Mode { Fast } pub struct S; impl S { pub const Z: u64 = 3; } } mod b { pub const N: u64 = 2; }",
+            "",
+            "use a::{Pool as P, Mode as M, N as OLD, f as g, S as T}; const A: u64 = crate::a::N + crate::a::f(crate::a::Mode::Fast) + crate::a::S::Z + crate::b::N; #[account] pub struct H { p: crate::a::Pool } mod a { pub const N: u64 = 1; pub fn f(m: Mode) -> u64 { 1 } #[account] pub struct Pool { n: u64 } pub enum Mode { Fast } pub struct S; impl S { pub const Z: u64 = 3; } } mod b { pub const N: u64 = 2; }",
+        );
+        // of another crate: an enum that only has numbers, a type's own space and codec, an alias in a signature
+        becomes(
+            "use common::{Mode as M, Text, f}; const A: u8 = M::Fast as u8 + f(&[]); #[account] pub struct H { t: Text }",
+            "pub enum Mode { Fast = 2 } #[derive(AnchorSerialize)] pub struct Text(String); impl BorshDeserialize for Text {} impl Space for Text { const INIT_SPACE: usize = N; } const N: usize = 4; type Tag = [u8; 2]; pub fn f(x: &[Tag]) -> u8 { 1 }",
+            "const A: u8 = Mode::Fast as u8 + f(&[]); #[account] pub struct H { t: Text }
+             pub mod s2l_other_crates { pub enum Mode { Fast = 2 } pub fn f(x: &[[u8; 2]]) -> u8 { 1 } impl BorshDeserialize for Text {} const N: usize = 4; impl Text { const INIT_SPACE: usize = N; } #[derive(AnchorSerialize)] pub struct Text(String); }",
+        );
+        // the constants the generator knows are Solana's: not those of a crate that is not read
+        becomes(
+            "use anchor_lang::HASH_BYTES; use apart::MAX_SEEDS; use apart::{MAX_SEED_LEN as LONG, get_associated_token_address as ata, ID as APART}; const A: usize = HASH_BYTES + MAX_SEEDS + LONG; fn f() { g(APART, ata()) }",
+            "",
+            "use anchor_lang::HASH_BYTES; use apart::MAX_SEEDS; use apart::{MAX_SEED_LEN as LONG, get_associated_token_address as ata, ID as APART}; const A: usize = HASH_BYTES + another_crate::apart::MAX_SEEDS + another_crate::apart::MAX_SEED_LEN;
+             fn f() { g(another_crate::apart::ID, another_crate::apart::get_associated_token_address()) }",
+        );
+        assert!(!trusted("solana_hash_512"));
     }
 
     #[test]

@@ -181,6 +181,7 @@ fn main() -> anyhow::Result<()> {
     };
     let mut m = m;
     known::unique_names(&m)?;
+    known::own_codecs(&mut m, &lib)?;
     m.features = features;
     let lock = lock_file(&dir);
     m.anchor_lock = lock.as_deref().and_then(|l| anchor_lock(l, &anchor));

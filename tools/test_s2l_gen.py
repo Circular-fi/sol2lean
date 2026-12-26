@@ -738,14 +738,13 @@ class Refusals(unittest.TestCase):
         rule = {**one, "name": "Rule", "fields": [], "variants": [["Free", []], ["Min", [{"name": "0", "ty": "u64"}]]]}
         of = lambda e: lower(e, types=[one, rule], fields="v: Vec < u64 >, d: Vec < i64 >, b: Vec < u8 >, t: String, w: Vec < u128 >, i: Vec < In >, r: Vec < Rule >, a: [u16 ; 3], n: u64, one: In, k: Pubkey, o: Vec < Option < u8 > >")
         for e, why in (("s.t.contains(\"a\")", "method contains"), ("s.d.iter().sum::<i64>() == 1", "not unsigned"), ("s.w.iter().sum::<u128>() == 1", "not unsigned"),
-                       ("s.v.iter().filter(|x| **x > 1).map(|x| *x + 1).sum::<u64>() == 1", "map after filter"), ("s.i.contains(&s.one)", "on encoded and struct"),
-                       ("s.i.iter().any(|x| *x == s.one)", "expression"), ("s.r.contains(&Rule::Free)", "the size of a value"), ("s.a.contains(&s.n)", "types u16 and u64"),
+                       ("s.v.iter().filter(|x| **x > 1).map(|x| *x + 1).sum::<u64>() == 1", "map after filter"), ("s.r.contains(&Rule::Free)", "the size of a value"), ("s.a.contains(&s.n)", "types u16 and u64"),
                        ("s.a.iter().any(|x| *x == 70000)", "beyond u16"), ("s.v.contains(&s.d[0])", "types u64 and i64"), ("s.v.get(s.n) == Some(&3)", "get by a u64"),
                        ("s.o.get(1) == Some(&None)", "get of elements"), ("s.i[0].k == s.k", "no fixed size"), ("s.v == s.v", "on vec and vec"),
                        ("s.v.iter().any(|x| { require!(*x == 1, Oops::Unknown); true })", "without `?`"), ("s.v.iter().any(|x| s.v.first()? == x)", "without `?`"),
                        *((f"s.v.iter().{m}.any(|x| *x == 1)", "method any") for m in ("rev()", "skip(1)", "take(1)")), ("s.v.iter().position(|x| *x == 1) == Some(1)", "method position")):
             self.refused(why, of, e)
-        for e in ("s.w.contains(&1)", "s.i.iter().any(|x| x.s == s.t)", "s.o.iter().any(|x| x.is_none())", "s.d.contains(&-1)", "s.b.iter().any(|&x| x == 1)"):
+        for e in ("s.w.contains(&1)", "s.i.iter().any(|x| x.s == s.t)", "s.i.contains(&s.one)", "s.i.iter().any(|x| *x == s.one)", "s.o.iter().any(|x| x.is_none())", "s.d.contains(&-1)", "s.b.iter().any(|&x| x == 1)"):
             self.assertRegex(of(e), r"^ok\d+$")
 
     def test_methods_of_a_type(self):
@@ -766,6 +765,46 @@ class Refusals(unittest.TestCase):
             self.refused(why, of, e, more)
         self.refused("n: twice", of, "s.h.n() == 1", ambiguous={"Hash::n": "twice"})
         self.refused("deref: no", lambda: lower("s.h.as_ref() == s.k.as_ref()", types=types, fields="h: Hash, k: Pubkey", ambiguous={"Hash::deref": "no"}))
+
+    def test_named_values(self):
+        t = lambda name, *fields, **more: {"name": name, "attr": None, "init_space": False, "variants": None, "fields": [{"name": n, "ty": x} for n, x in fields], **more}
+        mode, stage = t("Mode", variants=[["Slow", []], ["Fast", []]]), t("Stage", variants=[["New", []], ["Done", []]], ordered=True)
+        const = lambda expr, ty="usize": {"ty": ty, "expr": expr}
+        of = lambda e, types=(stage, t("Hash", ("0", "[u8 ; 32]"), ("n", "u16"))), **k: lower(e, types=types, fields="n: u64, s: Stage, h: Hash, o: Hash, v: Vec < u16 >", enums={"Mode": mode}, **k)
+        # a constant of Solana's crates, unless the program has one of this name; its path says whose it is
+        own = {"consts": {"HASH_BYTES": const("5")}, "modules": ["hash"]}
+        self.assertEqual(of("s.n as usize == HASH_BYTES"), "((← loadU64 ctx (8 + 0)) == 32)")
+        self.assertIn("== 5)", of("s.n as usize == HASH_BYTES", **own))
+        self.assertIn("== 5)", of("s.n as usize == crate::hash::HASH_BYTES", **own))
+        self.assertIn("== 32)", of("s.n as usize == solana_program::hash::HASH_BYTES", **own))
+        self.refused("name another_crate::a::HASH_BYTES", of, "s.n as usize == another_crate::a::HASH_BYTES")
+        self.assertIn("== 1)", of("s.n == Mode::Fast as u64"))
+        self.refused("Mode: twice", of, "s.n == Mode::Fast as u64", ambiguous={"Mode": "twice"})
+        for constraints in ([], [{"kind": "zeroed"}]):
+            self.refused("Account<S>: its own", lambda: program([("a", "Account", "S", *constraints)], ambiguous={"S": "its own"}).validate_lean())
+        self.assertEqual(of("s.s >= Stage::Done"), "((← loadU64 ctx (8 + 8 + 0)) >= 1)")
+        for more in ({"ordered": False}, {"discriminants": ["7", "3"]}):
+            self.refused("`<` of two Stage", of, "s.s < Stage::Done", [{**stage, **more}, t("Hash")])
+        self.assertEqual(of("s.h != s.o").count("loadU64"), 4)
+        self.refused("derives no `PartialEq`", of, "s.h == s.o", [stage, t("Hash", ("0", "u8"), own_eq=True)])
+        # `size_of_val` of a slice, not of the vector itself
+        fn = lambda ty: {"fns": {"size": {"params": ["x"], "types": [ty], "ret": "usize", "body": "std :: mem :: size_of_val (x)"}}}
+        self.assertIn(" * 2) == 4)", of("size(&s.v) == 4", **fn("& [u16]")))
+        self.assertEqual(of("size(&[]) == 4", **fn("& [[u8 ; 20]]")), "((0 * 20) == 4)")
+        self.refused("size_of_val", of, "size(&s.v) == 4", **fn("& Vec < u16 >"))
+        # one of several functions, by its module
+        two = {f"{m}::fits": {"params": [], "types": [], "ret": "bool", "body": b} for m, b in (("a", "true"), ("b", "false"))}
+        self.assertEqual(of("crate::b::fits()", fns=two, modules=["a", "b"], ambiguous={"fits": "twice"}), "false")
+        self.refused("fits: twice", of, "fits()", fns=two, modules=["a", "b"], ambiguous={"fits": "twice"})
+
+    def test_own_space(self):
+        t = lambda name, ty, own, **more: {"name": name, "attr": "account", "init_space": not own, "variants": None, "fields": [{"name": "x", "ty": ty, **more}]}
+        size = lambda consts: program([], types=[t("S", "Vec < Text >", False, max_len=[3]), t("Text", "Vec < u8 >", True)], consts=consts).T.init_space(("named", "S"))
+        self.assertEqual(size({"Text::INIT_SPACE": {"ty": "usize", "expr": "4 + 3"}}), 25)
+        self.refused("INIT_SPACE", size, {})
+
+    def test_no_instruction(self):
+        self.refused("not a program", lambda: with_features("1.2.2", instructions=[]).validate_lean())
 
     def test_stack_first(self):
         # what is taken on the stack after four joins is taken at the top, each under a name of its own

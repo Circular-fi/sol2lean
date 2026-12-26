@@ -566,7 +566,8 @@
           "ty": "u8"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     }
   ],
   "errors": {
@@ -691,6 +692,7 @@
     }
   },
   "ambiguous": {
+    "instructions::make_offer::save_offer": "a function whose body is not one expression",
     "save_offer": "a function whose body is not one expression"
   },
   "modules": [

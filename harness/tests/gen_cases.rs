@@ -576,6 +576,81 @@ fn vector_cases() -> Vec<Case> {
     out
 }
 
+/// named_values: constants of Solana's crates, plain enums, renamed imports, `size_of_val`, `==` of structs.
+fn named_cases() -> Vec<Case> {
+    const RAW: &str = "Custom(2003)";
+    let mut out = vec![];
+    let mut c = |krate: &'static str, ix: &'static str, what: String, args: Vec<u8>, acc: Acc, anchor: &'static str| {
+        out.push(Case { krate, ix, what: what.leak(), data: [disc("global", ix), args].concat(), acc, anchor, expect: Equal })
+    };
+    let list = |of: &[Vec<u8>]| [(of.len() as u32).to_le_bytes().to_vec(), of.concat()].concat();
+    let text = |x: &[u8]| [(x.len() as u32).to_le_bytes().to_vec(), x.to_vec()].concat();
+    let pair = |hash: u8, n: u64, stage: u8, name: &[u8], on: u8, cap: Option<u64>| {
+        [vec![hash; 32], n.to_le_bytes().to_vec(), vec![stage], text(name), vec![on], cap.map_or(vec![0], |x| [vec![1], x.to_le_bytes().to_vec()].concat())].concat()
+    };
+    let one = || pair(1, 2, 3, b"name", 1, Some(4));
+    // mode, stage, least, hash, other, two pairs, hashes, keys, tags, texts
+    let state = |mode: u8, stage: u8, least: u8, hashes: [u8; 2], two: Vec<u8>, many: [usize; 4]| {
+        let of = |n: usize, size: usize| list(&(0..n).map(|i| vec![i as u8 + 1; size]).collect::<Vec<_>>());
+        let texts = list(&(0..many[3]).map(|i| text(&vec![b'x'; 2 * i + 1])).collect::<Vec<_>>());
+        [disc("account", "State"), vec![mode, stage, least], vec![hashes[0]; 32], vec![hashes[1]; 32], one(), two, of(many[0], 32), of(many[1], 32), of(many[2], 20), texts].concat()
+    };
+    let plain = || state(1, 1, 2, [2, 2], one(), [3, 2, 1, 3]);
+    let staged = |stage, least| state(1, stage, least, [2, 2], one(), [3, 2, 1, 3]);
+    let hashed = |a, b| state(1, 1, 2, [a, b], one(), [3, 2, 1, 3]);
+    let paired = |two| state(1, 1, 2, [2, 2], two, [3, 2, 1, 3]);
+    let long = |many| state(1, 1, 2, [2, 2], one(), many);
+    let at = |x: &str| -> Address { x.parse().unwrap() };
+    let (rent, clock, pid) = (at("SysvarRent111111111111111111111111111111111"), at("SysvarC1ock11111111111111111111111111111111"), at(PID));
+    let vault = Address::find_program_address(&[b"vault", pid.as_ref()], &pid).0;
+    let who = Address::new_from_array([3; 32]);
+    let other = {
+        let mut k = [3; 32];
+        k[31] = 4;
+        Address::new_from_array(k)
+    };
+    for (i, (what, a, s, key, anchor)) in [
+        (0u8, 0u64, plain(), who, "accepted"), (0, 0, state(0, 1, 2, [2, 2], one(), [3, 2, 1, 3]), who, RAW), (0, 0, state(2, 1, 2, [2, 2], one(), [3, 2, 1, 3]), who, RAW),
+        (1, 10_060_500, plain(), who, "accepted"), (1, 10_060_501, plain(), who, RAW), (1, 3_020_100, plain(), who, RAW),
+        (2, 0, staged(0, 0), who, RAW), (2, 0, staged(1, 0), who, "accepted"), (2, 0, staged(3, 0), who, "accepted"),
+        (3, 0, staged(1, 2), who, "accepted"), (3, 0, staged(2, 2), who, RAW), (3, 0, staged(3, 2), who, RAW),
+        (4, 0, hashed(2, 2), who, "accepted"), (4, 0, hashed(2, 3), who, RAW),
+        (5, 0, paired(one()), who, RAW), (5, 0, paired(pair(2, 2, 3, b"name", 1, Some(4))), who, "accepted"), (5, 0, paired(pair(1, 3, 3, b"name", 1, Some(4))), who, "accepted"),
+        (5, 0, paired(pair(1, 2, 2, b"name", 1, Some(4))), who, "accepted"), (5, 0, paired(pair(1, 2, 3, b"nama", 1, Some(4))), who, "accepted"), (5, 0, paired(pair(1, 2, 3, b"names", 1, Some(4))), who, "accepted"),
+        (5, 0, paired(pair(1, 2, 3, b"name", 0, Some(4))), who, "accepted"), (5, 0, paired(pair(1, 2, 3, b"name", 1, Some(5))), who, "accepted"), (5, 0, paired(pair(1, 2, 3, b"name", 1, None)), who, "accepted"),
+        (6, 0, hashed(3, 2), who, "accepted"), (6, 0, hashed(4, 2), who, RAW), (6, 0, long([0, 2, 1, 3]), who, RAW),
+        (7, 3, hashed(3, 2), who, "accepted"), (7, 2, hashed(3, 2), who, RAW), (7, 4, hashed(4, 2), who, RAW),
+        (8, 0, paired(one()), who, RAW), (8, 0, paired(pair(2, 2, 3, b"name", 1, Some(4))), who, "accepted"), (8, 0, paired(pair(1, 9, 3, b"name", 1, Some(4))), who, RAW),
+        (9, 112, plain(), who, "accepted"), (9, 111, plain(), who, RAW),
+        (10, 0, plain(), rent, "accepted"), (10, 0, plain(), clock, RAW),
+        (11, 3, plain(), who, "accepted"), (11, 2, plain(), who, RAW),
+        (12, 0, plain(), who, "accepted"), (12, 0, plain(), other, RAW), (13, 0, plain(), who, "accepted"), (13, 0, plain(), other, RAW),
+        (14, 0, plain(), vault, "accepted"), (14, 0, plain(), who, RAW),
+        (15, 84, plain(), who, "accepted"), (15, 83, plain(), who, RAW), (15, 0, long([0; 4]), who, "accepted"), (15, 132, long([0, 1, 5, 0]), who, "accepted"),
+        (16, 10, plain(), who, "accepted"), (16, 11, plain(), who, RAW), (16, 1, plain(), who, RAW), (16, 0, plain(), who, "accepted"),
+        (17, 10, plain(), who, "accepted"), (17, 20, plain(), who, RAW),
+        (18, 21, plain(), who, "accepted"), (18, 9, plain(), who, RAW), (18, 0, long([0; 4]), who, "accepted"),
+        (19, 6, plain(), who, "accepted"), (19, 3, plain(), who, RAW),
+        (20, 0, staged(0, 0), who, "accepted"), (20, 0, staged(1, 0), who, "accepted"), (20, 0, staged(2, 0), who, RAW), (20, 0, staged(3, 0), who, "accepted"),
+        (21, 1, plain(), who, "accepted"), (21, 2, plain(), who, RAW), (21, 5, plain(), who, "accepted"), (21, 1, long([0; 4]), who, RAW),
+    ].into_iter().enumerate() {
+        c("named_values", "go", format!("constraint {what}, {a}, state {i}"), [vec![what], a.to_le_bytes().to_vec(), vec![3; 32]].concat(), Acc::Several(vec![One::State(s), One::At(key)]), anchor);
+    }
+    c("named_values", "go", "a stage that is not one".into(), [vec![2], vec![0; 40]].concat(), Acc::Several(vec![One::State(staged(4, 0)), One::At(who)]), "Custom(3003)");
+    c("named_values", "make", "the `INIT_SPACE` a type gives itself".into(), vec![], Acc::Init(b"held", None), "accepted");
+    c("named_values_032", "make", "max_len(32 * 4) is 32".into(), vec![], Acc::Init(b"held", None), "accepted");
+
+    let signers = |n: usize, hash: u8| One::State([disc("account", "Signers"), list(&vec![vec![9; 64]; n]), vec![hash; 32]].concat());
+    for (what, a, s, anchor) in [
+        ("all of them", 2_000_000_032, signers(2, 5), "accepted"), ("another hash", 2_000_000_032, signers(2, 6), RAW),
+        ("another number of keys", 2_000_000_032, signers(1, 5), RAW), ("another amount", 2_000_000_031, signers(2, 5), RAW),
+    ] {
+        c("named_values_032", "read", what.into(), [u64::to_le_bytes(a).to_vec(), vec![5; 32]].concat(), Acc::Several(vec![s, One::State(vec![])]), anchor);
+    }
+    c("named_values_032", "read", "an account of another program".into(), [2_000_000_032u64.to_le_bytes().to_vec(), vec![5; 32]].concat(), Acc::Several(vec![signers(2, 5), One::At(clock)]), RAW);
+    out
+}
+
 /// trait_methods: the methods a type has of its own, of a trait, or of what it dereferences to.
 fn trait_cases() -> Vec<Case> {
     const RAW: &str = "Custom(2003)";
@@ -1588,7 +1663,8 @@ fn cases() -> Vec<Case> {
         c("helper_args", "paths", "not over 5", ix("paths", &[]), Acc::State(n(4)), "Custom(2003)", Equal),
         c("helper_args", "paths", "over Self::MOST", ix("paths", &[]), Acc::State(n(12)), "Custom(2003)", Equal),
         c("helper_args", "paths", "Self::odd", ix("paths", &[]), Acc::State(n(7)), "Custom(2003)", Equal),
-        c("helper_names", "go", "6 > 5, where another `over` compares with 50", ix("go", &[]), Acc::State(n(6)), "accepted", Refused("over: declared several times with different values")),
+        c("helper_names", "go", "6 > 5, where another `over` compares with 50", ix("go", &[]), Acc::State(n(6)), "accepted", Equal),
+        c("helper_names", "go", "not over 5", ix("go", &[]), Acc::State(n(5)), "Custom(2003)", Equal),
         c("rust_sizes", "accounts", "15, 5 and 24 bytes", ix("accounts", &sizes(&[15, 5, 24])), any(), "accepted", Equal),
         c("rust_sizes", "accounts", "packed: not 24", ix("accounts", &sizes(&[24, 5, 24])), any(), "Custom(6000)", Equal),
         c("rust_sizes", "accounts", "packed inside: not 8", ix("accounts", &sizes(&[15, 8, 24])), any(), "Custom(6001)", Equal),
@@ -1668,7 +1744,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

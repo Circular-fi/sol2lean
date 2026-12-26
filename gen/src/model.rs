@@ -45,6 +45,9 @@ pub struct Model {
     pub accounts: BTreeMap<String, AccountsStruct>,
     /// Borsh structs and enums of the crate (`#[account]`, `#[event]`, argument types), in source order.
     pub types: Vec<TypeDef>,
+    /// the other enums without values: `Kind::A as u8` in a constraint or a seed
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub enums: BTreeMap<String, TypeDef>,
     pub errors: Option<Errors>,
     /// the crate's other `#[error_code]` enums
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -92,7 +95,7 @@ pub struct Instruction {
     pub returns: Option<String>,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, PartialEq)]
 pub struct Arg {
     pub name: String,
     pub ty: String,
@@ -170,7 +173,7 @@ pub struct Seeds {
     pub program: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq)]
 pub struct TypeDef {
     pub name: String,
     /// a type of another crate of the build
@@ -199,12 +202,15 @@ pub struct TypeDef {
     /// the `= 5` of each variant, when one has any: they change the values the enum leaves free
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discriminants: Option<Vec<Option<String>>>,
-    /// an enum that does not derive `PartialEq`: a `==` of its values is not known
+    /// it does not derive `PartialEq`: a `==` of its values is not known
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub own_eq: bool,
+    /// it derives `PartialOrd`
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ordered: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq)]
 pub struct Elsewhere {
     #[serde(rename = "crate")]
     pub krate: String,

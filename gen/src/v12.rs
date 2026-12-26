@@ -25,6 +25,37 @@ fn derives(attrs: &[syn::Attribute], name: &str) -> bool {
     attrs.iter().filter(|a| a.path().is_ident("derive")).any(|a| s(&a.meta).contains(name))
 }
 
+/// An enum, as the model says it.
+fn enum_of(en: &syn::ItemEnum) -> TypeDef {
+    let numbers: Vec<_> = en.variants.iter().map(|v| v.discriminant.as_ref().map(|(_, e)| s(e))).collect();
+    TypeDef {
+        of: None,
+        namespace: None,
+        discriminator: None,
+        repr: repr(&en.attrs),
+        zero_copy: false,
+        name: en.ident.to_string(),
+        init_space: derives(&en.attrs, "InitSpace"),
+        attr: None,
+        fields: vec![],
+        variants: Some(en.variants.iter().map(|v| (v.ident.to_string(), fields_of(&v.fields))).collect()),
+        discriminants: numbers.iter().any(|x| x.is_some()).then_some(numbers),
+        own_eq: !derives(&en.attrs, "PartialEq"),
+        ordered: derives(&en.attrs, "PartialOrd"),
+    }
+}
+
+/// Without `#[borsh(crate = "..")]`, which only says where the derived code finds Borsh.
+fn without_crate(attrs: &[syn::Attribute]) -> Vec<syn::Attribute> {
+    let only = |a: &syn::Attribute| a.path().is_ident("borsh") && matches!(a.parse_args::<syn::Meta>(), Ok(syn::Meta::NameValue(x)) if x.path.is_ident("crate"));
+    attrs.iter().filter(|a| !only(a)).cloned().collect()
+}
+
+/// Anchor's `AnchorSerialize` is Borsh's `BorshSerialize`.
+fn borsh(attrs: &[syn::Attribute]) -> bool {
+    ["AnchorSerialize", "AnchorDeserialize", "BorshSerialize", "BorshDeserialize"].iter().any(|x| derives(attrs, x))
+}
+
 /// The item's `cfg` attribute, if any.
 fn cfg_of(attrs: &[syn::Attribute]) -> Option<String> {
     attrs.iter().find(|a| a.path().is_ident("cfg")).map(|a| s(&a.meta))
@@ -45,7 +76,7 @@ fn inert_cfg_attr(a: &syn::Attribute) -> bool {
     a.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated).is_ok_and(|ms| {
         ms.iter().skip(1).all(|m| {
             let text = s(m);
-            (m.path().is_ident("derive") && !["AnchorSerialize", "AnchorDeserialize", "InitSpace", "Accounts"].iter().any(|d| text.contains(d)))
+            (m.path().is_ident("derive") && !["AnchorSerialize", "AnchorDeserialize", "BorshSerialize", "BorshDeserialize", "InitSpace", "Accounts"].iter().any(|d| text.contains(d)))
                 || ["doc", "allow", "serde"].iter().any(|n| m.path().is_ident(n))
         })
     })
@@ -338,7 +369,12 @@ fn args_of(inputs: impl Iterator<Item = syn::FnArg>) -> Vec<Arg> {
 fn max_len(attrs: &[syn::Attribute]) -> Option<Vec<String>> {
     let a = attrs.iter().find(|a| a.path().is_ident("max_len"))?;
     let es = a.parse_args_with(syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated).ok()?;
-    Some(es.iter().map(|e| s(e).replace(' ', "")).collect())
+    if es.iter().all(|e| matches!(e, syn::Expr::Path(_) | syn::Expr::Lit(_))) {
+        return Some(es.iter().map(|e| s(e).replace(' ', "")).collect());
+    }
+    // before 1.1, Anchor takes the names and the numbers one by one and skips the rest: `32 * 4` is `32, 4`
+    let tokens = a.meta.require_list().ok()?.tokens.clone();
+    Some(tokens.into_iter().filter(|t| matches!(t, proc_macro2::TokenTree::Ident(_) | proc_macro2::TokenTree::Literal(_))).map(|t| t.to_string()).collect())
 }
 
 /// The value of a `#[max_len]` entry: an integer literal, or a constant of the crate whose
@@ -571,12 +607,12 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
             }
         } else {
             let attr = ["account", "event", "zero_copy"].iter().find(|n| has_attr(&st.attrs, n)).map(|x| x.to_string());
-            if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {
+            if attr.is_some() || borsh(&st.attrs) {
                 let what = format!("type `{}`", st.ident);
-                known_attrs(&what, &st.attrs, known::TYPE)?;
+                known_attrs(&what, &without_crate(&st.attrs), known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
                 let (namespace, discriminator) = discriminator(&what, &st.attrs)?;
-                m.types.push(TypeDef { of: None, namespace, discriminator, repr: repr(&st.attrs), zero_copy: zero_copy(&st.attrs).is_some(), name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None, discriminants: None, own_eq: false });
+                m.types.push(TypeDef { of: None, namespace, discriminator, repr: repr(&st.attrs), zero_copy: zero_copy(&st.attrs).is_some(), name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None, discriminants: None, own_eq: !derives(&st.attrs, "PartialEq"), ordered: false });
             }
         }
     }
@@ -607,28 +643,22 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
             } else {
                 m.more_errors.push(errors);
             }
-        } else if derives(&en.attrs, "AnchorSerialize") || derives(&en.attrs, "AnchorDeserialize") {
-            let attrs: Vec<_> = en.attrs.iter().filter(|a| !(a.path().is_ident("borsh") && tags_in_order(a, en))).cloned().collect();
+        } else if borsh(&en.attrs) {
+            let attrs: Vec<_> = without_crate(&en.attrs).into_iter().filter(|a| !(a.path().is_ident("borsh") && tags_in_order(a, en))).collect();
             known_attrs(&format!("type `{}`", en.ident), &attrs, known::TYPE)?;
             for v in &en.variants {
                 known_attrs(&format!("variant `{}::{}`", en.ident, v.ident), &v.attrs, known::VARIANT)?;
                 known_fields(&format!("{}::{}", en.ident, v.ident), &v.fields, known::FIELD)?;
             }
-            let numbers: Vec<_> = en.variants.iter().map(|v| v.discriminant.as_ref().map(|(_, e)| s(e))).collect();
-            m.types.push(TypeDef {
-                of: None,
-                namespace: None,
-                discriminator: None,
-                repr: repr(&en.attrs),
-                zero_copy: false,
-                name: en.ident.to_string(),
-                init_space: derives(&en.attrs, "InitSpace"),
-                attr: None,
-                fields: vec![],
-                variants: Some(en.variants.iter().map(|v| (v.ident.to_string(), fields_of(&v.fields))).collect()),
-                discriminants: numbers.iter().any(|x| x.is_some()).then_some(numbers),
-                own_eq: !derives(&en.attrs, "PartialEq"),
-            });
+            m.types.push(enum_of(en));
+        } else if en.variants.iter().all(|v| matches!(v.fields, syn::Fields::Unit)) {
+            let (name, known) = (en.ident.to_string(), known_attrs("", &en.attrs, &["derive", "repr"]).is_ok());
+            if known && en.variants.iter().all(|v| !has_attr(&v.attrs, "cfg")) {
+                known::put(&mut m.enums, &mut m.ambiguous, name, enum_of(en), None);
+            } else {
+                m.enums.remove(&name);
+                m.ambiguous.insert(name, "an attribute may change its variants".into());
+            }
         }
     }
     let mut mods = vec![];
@@ -641,6 +671,11 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
     for (path, c) in consts() {
         if m.ambiguous.contains_key(&c.ident.to_string()) {
             known::put(&mut m.consts, &mut m.ambiguous, format!("{path}::{}", c.ident), Const { ty: s(&c.ty), expr: s(&c.expr) }, cfg_of(&c.attrs));
+        }
+    }
+    for (path, f) in mods.iter().flat_map(|(path, items)| items.iter().filter_map(move |i| if let syn::Item::Fn(f) = i { Some((path, f)) } else { None })) {
+        if m.ambiguous.contains_key(&f.sig.ident.to_string()) {
+            function(&mut m, format!("{path}::{}", f.sig.ident), &f.sig, &f.block, cfg_of(&f.attrs));
         }
     }
     // a name imported from another crate, that this one also declares
@@ -717,6 +752,33 @@ mod tests {
         ] {
             assert!(of(name, &format!("pub a: Account<'info, {ty}>"), extra).is_ok(), "{name}");
         }
+    }
+
+    #[test]
+    fn plain_enums_and_borsh() {
+        let extra = "pub enum Mode { A, B = 5 } pub mod one { pub enum Kind { A, B } } pub mod two { pub enum Kind { B, A } } #[bitflags] pub enum Flags { A } pub enum Full { A(u8) }
+            #[derive(BorshSerialize)] #[borsh(crate = \"b\")] pub struct T { n: u8 } #[derive(AnchorSerialize, PartialEq, PartialOrd)] pub enum E { A }";
+        let m = of("plain", "", extra).unwrap();
+        assert_eq!(m.enums.keys().collect::<Vec<_>>(), ["Mode"]);
+        assert_eq!(m.enums["Mode"].discriminants, Some(vec![None, Some("5".into())]));
+        assert!(m.ambiguous["Kind"].contains("several times") && m.ambiguous["Flags"].contains("an attribute") && !m.ambiguous.contains_key("Full"));
+        assert_eq!(m.types.iter().map(|t| (&*t.name, t.own_eq, t.ordered)).collect::<Vec<_>>(), [("Pool", true, false), ("T", true, false), ("E", false, true)]);
+        assert!(of("borsh", "", "#[derive(BorshSerialize)] #[borsh(init = f)] pub struct T { n: u8 }").is_err());
+    }
+
+    /// `32 * 4`: what Anchor 1.0 made of it, and the ones before.
+    #[test]
+    fn max_len_of_an_expression() {
+        let m = of("max_len", "", "pub const N: usize = 5; #[account] pub struct T { #[max_len(32 * 4)] a: String, #[max_len(N, self::N)] b: Vec<String>, #[max_len(N + 1, 3)] c: Vec<String> }").unwrap();
+        let t = m.types.iter().find(|t| t.name == "T").unwrap();
+        assert_eq!(t.fields.iter().map(|f| f.max_len.clone().unwrap()).collect::<Vec<_>>(), [vec![32, 4], vec![5, 5], vec![5, 1, 3]]);
+    }
+
+    #[test]
+    fn functions_of_one_name() {
+        let m = of("fns", "", "pub mod a { pub fn f() -> u8 { 1 } } pub mod b { pub fn f() -> u8 { 2 } } pub mod c { pub fn f() -> u8 { loop {}; } }").unwrap();
+        assert_eq!((&*m.fns["a::f"].body, &*m.fns["b::f"].body), ("1", "2"));
+        assert!(m.ambiguous.contains_key("f") && m.ambiguous.contains_key("c::f"));
     }
 
     /// What `cfg.rs` leaves in the sources.

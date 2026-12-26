@@ -39,6 +39,8 @@ members = [
     "legacy_idl",
     "module_consts",
     "mut_error",
+    "named_values",
+    "named_values_032",
     "nested_values",
     "no_log_ix_name",
     "number_fns",
