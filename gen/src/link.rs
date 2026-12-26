@@ -122,11 +122,16 @@ enum Def {
     Elsewhere(Names),
 }
 
+/// The type of the model that has the methods the program gives to `[u8]` and `&[u8]`.
+const BYTES: &str = "s2l_bytes";
+
 /// The type an `impl` is for.
 #[derive(Clone, PartialEq)]
 enum Of {
     Item(usize, Names, usize),
     Pubkey,
+    /// `[u8]`, `&[u8]`
+    Bytes,
     /// what the methods of any type are looked for in first: `Account<T>`, `&T`, a `T: Trait`, an alias
     Around,
     Other,
@@ -401,6 +406,10 @@ impl World {
     }
 
     fn type_of(&self, c: usize, m: &Names, x: &syn::ItemImpl) -> Of {
+        let slice = if let syn::Type::Reference(syn::TypeReference { mutability: None, elem, .. }) = &*x.self_ty { elem } else { &x.self_ty };
+        if matches!(&**slice, syn::Type::Slice(s) if s.elem.to_token_stream().to_string() == "u8") {
+            return Of::Bytes;
+        }
         let tp = match &*x.self_ty {
             syn::Type::Path(tp) if tp.qself.is_none() => tp,
             syn::Type::Path(_) | syn::Type::Reference(_) | syn::Type::Macro(_) => return Of::Around,
@@ -636,12 +645,14 @@ impl Linker {
     fn methods(&mut self, own: &BTreeMap<Names, Vec<syn::Item>>) {
         let world = self.world.clone();
         let blocks: Vec<_> = world.blocks().into_iter().map(|b| (b.of.clone(), b.item, b.members())).collect();
-        let around: BTreeSet<_> = blocks.iter().filter(|b| b.0 == Of::Around).flat_map(|b| &b.2).map(|x| x.0.clone()).collect();
+        let members = |of: Of| blocks.iter().filter(|b| b.0 == of).flat_map(|b| &b.2).map(|x| x.0.clone()).collect::<BTreeSet<_>>();
+        // the model does not say if bytes are a text, an array or a vector
+        let (around, other) = (members(Of::Around), members(Of::Other));
         let is_type = |c: usize, m: &Names, i: usize| matches!(world.item(c, m, i), syn::Item::Struct(_) | syn::Item::Enum(_));
         let mut done = BTreeSet::new();
         loop {
             let (called, before) = (reached(own.values().flatten().chain(&self.out)), self.out.len());
-            let mut types = vec![("Pubkey".to_string(), Of::Pubkey)];
+            let mut types = vec![("Pubkey".to_string(), Of::Pubkey), (BYTES.to_string(), Of::Bytes)];
             for (m, x) in &world.0[0].modules {
                 types.extend(x.items[..x.written].iter().enumerate().filter_map(|(i, item)| match item {
                     syn::Item::Struct(x) => Some((x.ident.to_string(), Of::Item(0, m.clone(), i))),
@@ -689,7 +700,7 @@ impl Linker {
                 }
                 // of a type that could be found first: whose it is depends on what it is called on
                 for member in mine.keys().cloned().chain(blocks.iter().filter(|b| b.0 == of).flat_map(|b| b.2.iter().map(|x| x.0.clone()))).collect::<BTreeSet<_>>() {
-                    if around.contains(&member) && called.contains(&member) && done.insert((name.clone(), member.clone(), usize::MAX)) {
+                    if (around.contains(&member) || of == Of::Bytes && other.contains(&member)) && called.contains(&member) && done.insert((name.clone(), member.clone(), usize::MAX)) {
                         let member = Ident::new(&member, Span::call_site());
                         self.out.push(syn::parse_quote!(impl #ty { fn #member() { loop {}; } }));
                     }
@@ -1558,6 +1569,23 @@ mod tests {
         of("use anchor_lang::solana_program::{self, keccak};", "solana_program::hash::hash", "anchor_lang::solana_program::hash::hash");
         of("use anchor_lang::solana_program::keccak as sha; mod hash {}", "sha::hash", "anchor_lang::solana_program::keccak::hash");
         of("mod solana { pub fn hash(a: &[u8]) -> Hash { H } } use solana::hash;", "hash", "hash");
+    }
+
+    #[test]
+    fn methods_of_bytes() {
+        let common = "pub trait Read { fn at(&self, i: usize) -> u8; }";
+        let of = |impls: &str| {
+            let common = format!("{common} {impls}").leak();
+            linked(&[("p", COMMON, "use common::Read; fn f(x: &[u8]) -> u8 { x.at(1) } #[derive(Accounts)] struct A { #[account(constraint = f(&s.v) == 1)] s: Account<S> }"), ("common", "", common)]).0
+        };
+        let (one, none) = ("impl s2l_bytes { fn at (& self , i : usize) -> u8 { self [i] } }", "impl s2l_bytes { fn at () { loop { } ; } }");
+        for of_type in ["&[u8]", "[u8]", "&'_ [u8]"] {
+            assert!(of(&format!("impl Read for {of_type} {{ fn at(&self, i: usize) -> u8 {{ self[i] }} }}")).contains(one), "{of_type}");
+        }
+        // whose it is depends on what it is called on
+        for other in ["Vec<u8>", "[u8; 4]", "str"] {
+            assert!(of(&format!("impl Read for &[u8] {{ fn at(&self, i: usize) -> u8 {{ self[i] }} }} impl Read for {other} {{ fn at(&self, i: usize) -> u8 {{ 0 }} }}")).contains(none), "{other}");
+        }
     }
 
     #[test]

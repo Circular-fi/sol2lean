@@ -787,6 +787,19 @@ mod tests {
     }
 
     #[test]
+    fn arrays_that_are_filled_and_then_only_read() {
+        let followed = |body: &str| of("filled", "", &format!("pub fn f(x: &[u8], y: &[u8]) -> [u8; 32] {{ {body} }}")).unwrap().fns.contains_key("f");
+        for body in ["let mut b = [0u8; 32]; b.copy_from_slice(x); b", "let mut b: [u8; 32] = [0; 32]; b[..4].copy_from_slice(x); b[4..].copy_from_slice(y); let c = b; c",
+            "let n = 4; let mut a = [0; 4]; a.copy_from_slice(x); let mut b = [0; 32]; b[n..].copy_from_slice(&a); b"] {
+            assert!(followed(body), "{body}");
+        }
+        for body in ["let mut b = [0u8; 32]; let c = b; b.copy_from_slice(x); c", "let mut b = [0u8; 32]; b[3] = 1; b", "let mut b = [0u8; 32]; g(&mut b); b", "let mut b = [0u8; 32]; let c = g(&mut b); b",
+            "let mut b = [0u8; 32]; let mut c = [0u8; 32]; b.copy_from_slice(x); c", "let mut b = *y; b.copy_from_slice(x); b", "let mut b = [0u8; 32]; b.clone_from_slice(x); b"] {
+            assert!(!followed(body), "{body}");
+        }
+    }
+
+    #[test]
     fn functions_of_one_name() {
         let m = of("fns", "", "pub mod a { pub fn f() -> u8 { 1 } } pub mod b { pub fn f() -> u8 { 2 } } pub mod c { pub fn f() -> u8 { loop {}; } }").unwrap();
         assert_eq!((&*m.fns["a::f"].body, &*m.fns["b::f"].body), ("1", "2"));

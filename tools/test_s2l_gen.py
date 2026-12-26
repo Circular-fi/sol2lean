@@ -320,6 +320,40 @@ class Refusals(unittest.TestCase):
         names = re.findall(r"let (kc\d+) ←", "\n".join(pre))
         self.assertEqual((len(names), len(set(names))), (3, 3))
 
+    def test_ranges_of_bytes(self):
+        of = lambda e, **k: (lower(e, pre=(pre := []), fields="v: Vec < u8 >, a: [u8; 32], k: Pubkey, n: u64, i: u8", **k), "\n".join(pre))
+        self.assertEqual(of("s.a[4..12].len() == 8"), ("(8 == 8)", ""))
+        self.assertEqual(of("s.k.as_ref()[4..].len() == 28"), ("(28 == 28)", ""))
+        for e, panics in [("s.a[4..33].len() == 8", "(32) < (33)"), ("s.a[5..4].len() == 8", "(4) < (5)"), ("s.v[..8].len() == 8", " < (8)"), ("s.v[8..].len() == 8", " < (8)"),
+                          ("s.a[..s.n as usize].len() == 8", "(32) < (v")]:
+            self.assertRegex(of(e)[1], f"if .*{re.escape(panics)}.* then rustPanic", e)
+        for e in ("s.a[..=3]", "s.a[..s.i]", "s.n[..3]"):
+            self.refused("a range", of, f"{e}.len() == 3")
+
+    def test_integers_of_bytes(self):
+        of = lambda e: (lower(e, pre=(pre := []), fields="v: Vec < u8 >, a: [u8; 32], n: u64, w: u16, d: i32"), "\n".join(pre))
+        self.assertIn("swapBytes ((← loadU16 at", of("u16::from_be_bytes(s.a[4..6].try_into().unwrap()) == s.w")[0])
+        self.assertIn("signExt 32", of("i32::from_be_bytes(s.a[4..8].try_into().unwrap()) == s.d")[0])
+        self.assertIn("(3) != 8 then rustPanic", of("u64::from_le_bytes(s.a[..3].try_into().unwrap()) == s.n")[1])
+        self.assertIn("!= 8 then rustPanic", of("u64::from_le_bytes(s.v[..].try_into().unwrap()) == s.n")[1])
+        self.refused("of a value that may fail", of, "u64::from_le_bytes(s.v[..8].try_into()?) == s.n")
+
+    def test_filled_arrays(self):
+        def of(body, ret="[u8; 32]"):
+            pre = []
+            x = lower("f(&s.v).len() == 32", pre=pre, fields="v: Vec < u8 >", overflow_checks=True, fns={"f": {"params": ["x"], "types": ["&[u8]"], "ret": ret, "body": body}})
+            return x, "\n".join(pre)
+        x, pre = of("{ let mut b = [0u8; 16 + 16]; b[32 - x.len()..].copy_from_slice(x); b }")
+        self.assertEqual(x, "(32 == 32)")
+        self.assertRegex(pre, r"stackAlloc 32\n  memset buf\d+ 0 32\n")
+        self.assertNotIn("memset", of("{ let mut b: [u8; 32] = [0; 32]; b.copy_from_slice(&x[..32]); b }")[1])
+        self.assertIn("(4) != 32 then rustPanic", of("{ let mut b = [0; 32]; b.copy_from_slice(&x[..4]); b }")[1])
+        for body in ("{ let mut b = [0; 32]; b }", "{ let mut b = [0u32; 32]; b.copy_from_slice(x); b }", "{ let mut b: [u16; 32] = [0; 32]; b.copy_from_slice(x); b }"):
+            self.refused("an array of 32", of, body)
+        # what changes it later, or something else
+        for body in ("{ let mut b = [0u8; 32]; let c = b; b.copy_from_slice(x); c }", "{ let mut b = [0u8; 32]; b.reverse(); b }", "{ let mut b = x; b }"):
+            self.assertRaises((Unsupported, SyntaxError, IndexError), of, body)
+
     def test_decimal_text(self):
         for ty, fmt in [("u8", "fmtU64"), ("i32", "fmtI64")]:
             pre = []
@@ -382,9 +416,10 @@ class Refusals(unittest.TestCase):
         cell = lambda i: f"(← loadU64 ctx (8 + {8 * i}))"
         for e, lean in (("s.k as u64 == s.n", f"({cell(1)} == {cell(0)})"), ("s.n as u8 == s.k", f"(({cell(0)} &&& 0x00000000000000ff) == {cell(1)})"),
                         ("s.d as u64 == s.n", f"({cell(3)} == {cell(0)})"), ("s.k as i64 == s.d", f"({cell(1)} == {cell(3)})"), ("300 as u16 == s.w", f"(300 == {cell(2)})"),
-                        ("(s.n == 1) as u8 == s.k", f"((if ({cell(0)} == 1) then 1 else 0) == {cell(1)})")):
+                        ("(s.n == 1) as u8 == s.k", f"((if ({cell(0)} == 1) then 1 else 0) == {cell(1)})"), ("s.n as i32 == -1", f"((signExt 32 {cell(0)}) == {2**64 - 1})"),
+                        ("s.big as u64 == s.n", f"((← loadU64 ctx (8 + 32 + 0)) == {cell(0)})")):
             self.assertEqual(lower(e), lean, e)
-        for e, reason in (("s.n as i32 == 1", "u64 as i32"), ("s.big as u64 == 1", "u128 as u64"), ("s.n as f64 == 1", "u64 as f64"),
+        for e, reason in (("s.n as f64 == 1", "u64 as f64"), ("s.big as f64 == 1", "u64 as f64"),
                           ("s.n as u64 == s.k", "operands of types u64 and u8")):
             self.refused(reason, lower, e)
 
@@ -392,7 +427,7 @@ class Refusals(unittest.TestCase):
         seed = lambda e: lower(f"{e}.len() == 4")
         for e, n in (('"text".as_bytes()', 4), ("s.w.to_be_bytes()[..]", 2), ("s.big.to_be_bytes().as_ref()", 16)):
             self.assertEqual(seed(e), f"({n} == 4)", e)
-        for e in ('"a\\n".as_bytes()', '"é".as_bytes()', "s.v[1..]", "s.v[..2]", "s.f.to_be_bytes()", "s.w.to_bytes()"):
+        for e in ('"a\\n".as_bytes()', '"é".as_bytes()', "s.v[..=2]", "s.v[..s.k]", "s.f.to_be_bytes()", "s.w.to_bytes()"):
             self.assertRaises(Unsupported, seed, e)
 
     def test_program_id(self):

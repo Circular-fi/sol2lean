@@ -3,6 +3,7 @@
 
 use {
     crate::model::Model,
+    quote::ToTokens,
     std::collections::BTreeMap,
     syn2 as syn,
 };
@@ -47,7 +48,7 @@ pub fn put<T: PartialEq>(map: &mut BTreeMap<String, T>, ambiguous: &mut BTreeMap
 }
 
 /// The body of a function that the generator can follow: one expression, or before it `let`s (`let … else
-/// { return … }` too), `require!`s and early `return`s.
+/// { return … }` too), `require!`s, early `return`s, and arrays filled where they are declared.
 pub fn followed(b: &syn::Block) -> bool {
     use syn::{Expr, Pat, Stmt};
     fn name(p: &Pat) -> bool {
@@ -69,7 +70,41 @@ pub fn followed(b: &syn::Block) -> bool {
         Stmt::Expr(Expr::If(i), _) => i.else_branch.is_none() && matches!(i.then_branch.stmts.as_slice(), [s] if returns(s)),
         _ => false,
     };
-    b.stmts.split_last().is_some_and(|(last, rest)| (matches!(last, Stmt::Expr(_, None)) || returns(last)) && rest.iter().all(before))
+    // `let mut b = [0; 32];`, then `b.copy_from_slice(x);` or `b[i..j].copy_from_slice(x);`
+    let array = |s: &Stmt| {
+        let Stmt::Local(l) = s else { return None };
+        let pat = if let Pat::Type(t) = &l.pat { &*t.pat } else { &l.pat };
+        let Pat::Ident(syn::PatIdent { by_ref: None, mutability: Some(_), subpat: None, ident, .. }) = pat else { return None };
+        l.init.as_ref().filter(|i| i.diverge.is_none() && matches!(*i.expr, Expr::Repeat(_))).map(|_| ident.clone())
+    };
+    let filled = |s: &Stmt| {
+        let Stmt::Expr(Expr::MethodCall(m), Some(_)) = s else { return None };
+        let of = if let Expr::Index(i) = &*m.receiver { &i.expr } else { &m.receiver };
+        if let (Expr::Path(p), true) = (&**of, m.method == "copy_from_slice") { p.path.get_ident().cloned() } else { None }
+    };
+    let Some((last, rest)) = b.stmts.split_last() else { return false };
+    let (mut open, mut arrays) = (None, 0);
+    for s in rest {
+        if let Some(name) = array(s) {
+            (open, arrays) = (Some(name), arrays + 1);
+        } else if open.is_none() || filled(s) != open {
+            if !before(s) {
+                return false;
+            }
+            open = None;
+        }
+    }
+    // nothing else changes them
+    (matches!(last, Stmt::Expr(_, None)) || returns(last)) && (arrays == 0 || muts(b.to_token_stream()) == arrays)
+}
+
+/// How many times `mut` is there.
+fn muts(t: proc_macro2::TokenStream) -> usize {
+    t.into_iter().map(|t| match t {
+        proc_macro2::TokenTree::Group(g) => muts(g.stream()),
+        proc_macro2::TokenTree::Ident(i) => (i == "mut") as usize,
+        _ => 0,
+    }).sum()
 }
 
 /// The traits a type may write itself: then its bytes are not those of its fields.

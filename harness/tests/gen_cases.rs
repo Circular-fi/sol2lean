@@ -1892,6 +1892,74 @@ fn argument_cases() -> Vec<Case> {
     out
 }
 
+/// casts: `as` between integers.
+fn cast_cases() -> Vec<Case> {
+    let mut out = vec![];
+    let ends = [7, 8, 15, 16, 31, 32, 63, 64, 126].map(|n| 1i128 << n);
+    for x in ends.into_iter().flat_map(|n| [n - 1, n, n + 1, -n, -n - 1]).chain([0, 5, 6, -1, -200, i128::MAX, i128::MIN, 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210]) {
+        let to = [
+            x as u8 as i128, x as i8 as i128, x as u16 as i128, x as i16 as i128, x as u32 as i128, x as i32 as i128, x as u64 as i128, x as i64 as i128, x,
+            x as i64 as u32 as i128, x as i64 as u128 as i128, x as u64 as i32 as i128, x as i16 as u64 as i128, x as i8 as u16 as i128, x as i32 as i8 as i128,
+            (x > 5) as i128, if (x as i8) < 0 { -7 } else { 0 }, (x as i64 as u128 / 3) as i128,
+        ];
+        for (kind, to) in to.into_iter().enumerate() {
+            for (what, to, anchor) in [("", to, if kind == 16 && to == 0 { "Custom(2003)" } else { "accepted" }), (", another", to ^ 1 << 64, "Custom(2003)")] {
+                let data = [&disc("global", "cast")[..], &x.to_le_bytes(), &[kind as u8], &to.to_le_bytes()].concat();
+                out.push(Case { krate: "casts", ix: "cast", what: format!("{x}, kind {kind}{what}").leak(), data, acc: Acc::Several(vec![One::Payer]), anchor, expect: Equal });
+            }
+        }
+    }
+    out
+}
+
+/// byte_buffers: parts of bytes, the integers in them, arrays filled from slices.
+fn buffer_cases() -> Vec<Case> {
+    let (panic, no) = ("ProgramFailedToComplete", "Custom(2003)");
+    let at = Address::new_from_array(std::array::from_fn(|i| 0x80 ^ i as u8 * 7));
+    let vec = |x: &[u8]| [&(x.len() as u32).to_le_bytes()[..], x].concat();
+    let bytes: Vec<u8> = (0..40).map(|i| 0xf1u8.wrapping_mul(i + 3)).collect();
+    let mut out = vec![];
+    let mut c = |ix: &'static str, what: String, args: Vec<u8>, anchor: &'static str| {
+        out.push(Case { krate: "byte_buffers", ix, what: what.leak(), data: [disc("global", ix), args].concat(), acc: Acc::Several(vec![One::At(at)]), anchor, expect: Equal })
+    };
+    let eid = u32::from_be_bytes(bytes[4..8].try_into().unwrap());
+    for (what, n, eid, anchor) in [("bytes 4 to 8", 40, eid, "accepted"), ("no byte more", 8, eid, "accepted"), ("in the other order", 40, eid.swap_bytes(), no), ("a byte too short", 7, eid, panic), ("nothing", 0, eid, panic)] {
+        c("method", what.into(), [vec(&bytes[..n]), eid.to_le_bytes().to_vec()].concat(), anchor);
+    }
+    let around = [&[1; 5][..], at.as_ref(), &[2; 3]].concat();
+    for (from, anchor) in [(5, "accepted"), (4, "Custom(2012)"), (8, "Custom(2012)"), (9, panic), (255, panic)] {
+        c("key_at", format!("the key at {from}"), [vec(&around), vec![from]].concat(), anchor);
+    }
+    for (n, anchor) in [(0, "accepted"), (1, "accepted"), (20, "accepted"), (32, "accepted"), (33, panic)] {
+        let word: Vec<u8> = std::iter::repeat_n(0, 32usize.saturating_sub(n)).chain(bytes[..n].iter().copied()).take(32).collect();
+        c("aligned", format!("{n} bytes"), [vec(&bytes[..n]), word.clone()].concat(), anchor);
+        c("aligned", format!("{n} bytes, another"), [vec(&bytes[..n]), word[..31].to_vec(), vec![word[31] ^ 1]].concat(), if n > 32 { panic } else { no });
+    }
+    let id = |nonce: u64| [&[0; 24][..], &nonce.to_be_bytes(), at.as_ref(), &[0xff; 8]].concat();
+    let nonce = 0x0102_0304_0506_f708u64;
+    for (what, id, anchor) in [("all of it", id(nonce), "accepted"), ("another nonce", id(nonce + 1), no), ("a byte less", id(nonce)[..71].to_vec(), no), ("zeros at the end", [&id(nonce)[..64], &[0; 8]].concat(), no)] {
+        c("message", what.into(), [&nonce.to_le_bytes()[..], &vec(&id)].concat(), anchor);
+    }
+    for first in [0xf1u8, 0x12] {
+        let data: [u8; 16] = std::array::from_fn(|i| if i == 0 { first } else { bytes[i] ^ (i as u8) << 4 });
+        let part = |from: usize, n: usize| data[from..from + n].iter().fold(0i128, |x, b| x << 8 | *b as i128);
+        for (kind, n) in [
+            part(1, 2), part(0, 4) as i32 as i128, i64::from_le_bytes(data[8..].try_into().unwrap()) as i128, i128::from_be_bytes(data), part(3, 8), first as i8 as i128,
+        ].into_iter().enumerate() {
+            for (what, n, anchor) in [("", n, "accepted"), (", one more", n + 1, no)] {
+                c("numbers", format!("{first:#x}, kind {kind}{what}"), [&data[..], &[kind as u8], &n.to_le_bytes()].concat(), anchor);
+            }
+        }
+    }
+    for (from, to, found, anchor) in [(2, 5, 2..5, "accepted"), (2, 5, 2..6, no), (2, 5, 3..6, no), (0, 40, 0..40, "accepted"), (40, 40, 0..0, "accepted"), (7, 7, 0..0, "accepted"), (5, 2, 0..0, panic), (30, 41, 30..40, panic), (41, 41, 0..0, panic)] {
+        c("part", format!("{from}..{to} against {found:?}"), [vec(&bytes), vec![from, to], vec(&bytes[found])].concat(), anchor);
+    }
+    for (n, anchor) in [(8, "accepted"), (7, panic), (9, panic), (0, panic)] {
+        c("size", format!("{n} bytes for a u64"), [vec(&bytes[..n]), bytes[..8].to_vec()].concat(), anchor);
+    }
+    out
+}
+
 /// decimal_text: integers written in decimal.
 fn decimal_cases() -> Vec<Case> {
     let pid = PID.parse::<Address>().unwrap();
@@ -2010,7 +2078,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).chain(known_cases()).chain(decimal_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).chain(known_cases()).chain(decimal_cases()).chain(buffer_cases()).chain(cast_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

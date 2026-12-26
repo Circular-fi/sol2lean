@@ -183,6 +183,14 @@ abbrev i64Min : UInt64 := 0x8000000000000000
 
 /-! ### Narrower signed types, held sign-extended to 64 bits -/
 
+/-- The 8 bytes of `x` in the other order (`x.swap_bytes()`). -/
+@[inline] def swapBytes (x : UInt64) : UInt64 :=
+  let m8 : UInt64 := 0x00ff00ff00ff00ff
+  let m16 : UInt64 := 0x0000ffff0000ffff
+  let x : UInt64 := ((x >>> (8 : UInt64)) &&& m8) ||| ((x &&& m8) <<< (8 : UInt64))
+  let x : UInt64 := ((x >>> (16 : UInt64)) &&& m16) ||| ((x &&& m16) <<< (16 : UInt64))
+  (x >>> (32 : UInt64)) ||| (x <<< (32 : UInt64))
+
 /-- The low `bits` bits of `v` (`i8`: 8, `i16`: 16, `i32`: 32) sign-extended to 64. -/
 @[inline] def signExt (bits v : UInt64) : UInt64 :=
   let sign := (1 : UInt64) <<< (bits - 1)

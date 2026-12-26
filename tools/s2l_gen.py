@@ -333,6 +333,20 @@ SYSVARS = {
 }
 # The methods of an option that are a `match`: how many arguments; from them, and from the functions among them, the
 # name and the value for `Some`, and the value for `None`
+# the methods that Rust gives to `[u8]`, `Vec<u8>` and `str`: found before those of a trait
+SLICE_FNS = {*"""align_to array_chunks array_windows as_array as_ascii as_bytes as_chunks as_ptr as_ptr_range as_slice as_str
+    append binary_search binary_search_by binary_search_by_key bytes capacity char_indices chars chunk_by chunks chunks_exact clone concat connect
+    contains copy_from_slice copy_within dedup drain each_ref ends_with eq eq_ignore_ascii_case escape_ascii escape_debug escape_default
+    escape_unicode extend_from_slice fill fill_with find first first_chunk flatten get get_unchecked insert into_boxed_slice
+    into_boxed_str into_bytes into_iter into_string is_ascii is_char_boundary is_empty is_sorted is_sorted_by is_sorted_by_key iter
+    join last last_chunk len lines make_ascii_lowercase make_ascii_uppercase map match_indices matches parse partition_dedup
+    partition_point pop push push_str rchunks rchunks_exact remove repeat replace replacen reserve resize resize_with retain
+    reverse rfind rmatch_indices rmatches rotate_left rotate_right rsplit rsplit_once rsplit_terminator rsplitn select_nth_unstable
+    sort sort_by sort_by_cached_key sort_by_key sort_floats sort_unstable sort_unstable_by sort_unstable_by_key splice split split_array split_ascii_whitespace
+    split_at split_at_checked split_first split_first_chunk split_inclusive split_last split_last_chunk split_off split_off_first split_off_last
+    split_once split_terminator split_whitespace splitn starts_with strip_prefix strip_suffix subslice_range swap swap_remove swap_with_slice to_ascii_lowercase
+    to_ascii_uppercase to_lowercase to_uppercase to_vec trim trim_ascii trim_ascii_end trim_ascii_start trim_end trim_end_matches trim_matches
+    trim_prefix trim_start trim_start_matches trim_suffix truncate utf8_chunks windows write_copy_of_slice""".split()}
 OPTION_FNS = {
     "map": (1, lambda a, f: ((f[0][1][0], ("fn", ["Some"], [f[0][2]])), ("path", ["None"]))),
     "and_then": (1, lambda a, f: ((f[0][1][0], f[0][2]), ("path", ["None"]))),
@@ -838,6 +852,8 @@ class Parser:
         """What is left of a block: ("let", names, type, value, rest), ("require", macro, arguments, rest),
         ("return", value), or its value."""
         t, at = self.peek(), self.i
+        if t == "let" and self.peek(1) == "mut":
+            return self.filled()
         if t == "let":
             self.take()
             if self.peek() == "(":
@@ -897,6 +913,30 @@ class Parser:
             return ("let", "_", "", e, self.block())
         self.take("}")
         return e
+
+    def filled(self):
+        """`let mut b = [0u8; 32]; b[24..].copy_from_slice(x); …`: what fills it is next to it, and it is a value for the rest."""
+        self.i += 2
+        name, ty = self.name(), ""
+        if self.peek() == ":":
+            self.take()
+            while self.peek() != "=":
+                ty += self.take()
+        self.take("=")
+        self.take("[")
+        item = self.expr()
+        self.take(";")
+        n, parts = self.expr(), []
+        self.take("]")
+        self.take(";")
+        while self.peek() == name and self.peek(1) in ("[", "."):
+            at, e = self.i, self.expr()
+            if e[0] != "call" or e[2] != "copy_from_slice" or self.peek() != ";":
+                self.i = at
+                break
+            self.take()
+            parts.append(("part", e[1][2] if e[1][0] == "index" else None, e[3][0]))
+        return ("let", name, "", ("filled", ty, item, n, parts), self.block())
 
     def pattern_if(self):
         """The pattern of an arm, and its `if`."""
@@ -990,13 +1030,18 @@ class Parser:
             if t == "?":
                 e = ("try", e)
                 continue
-            if t == "[" and self.peek() == self.peek(1) == ".":  # `x[..]`: all of it
+            if t == "[" and self.peek() == self.peek(1) == "." and self.peek(2) == "]":  # `x[..]`: all of it
                 self.i += 2
                 self.take("]")
                 e = ("call", e, "[..]", [])
                 continue
             if t == "[":
-                idx = self.expr()
+                part = lambda: self.peek() == self.peek(1) == "."
+                idx = None if part() else self.expr()
+                if part():  # `x[i..j]`, `x[..=j]`
+                    self.i += 2
+                    closed = self.peek() == "=" and bool(self.take())
+                    idx = ("range", idx, None if self.peek() == "]" else self.expr(), closed)
                 self.take("]")
                 e = ("index", e, idx)
                 continue
@@ -2368,6 +2413,8 @@ class Gen:
             opened, env = self.opened(e, env, pre)
             if opened is not e:
                 return self.lower(opened, env, pre, want)
+        if k == "index" and e[2][0] == "range":
+            return self.part(self.bytes_of(e[1], env, pre), e[2], env, pre), "bytes"
         if k in ("field", "index", "try", "un", "lowered") and (at := self.in_memory(e, env, pre)):
             return self.memory_value(*at, want)
         if k == "lowered":
@@ -2418,12 +2465,21 @@ class Gen:
                 x, kd = self.discriminant(x), "u64"
             if kd == "bool":
                 x, kd = Num(f"(if {x} then 1 else 0)", "u8", 0, 1), "u64"
-            if kd != "u64" or not isinstance(x, Num) or x.ty is None and x.lo != x.hi or ty not in UNSIGNED and ty not in SIGNED:
+            if kd == "wide" and ty in WIDE:
+                return Wide(x, ty), kd
+            if kd == "wide":  # its low bits
+                x, kd = Num(x[0], "u64"), "u64"
+            if kd != "u64" or not isinstance(x, Num) or x.ty is None and x.lo != x.hi or ty not in INTS:
                 raise Unsupported(f"{getattr(x, 'ty', None) or kd} as {ty}")
+            if ty in WIDE:  # a negative one keeps its sign
+                if x.lo == x.hi:
+                    return widen(Num(x, None, x.lo, x.hi), ty), "wide"
+                x = self.once(x, kd, pre, cells=True) if x.lo < 0 else x
+                return Wide((x, f"(if {x} < 0x8000000000000000 then 0 else 0xffffffffffffffff)" if x.lo < 0 else "0"), ty), "wide"
             if (0 if ty in UNSIGNED else -SIGNED[ty] - 1) <= x.lo and x.hi <= {**UNSIGNED, **SIGNED}[ty]:
                 return Num(x, ty, x.lo, x.hi), "u64"
             if ty in SIGNED and PRIM.get(ty, 8) < 8:
-                raise Unsupported(f"{x.ty} as {ty}")  # its cell would need the sign extended
+                return Num(f"(signExt {8 * PRIM[ty]} {x})", ty), "u64"
             return Num(x if PRIM.get(ty, 8) == 8 else f"({x} &&& {hx(UNSIGNED[ty])})", ty), "u64"
         if k == "try":  # `expr?`: the lowered helpers fail with the error themselves
             x = e[1]
@@ -2593,6 +2649,8 @@ class Gen:
             raise Unsupported(f"field {f}")
         if k == "index":
             return self.element(e, env, pre, want)
+        if k == "filled":
+            return self.fill(*e[1:], env, pre), "bytes"
         if k == "call":
             base, meth = e[1], e[2]
             if base[0] in ("call", "fn", "if", "match", "try") and meth in self.methods and not self.static_type(base, env):
@@ -2760,6 +2818,8 @@ class Gen:
             if e[1][-1] == "id" and not e[2] and (len(e[1]) == 1 or "::".join(e[1][-2:]) not in self.m.get("fns", {})):
                 return self.key_on_stack(name + "()", pre), "key"
             f, of = self.function(e[1])
+            if len(e[1]) == 2 and e[1][0] in INTS and e[1][1] in ("from_be_bytes", "from_le_bytes") and len(e[2]) == 1:
+                return self.int_of_bytes(e[1][0], e[1][1] == "from_be_bytes", e[2][0], env, pre)
             if not f and e[1][-2:] == ["Pubkey", "find_program_address"] and len(e[2]) == 2:
                 return self.find_address(*e[2], env, pre), "pda"
             if not f and (algorithm := hash_of(e[1])) and len(e[2]) == 1:
@@ -3143,6 +3203,77 @@ class Gen:
             return (f"(← loadU8 {q} {off}).toUInt64", f"({q} + {off + 1})" if self.T.data(t) else None, t[1]), "enum"
         return self.memory_value(f"{q} + {off}", t)
 
+    def bytes_of(self, e, env, pre):
+        """(pointer, length) of the bytes that `e` is."""
+        if given := self.through(e, env, pre):
+            return self.bytes_of(given, env, pre)
+        x, kd = self.lower(e, env, pre)
+        if kd not in ("bytes", "key"):
+            raise Unsupported(f"a range of {kd}")
+        return x if kd == "bytes" else (x, "32")
+
+    def part(self, of, e, env, pre):
+        """`of[i..j]`: a panic when it ends before it starts or after the end of `of`."""
+        (p, n), (_, start, end, closed) = of, e
+        if closed:
+            raise Unsupported("a range that holds its end")
+
+        def index(x):
+            i, ki = self.lower(x, env, pre)
+            if ki != "u64" or not isinstance(i, Num) or i.ty not in (None, "usize"):
+                raise Unsupported(f"a range by a {getattr(i, 'ty', None) or ki}")
+            return str(i.lo) if i.lo == i.hi else str(self.once(i, ki, pre, cells=True))
+        i, j = index(start) if start else "0", index(end) if end else None
+        if j is None:
+            if not n.isdigit():
+                j = fresh("n", pre)
+                pre.append(f"  let {j} : UInt64 := {n}")
+            n = j = j or n
+        within = [None if a.isdigit() and b.isdigit() and int(a) <= int(b) or a == "0" or a == b else f"({b}) < ({a})" for a, b in ((i, j), (j, n))]
+        if any(within):
+            pre.append(f"  if {' || '.join(x for x in within if x)} then rustPanic")
+        size = str(max(int(j) - int(i), 0)) if i.isdigit() and j.isdigit() else j if i == "0" else f"(({j}) - ({i}))"
+        return p if i == "0" else f"({p} + ({i}))", size
+
+    def same_length(self, a, b, pre):
+        """A panic when these lengths differ."""
+        if a != b:
+            pre.append(f"  if ({a}) != {b} then rustPanic")
+
+    def fill(self, ty, item, n, parts, env, pre):
+        """`let mut b = [0; n]`, then `b[i..j].copy_from_slice(x)` for each of the `parts`."""
+        n, x, ty = self.const_int(n), self.const_int(item), ty.replace(" ", "")
+        if not (re.fullmatch(r"\[u8;.*\]", ty) if ty else item[0] == "int" and (item[2] == "u8" or parts)) or item[0] == "int" and item[2] not in (None, "u8") or not 0 < n <= 1024:
+            raise Unsupported(f"an array of {n} {ty or item[2] or 'numbers'}")
+        v = fresh("buf", pre)
+        pre.append(f"  let {v} ← stackAlloc {-(-n // 8) * 8}")
+        if not parts or parts[0][1] is not None:
+            pre.append(f"  memset {v} {x} {n}")
+        for _, where, data in parts:
+            to, size = self.part((v, str(n)), where, env, pre) if where else (v, str(n))
+            p, m = self.slice(data, env, pre)
+            self.same_length(m, size, pre)
+            pre.append(f"  memcpy {to} {p} {size}")
+        return v, str(n)
+
+    def int_of_bytes(self, ty, big, e, env, pre):
+        """`T::from_be_bytes(x)` (`big`), `T::from_le_bytes(x)`; `x` is an array, or `slice.try_into().unwrap()`."""
+        array, w = e, 16 if ty in WIDE else PRIM.get(ty, 8)
+        if e[0] == "call" and e[2] in ("unwrap", "expect") and e[1][0] == "call" and e[1][2] == "try_into" and not e[1][3]:
+            array = e[1][1]
+        elif e[0] == "try" or e[0] == "call" and e[2] not in ("to_bytes", "clone"):
+            raise Unsupported(f"{ty}::from_{'be' if big else 'le'}_bytes of a value that may fail")
+        p, n = self.bytes_of(array, env, pre)
+        self.same_length(n, str(w), pre)
+        at = fresh("at", pre)
+        pre.append(f"  let {at} := {p}")
+        if not big or w == 1:
+            return self.memory_value(at, ("prim", ty))
+        word = lambda off, w: f"(swapBytes {'' if w == 8 else '('}(← loadU{8 * w} {at} {off}){'' if w == 8 else f'.toUInt64 <<< {64 - 8 * w})'})"
+        if ty in WIDE:
+            return Wide((word(8, 8), word(0, 8)), ty), "wide"
+        return num_cell(word(0, w), ty), "u64"
+
     def element(self, e, env, pre, want):
         """`x[i]`, of an array or a vector whose elements have a fixed size."""
         if given := self.through(e[1], env, pre):
@@ -3335,6 +3466,8 @@ class Gen:
             if e[2] == "key":
                 return ("pubkey",)
             return ("named", e[1][-1]) if e[2] in ("struct", "enum", "encoded", "memory") else ("vec", e[1][3]) if e[2] == "vec" else None
+        if e[0] == "index" and e[2][0] == "range":
+            return None
         if e[0] == "index" and (t := self.static_type(e[1], env)) and t[0] in ("arr", "vec"):
             return t[1]
         if e[0] == "field" and (t := self.static_type(e[1], env)) and t[0] == "named" and self.T.defs.get(t[1], {}).get("variants", []) is None:
@@ -3371,6 +3504,10 @@ class Gen:
     def own_method(self, base, meth, env, implicit=False):
         """The function of the crate that `base.meth(..)` calls, with its type."""
         t = self.static_type(base, env)
+        if (not t or t[0] in ("arr", "vec", "string")) and f"s2l_bytes::{meth}" in {**self.m.get("fns", {}), **(self.m.get("ambiguous") or {})} and meth not in SLICE_FNS:
+            if f"s2l_bytes::{meth}" in (self.m.get("ambiguous") or {}):
+                raise Unsupported(f"method {meth} of bytes: {self.m['ambiguous'][f's2l_bytes::{meth}']}")
+            return self.m["fns"][f"s2l_bytes::{meth}"], "s2l_bytes"
         if not t or t[0] not in ("named", "pubkey"):
             return None
         of, x = t[1] if t[0] == "named" else "Pubkey", bare(base)
@@ -3654,7 +3791,7 @@ class Gen:
             return at, f["inner"]
         if e[0] == "un" and e[1] in "&*":
             return self.in_memory(e[2], env, pre)
-        if e[0] not in ("field", "index") or not (at := self.in_memory(e[1], env, pre)):
+        if e[0] not in ("field", "index") or e[0] == "index" and e[2][0] == "range" or not (at := self.in_memory(e[1], env, pre)):
             return None
         p, ty = at
         if e[0] == "field":
