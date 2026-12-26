@@ -4,7 +4,8 @@
 Stages: 1. Lean (`lake build Gen.<M>.Program`), 2. lean-svm (sBPF), 3. the differential.
 Prints only what helps: compiler errors, then the transactions where your program and the
 original disagree (results, account differences, logs). Every run is appended to attempts.jsonl.
-Exit 0 when everything matches.
+Exit 0 when everything matches. `--built`: stage 3 alone, on the program.so already there (the
+evaluator compiles it apart, in a sandbox).
 """
 import json, os, subprocess, sys, time
 
@@ -36,6 +37,8 @@ def short(s, n=160):
 
 def main():
     t0 = time.time()
+    if "--built" in sys.argv[1:]:
+        return differential(t0)
     b = sh(["lake", "build", f"Gen.{MOD}.Program"], PORTS)
     if b.returncode:
         out = (b.stdout + b.stderr).splitlines()
@@ -56,9 +59,11 @@ def main():
     if c.returncode or not os.path.exists(ELF):
         print((c.stdout + c.stderr)[-3000:])
         return log("lean-svm", False, "the sBPF compiler refused the program", t0)
-    if CFG["oracle"] == "replay":
-        return replay(t0)
-    return scenario(t0)
+    return differential(t0)
+
+
+def differential(t0):
+    return replay(t0) if CFG["oracle"] == "replay" else scenario(t0)
 
 
 def scenario(t0):

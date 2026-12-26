@@ -5,15 +5,85 @@ Usage: evaluate.py <workspace label> … [--root $S2L_WORK/agents] [--out docs/p
 
 For each program:
 1. integrity: the agent's workspace differs from a freshly generated one only in Handlers.lean
-   (the library, the generated modules and check.sh untouched), and no `sorry` / `axiom`;
-2. the agent's Handlers.lean is copied into a fresh workspace and checked again there;
+   (the library, the generated modules and check.sh untouched), which holds nothing but
+   definitions: no `sorry`, no `axiom`, nothing that runs or changes Lean (`forbidden`);
+2. the agent's Handlers.lean is copied into a fresh workspace and compiled there in a sandbox
+   (sandbox.py); the program that comes out is compared again with the original, outside;
 3. metrics: check.sh runs, the first passing run, wall time between the first and the last run,
    handler lines, CU against the original (and against the hand-written handlers of phase 2).
+
+Exit 1 unless every program passes 1 and 2 (`passed`; `refused` says why not).
 """
-import filecmp, json, os, shutil, statistics, subprocess, sys
+import filecmp, json, os, re, shutil, statistics, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from s2l_paths import AGENTS, ROOT  # noqa: E402
+
+# what a handler never needs: unproved or assumed facts, commands and terms that run code while Lean
+# compiles, new syntax, and what changes a declaration that is not the agent's
+WORDS = ("sorry admit axiom opaque unsafe instance attribute macro macro_rules syntax elab elab_rules by_elab notation "
+         "infix infixl infixr prefix postfix declare_syntax_cat initialize builtin_initialize run_cmd run_elab run_meta run_tac "
+         "native_decide native include_str include_bytes deriving export universe").split()
+ATTRIBUTES = {"inline", "noinline", "always_inline", "reducible", "simp"}
+
+
+def code(src):
+    """Lean source without its comments and the contents of its strings."""
+    out, i, depth = [], 0, 0
+    while i < len(src):
+        two = src[i:i + 2]
+        if two == "/-":
+            depth, i = depth + 1, i + 2
+        elif two == "-/" and depth:
+            depth, i = depth - 1, i + 2
+            out.append(" ")
+        elif depth:
+            i += 1
+        elif two == "--":
+            i = src.find("\n", i)
+            if i < 0:
+                break
+        elif src[i] == '"':
+            i += 1
+            while i < len(src) and src[i] != '"':
+                i += 2 if src[i] == "\\" else 1
+            i += 1
+            out.append('""')
+        else:
+            m = re.match(r"'(\\.[^']*|[^\\'])'", src[i:])  # a character: '"' opens no string
+            if m and not (out and re.match(r"[\w']", out[-1][-1:])):
+                out.append("' '")
+                i += m.end()
+            else:
+                out.append(src[i])
+                i += 1
+    return "".join(out)
+
+
+def forbidden(src, mod):
+    """What Handlers.lean holds beyond definitions. A first line of defence: the sandbox is the one
+    that holds against code meant to get past it."""
+    c = code(src)
+    words = set(re.findall(r"(?<![\w.«])[a-z_]+(?![\w'»])", c))
+    found = [w for w in WORDS if w in words]
+    found += sorted(set(re.findall(r"#[a-z_]\w*", c)))
+    found += ["@[" + a.strip() + "]" for x in re.findall(r"@\[([^\]]*)\]", c) for a in x.split(",") if a.strip() not in ATTRIBUTES]
+    found += ["import " + i for i in re.findall(r"^\s*(?:public\s+|meta\s+|private\s+)*import\s+(?:all\s+)?(\S+)", c, re.M)
+              if i != f"Gen.{mod}.Types" and not re.fullmatch(r"Sol2Lean(\.\w+)*", i)]
+    found += [w for w in ("Ports.", "IO.", "«", ROOT) if w in c]
+    return found
+
+
+def refusals(result):
+    """Why a program does not pass, from its results: empty when it does."""
+    out = []
+    if result["files_changed_besides_handlers"]:
+        out.append("files changed besides Handlers.lean: " + ", ".join(result["files_changed_besides_handlers"]))
+    if result["suspicious_tokens"]:
+        out.append("in Handlers.lean: " + ", ".join(result["suspicious_tokens"]))
+    if not result["independent_check_passed"]:
+        out.append("the independent check fails: " + result["independent_check"])
+    return out
 
 
 def tree_diff(a, b, skip=(".lake",)):
@@ -44,7 +114,8 @@ def cu_median(paths):
 
 def main(progs, root, out):
     sys.path.insert(0, os.path.join(ROOT, "tools", "phase3"))
-    import prepare  # noqa
+    import prepare, sandbox  # noqa
+    confined = sandbox.kind()
     results = {}
     for p in progs:
         ws = os.path.join(root, p)  # p: the workspace's label (the program's name unless --label was used)
@@ -94,10 +165,13 @@ def main(progs, root, out):
                     changed.remove(c)
                     benign.append("config.json (replay corpus length)")
         src = open(handlers).read()
-        cheats = [w for w in ("sorry", "axiom", "Ports.", ROOT) if w in src]
-        shutil.copy(handlers, os.path.join(fresh, "ports", "Gen", mod, "Handlers.lean"))
-        r = subprocess.run([os.path.join(fresh, "check.sh")], capture_output=True, text=True)
-        last = [l for l in r.stdout.splitlines() if l.startswith("[attempt")]
+        cheats = forbidden(src, mod)
+        open(os.path.join(fresh, "ports", "Gen", mod, "Handlers.lean"), "w").write(src)
+        check, ok = sandbox.build(fresh, os.path.join(ROOT, "vendor", "lean-svm"), mod, os.path.join(fresh, "program.so")), False
+        if check is None:
+            r = subprocess.run([os.path.join(fresh, "check.sh"), "--built"], capture_output=True, text=True)
+            last = [l for l in r.stdout.splitlines() if l.startswith("[attempt")]
+            check, ok = last[-1] if last else (r.stdout + r.stderr)[-400:], r.returncode == 0
         passing = [a["attempt"] for a in att if a["passed"]]
         stages = {}
         for a in att:
@@ -108,8 +182,9 @@ def main(progs, root, out):
                "serum-multisig": "serum-multisig.full.json", "realloc": "realloc.full.default-rent.json",
                "multisig": "multisig.full.default-rent.json"}.get(name)
         results[p] = {
-            "independent_check_passed": r.returncode == 0,
-            "independent_check": last[-1] if last else r.stdout[-400:],
+            "independent_check_passed": ok,
+            "independent_check": check,
+            "sandbox": confined,
             "files_changed_besides_handlers": changed,
             "benign_differences": benign,
             "suspicious_tokens": cheats,
@@ -122,13 +197,19 @@ def main(progs, root, out):
             "cu_reference_handlers_median": cu_median([os.path.join(ROOT, "docs", "phase2", "runs", ref)]) if ref else None,
             "times": [att[0]["time"], att[-1]["time"]] if att else None,
         }
+        why = refusals(results[p])
+        results[p] = {"passed": not why, "refused": why, **results[p]}
         print(p, json.dumps(results[p], ensure_ascii=False))
     if out:
         json.dump(results, open(out, "w"), indent=1, ensure_ascii=False)
+    for p, r in results.items():
+        why = "; ".join(" ".join(x.split())[:300] for x in r["refused"])
+        print(f"{p}: {'PASS' if r['passed'] else 'REFUSED: ' + why}")
+    return 0 if results and all(r["passed"] for r in results.values()) else 1
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
     opt = lambda n, d: a[a.index(n) + 1] if n in a else d
     progs = [x for i, x in enumerate(a) if not x.startswith("--") and (i == 0 or not a[i - 1].startswith("--"))]
-    main(progs, opt("--root", AGENTS), opt("--out", None))
+    sys.exit(main(progs, opt("--root", AGENTS), opt("--out", None)))

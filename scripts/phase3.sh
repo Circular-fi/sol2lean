@@ -8,8 +8,9 @@
 #                                            Handlers.lean, test with ./check.sh".
 #   scripts/phase3.sh reference [program …]  the hand-written handlers of phase 2 in each workspace:
 #                                            check.sh must pass (validates the oracle and the brief)
-#   scripts/phase3.sh evaluate [program …]   integrity, independent re-check in a fresh workspace,
-#                                            metrics → docs/phase3/results.json
+#   scripts/phase3.sh evaluate [program …]   integrity, independent re-check in a fresh workspace
+#                                            (the handlers compiled in a sandbox: tools/phase3/sandbox.py),
+#                                            metrics → docs/phase3/results.json; exit 1 unless all pass
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 cd "$ROOT"

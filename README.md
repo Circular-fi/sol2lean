@@ -50,6 +50,7 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
   is installed on first build.
 - Rust (stable) with `cargo`.
 - Optional:
+  - on Linux, bubblewrap (`bwrap`), only to evaluate agents' handlers; macOS has its own sandbox;
   - Solana's platform tools (`cargo build-sbf`), only to rebuild the original ELFs
     (`scripts/phase0.sh originals`); the built ELFs are versioned in `programs/elf/v0`;
   - an RPC endpoint (`RPC_URL`) for new captures. The public mainnet endpoint works but is slow
@@ -94,7 +95,7 @@ Port a deployed Anchor program (the blind-trial workflow, `docs/blind/REPORT.md`
 5. generates the Anchor layer and compares it on the whole history.
 
 With `--agents K` it also prepares K isolated workspaces for agents:
-`./sol2lean evaluate <name> K` then checks their handlers. The steps are also available one by
+`./sol2lean evaluate <name> K` then checks their handlers, and exits 1 unless all of them pass. The steps are also available one by
 one: `scripts/blind.sh setup|capture|replay|skeleton|check|explore|prepare|evaluate`.
 
 Two replay backends:
@@ -146,6 +147,7 @@ scripts/phase2.sh checks     # + check-removal mutants of every generated check 
 scripts/anchor029.sh         # the Anchor 0.29 profile on anchor-vault built with anchor-lang 0.29
 scripts/gen-cases.sh         # one small program per construct (gen/cases): translated, refused, or a known gap
 scripts/phase3.sh prepare    # agent workspaces; then `scripts/phase3.sh evaluate`
+scripts/blind-ports.sh       # the agents' ports of the blind trials: whole history, variants, explorer
 # each blind trial's report (docs/blind/REPORT*.md) ends with the commands that reproduce it
 ```
 
@@ -199,10 +201,16 @@ Code you do not control:
   runs their and their dependencies' build scripts: use a container.
 - **Agents** (phase 3, blind trials) read third-party source with a shell at hand. A repository
   can carry text aimed at them (prompt injection). The evaluator's verdict does not depend on
-  anything an agent says: it checks integrity against the manifest and re-runs the gate in a fresh
-  workspace. Nothing stops an agent from acting elsewhere, though. For programs nobody has
-  audited, run agents in a container with no network, no credentials, and their workspace as the
-  only mount.
+  anything an agent says: it checks integrity against the manifest, refuses handlers that hold more
+  than definitions (`sorry`, `axiom`, macros, `#eval`, …) and re-runs the gate in a fresh workspace.
+  Compiling a Lean file can run any code, so `evaluate` compiles the handlers in a sandbox
+  (`tools/phase3/sandbox.py`: `sandbox-exec` on macOS, bubblewrap on Linux): no network, no
+  credentials, neither the original program nor its history. One file comes out, the `.so`, and the
+  comparison runs on it outside. That `.so` is what the verdict is about: code meant to get past the
+  reading could still make it differ from what Handlers.lean says. `./sol2lean check` and the agents'
+  own `check.sh` compile with your rights: read the handlers first.
+  Nothing stops an agent from acting elsewhere, though. For programs nobody has audited, run agents
+  in a container with no network, no credentials, and their workspace as the only mount.
 - **The Circular API key** is read from the environment and sent only to `pro.circular.fi`.
   Nothing writes it to disk, logs or reports.
 

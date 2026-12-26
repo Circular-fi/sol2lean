@@ -33,7 +33,9 @@
 #   scripts/blind.sh prepare <name> <runs>
 #                                       <runs> isolated workspaces $S2L_WORK/agents/<name>-run<i>
 #   scripts/blind.sh evaluate <name> <runs>
-#                                       integrity + independent re-check + final state → docs/blind/
+#                                       integrity + independent re-check (the handlers compiled in a
+#                                       sandbox) + final state + explorer → docs/blind/; exit 1
+#                                       unless all pass
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 cd "$ROOT"
@@ -212,7 +214,8 @@ mkdir -p "$RUNS"
 
 case "$cmd" in
   replay)
-    "$REPLAY" "${ARGS[@]}" --b "$ORIG" --variants-all --json "$RUNS/replay-a.json" | grep -vE "^variants " || true
+    # (the braces: `grep` may keep nothing, but a divergence of A = A stops here)
+    "$REPLAY" "${ARGS[@]}" --b "$ORIG" --variants-all --json "$RUNS/replay-a.json" | { grep -vE "^variants " || true; }
     if [ "$N" = "$TOTAL" ]; then
       # KEEP_SNAPSHOT=1: compare with the snapshot already taken (a regression run), not today's chain
       if [ "${KEEP_SNAPSHOT:-}" != 1 ] || [ ! -f "$C-accounts-now.json" ]; then
@@ -245,14 +248,20 @@ case "$cmd" in
     for i in $(seq 1 "${3:-3}"); do python3 -I tools/phase3/prepare.py "$name" --label "$name-run$i"; done ;;
   evaluate)
     labels=(); for i in $(seq 1 "${3:-3}"); do labels+=("$name-run$i"); done
-    python3 -I tools/phase3/evaluate.py "${labels[@]}" --out "$RUNS/results.json"
-    # the end state of each agent's program after the whole history, against mainnet now
-    if [ "$N" = "$TOTAL" ] && [ -f "$C-accounts-now.json" ]; then
-      for l in "${labels[@]}"; do
-        echo "== $l: final state"
-        "$REPLAY" "${ARGS[@]}" --b "$S2L_WORK/agents-eval/$l/program.so" --final "$C-accounts-now.json" \
-          --json "$RUNS/$l.final.json" | grep -E "^A = B|^final|differs" || true
-      done
-    fi ;;
+    status=0
+    python3 -I tools/phase3/evaluate.py "${labels[@]}" --out "$RUNS/results.json" || status=1
+    # each agent's program after the whole history: its end state against mainnet now, when the
+    # history is complete, then the explorer's calls
+    FINAL=()
+    if [ "$N" = "$TOTAL" ] && [ -f "$C-accounts-now.json" ]; then FINAL=(--final "$C-accounts-now.json"); fi
+    for l in "${labels[@]}"; do
+      echo "== $l: final state, explorer"
+      [ -f "$S2L_WORK/agents-eval/$l/program.so" ] || { echo "no program to run"; continue; }
+      "$REPLAY" "${ARGS[@]}" --b "$S2L_WORK/agents-eval/$l/program.so" "${FINAL[@]}" --json "$RUNS/$l.final.json" \
+        --explore "gen/models/$name.json" --explore-json "$RUNS/explore-$l.json" \
+        | { grep -E "^A = B|^final|differs|^explore: [0-9]|DIVERGE" || true; } \
+        || { echo "$l: REFUSED: the history, the final state or the explorer diverges"; status=1; }
+    done
+    exit $status ;;
   *) echo "unknown command $cmd" >&2; exit 2 ;;
 esac

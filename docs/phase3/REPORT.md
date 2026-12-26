@@ -83,6 +83,9 @@ prepare.py ─▶ $S2L_WORK/agents/<program>/       agent ─▶ Handlers.lean �
   - checks for no `sorry`, `axiom`, hand-port import or path out of the workspace;
   - copies the handlers into a fresh workspace and re-runs the gate there;
   - collects the metrics.
+
+  Since then, any of the first three failing is a refusal and exit code 1 (they were only listed in
+  the results), and the handlers are compiled in a sandbox (README, "Trust model").
 - **`scripts/phase3.sh reference`** runs the gate on the phase-2 hand-written handlers. It
   validates the oracle and the brief before any agent runs.
 
