@@ -22,6 +22,14 @@ fn derives(attrs: &[syn::Attribute], name: &str) -> bool {
     attrs.iter().filter(|a| a.path.is_ident("derive")).any(|a| s(&a.tokens).contains(name))
 }
 
+/// `C`, `packed`, `u32` for `#[repr(..)]`, else `zero_copy`, whose macro writes one.
+fn repr(attrs: &[syn::Attribute]) -> Option<String> {
+    let find = |n: &str| attrs.iter().filter(|a| a.path.is_ident(n)).map(|a| s(&a.tokens).replace(' ', "")).collect::<Vec<_>>();
+    let said: Vec<_> = find("repr").iter().map(|x| x[1..x.len() - 1].to_string()).collect();
+    let zero_copy = has_attr(attrs, "zero_copy") || find("account").iter().any(|x| x.contains("zero_copy"));
+    if said.is_empty() { zero_copy.then(|| "zero_copy".into()) } else { Some(said.join(",")) }
+}
+
 /// Refuse the attributes of `what` that are neither inert nor in `known` (`cfg` included).
 fn known_attrs(what: &str, attrs: &[syn::Attribute], known: &[&str]) -> anyhow::Result<()> {
     attrs.iter().try_for_each(|a| {
@@ -206,7 +214,7 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
             if attr.is_some() || derives(&st.attrs, "AnchorSerialize") || derives(&st.attrs, "AnchorDeserialize") {
                 known_attrs(&format!("type `{}`", st.ident), &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
-                m.types.push(TypeDef { of: None, namespace: None, discriminator: None, name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None });
+                m.types.push(TypeDef { of: None, namespace: None, discriminator: None, repr: repr(&st.attrs), name: st.ident.to_string(), init_space: false, attr, fields: fields_of(&st.fields), variants: None, discriminants: None });
             }
         }
     }
@@ -229,11 +237,13 @@ pub fn model(lib_rs: &Path, anchor: &str) -> anyhow::Result<Model> {
                 of: None,
                 namespace: None,
                 discriminator: None,
+                repr: repr(&en.attrs),
                 name: en.ident.to_string(),
                 init_space: false,
                 attr: None,
                 fields: vec![],
                 variants: Some(en.variants.iter().map(|v| (v.ident.to_string(), fields_of(&v.fields))).collect()),
+                discriminants: en.variants.iter().any(|v| v.discriminant.is_some()).then(|| en.variants.iter().map(|v| v.discriminant.as_ref().map(|(_, e)| s(e))).collect()),
             });
         }
     }

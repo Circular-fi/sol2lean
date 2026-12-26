@@ -180,10 +180,16 @@ pub struct TypeDef {
     /// `#[account(discriminator = ..)]`, `#[event(discriminator = ..)]`: an expression of type `&[u8]`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discriminator: Option<String>,
+    /// what lays it out in memory: `#[repr(C,packed)]`, else `#[zero_copy]` or `#[zero_copy(unsafe)]`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repr: Option<String>,
     /// struct fields, in order (empty for an enum)
     pub fields: Vec<Arg>,
     /// enum variants: name and fields (unit variants: empty)
     pub variants: Option<Vec<(String, Vec<Arg>)>>,
+    /// the `= 5` of each variant, when one has any: they change the values the enum leaves free
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discriminants: Option<Vec<Option<String>>>,
 }
 
 #[derive(Serialize)]

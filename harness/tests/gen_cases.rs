@@ -307,6 +307,8 @@ fn cases() -> Vec<Case> {
     let key = |k: &str| Address::from_str(k).unwrap();
     let derived = |seeds: &[&[u8]], of: &str| Address::find_program_address(seeds, &key(of));
     let config_bump = derived(&[b"config"], PID).1;
+    let sizes = |v: &[u64]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    let any = || Acc::State(n(0));
     let addresses = |what, n: u16, bump_: u8, wrong: Option<(usize, One)>, anchor| {
         let mut list = vec![Key(THEIRS), At(derived(&[b"config"], PID).0), At(derived(&[b"vault", key(THEIRS).as_ref(), &n.to_le_bytes()], PID).0), At(derived(&[b"other", &[bump_]], SYSTEM).0), System];
         if let Some((i, x)) = wrong { list[i] = x }
@@ -737,6 +739,19 @@ fn cases() -> Vec<Case> {
         c("helper_args", "paths", "over Self::MOST", ix("paths", &[]), Acc::State(n(12)), "Custom(2003)", Equal),
         c("helper_args", "paths", "Self::odd", ix("paths", &[]), Acc::State(n(7)), "Custom(2003)", Equal),
         c("helper_names", "go", "6 > 5, where another `over` compares with 50", ix("go", &[]), Acc::State(n(6)), "accepted", Refused("over: a function whose body is not one expression")),
+        c("rust_sizes", "accounts", "15, 5 and 24 bytes", ix("accounts", &sizes(&[15, 5, 24])), any(), "accepted", Equal),
+        c("rust_sizes", "accounts", "packed: not 24", ix("accounts", &sizes(&[24, 5, 24])), any(), "Custom(6000)", Equal),
+        c("rust_sizes", "accounts", "packed inside: not 8", ix("accounts", &sizes(&[15, 8, 24])), any(), "Custom(6001)", Equal),
+        c("rust_sizes", "accounts", "repr(C) instead of packed: not 15", ix("accounts", &sizes(&[15, 5, 15])), any(), "Custom(6002)", Equal),
+        c("rust_sizes", "structs", "16, 24, 9 and 72 bytes", ix("structs", &sizes(&[16, 24, 9, 72])), any(), "accepted", Equal),
+        c("rust_sizes", "structs", "Rust's own order: not 24", ix("structs", &sizes(&[24, 24, 9, 72])), any(), "Custom(6000)", Equal),
+        c("rust_sizes", "structs", "repr(C): not 16", ix("structs", &sizes(&[16, 16, 9, 72])), any(), "Custom(6001)", Equal),
+        c("rust_sizes", "structs", "repr(C, packed): not 16", ix("structs", &sizes(&[16, 24, 16, 72])), any(), "Custom(6002)", Equal),
+        c("rust_sizes", "structs", "options that take no byte more: not 80", ix("structs", &sizes(&[16, 24, 9, 80])), any(), "Custom(6003)", Equal),
+        c("rust_sizes", "enums", "0, 4 and 1 bytes", ix("enums", &sizes(&[0, 4, 1])), any(), "accepted", Equal),
+        c("rust_sizes", "enums", "one variant: not 1", ix("enums", &sizes(&[1, 4, 1])), any(), "Custom(6000)", Equal),
+        c("rust_sizes", "enums", "repr(u32): not 1", ix("enums", &sizes(&[0, 1, 1])), any(), "Custom(6001)", Equal),
+        c("rust_sizes", "enums", "two variants: not 4", ix("enums", &sizes(&[0, 4, 4])), any(), "Custom(6002)", Equal),
         c("helper_args", "go", "KEY1 == KEY2 in a helper", ix("go", &[]), Acc::State(n(1)), "Custom(2003)", Equal),
         c("instruction_discriminator", "go", "[7]", vec![7], Acc::State(n(5)), "accepted", Equal),
         c("instruction_discriminator", "hidden", "[7, 1], after [7]", vec![7, 1], Acc::State(n(5)), "accepted", Equal),

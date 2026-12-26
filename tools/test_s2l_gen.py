@@ -514,7 +514,27 @@ class Refusals(unittest.TestCase):
         self.refused("floats", of("Rate", "event").types_lean)
         self.refused("array", of("[Rule ; 2]").types_lean)
         self.refused("which contains itself", program([], types=[t("Tree", None, [["Leaf", []], ["Node", [field("Vec < Tree >")]]])]).types_lean)
-        self.refused("size_of", of("Rule").rust_sizes, "size_of::<Rule>()")
+        self.refused("size_of", of("Rule").rust_size, "Rule")
+
+    def test_rust_sizes(self):
+        """The sizes of gen/cases/rust_sizes, which Anchor's ELF confirms, and what is refused."""
+        t = lambda name, *tys, repr=None: {"name": name, "attr": None, "init_space": False, "variants": None, "repr": repr, "fields": [{"name": f"f{i}", "ty": x} for i, x in enumerate(tys)]}
+        e = lambda name, n, repr=None, discriminants=None: {**t(name, repr=repr), "variants": [[f"V{i}", []] for i in range(n)], "discriminants": discriminants}
+        types = [t("Inner", "u32", "u8", repr="zero_copy(unsafe)"), t("Packed", "u8", "u64", "Inner", "bool", repr="zero_copy(unsafe)"), t("Padded", "u8", "u64", "Inner", "u8", repr="C"),
+                 t("Free", "u8", "u64", "u16", "bool"), t("Ordered", "u8", "u64", "u16", repr="C"), t("Zero", "u8", "u64", "u16", repr="zero_copy"), t("Tight", "u8", "u64", repr="C,packed"),
+                 t("Empty"), t("Wrapped", "Free", repr="transparent"), t("Aligned", "u8", repr="align(16)"), t("Two", "u8", "u32", repr="packed(2)"),
+                 e("Only", 1), e("Kind", 2), e("Wide", 2, "u32"), e("InC", 2, "C"), e("Full", 2, None, ["0", "255"]), e("Big", 2, None, ["255", None]), e("Named", 2, None, ["FIRST", None])]
+        g = program([], types=types)
+        for ty, size in (("Inner", 5), ("Packed", 15), ("Padded", 24), ("Free", 16), ("Ordered", 24), ("Zero", 24), ("Tight", 9), ("Empty", 0), ("Wrapped", 16), ("Only", 0), ("Kind", 1), ("Wide", 4), ("InC", 4), ("Full", 1),
+                         ("Option < Free >", 16), ("Option < Ordered >", 32), ("Option < Packed >", 15), ("Option < Inner >", 6), ("Option < Option < bool > >", 1), ("Option < [Kind ; 3] >", 3), ("Option < [Kind ; 0] >", 1),
+                         ("Option < Option < u32 > >", 8), ("Option < Full >", 2), ("Option < Vec < u8 > >", 24), ("Option < Option < String > >", 32), ("Option < Pubkey >", 33), ("u128", 16)):
+            self.assertEqual(g.rust_size(ty), size, ty)
+            self.assertEqual(g.const_int(Parser(f"8 + core :: mem :: size_of :: < {ty} > ()").parse()), 8 + size, ty)
+        for ty in ("Aligned", "Two", "Big", "Named", "Elsewhere", "(u8, u32)"):
+            self.refused("size_of", g.rust_size, ty)
+        self.refused("size_of", program([], types=types, anchor="0.14.0").rust_size, "Zero")
+        for x in ("size_of::<u8>(1)", "size_of::<u8", "size_of::<u8>", "sized::<u8>()"):
+            self.refused("expression", Parser(x).parse)
 
     def test_tuples(self):
         t = {"name": "S", "attr": "account", "init_space": True, "variants": None}

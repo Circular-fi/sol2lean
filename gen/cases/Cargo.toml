@@ -47,6 +47,7 @@ members = [
     "radix_literals",
     "realloc_large",
     "return_data",
+    "rust_sizes",
     "seed_forms",
     "seed_length",
     "seed_u128",

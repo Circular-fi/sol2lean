@@ -409,6 +409,14 @@ fn discriminator(what: &str, attrs: &[syn::Attribute]) -> anyhow::Result<(Option
     Ok((namespace, disc))
 }
 
+/// `C`, `C,packed`, `u32` for `#[repr(..)]`, else `zero_copy` or `zero_copy(unsafe)`, whose macros write one.
+fn repr(attrs: &[syn::Attribute]) -> Option<String> {
+    let texts = |n: &str| attrs.iter().filter(|a| a.path().is_ident(n)).map(|a| s(&a.meta).replace(' ', "")).collect::<Vec<_>>();
+    let said: Vec<_> = texts("repr").iter().map(|x| x["repr(".len()..x.len() - 1].to_string()).collect();
+    let mut zero_copy = [texts("zero_copy"), texts("account")].concat().into_iter().filter(|x| x.contains("zero_copy"));
+    if said.is_empty() { zero_copy.next().map(|x| if x.contains("zero_copy(unsafe)") { "zero_copy(unsafe)" } else { "zero_copy" }.into()) } else { Some(said.join(",")) }
+}
+
 /// Every module of the crate: its path (`a::b`; `crate` for the root) and items.
 /// The files are the ones anchor-syn's `CrateContext` reads, which keeps the paths to itself.
 pub fn modules(file: &Path, path: &str, items: Vec<syn::Item>, out: &mut Vec<(String, Vec<syn::Item>)>) -> anyhow::Result<()> {
@@ -557,7 +565,7 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
                 known_attrs(&what, &st.attrs, known::TYPE)?;
                 known_fields(&st.ident.to_string(), &st.fields, known::FIELD)?;
                 let (namespace, discriminator) = discriminator(&what, &st.attrs)?;
-                m.types.push(TypeDef { of: None, namespace, discriminator, name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None });
+                m.types.push(TypeDef { of: None, namespace, discriminator, repr: repr(&st.attrs), name: st.ident.to_string(), init_space: derives(&st.attrs, "InitSpace"), attr, fields: fields_of(&st.fields), variants: None, discriminants: None });
             }
         }
     }
@@ -595,15 +603,18 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
                 known_attrs(&format!("variant `{}::{}`", en.ident, v.ident), &v.attrs, known::VARIANT)?;
                 known_fields(&format!("{}::{}", en.ident, v.ident), &v.fields, known::FIELD)?;
             }
+            let numbers: Vec<_> = en.variants.iter().map(|v| v.discriminant.as_ref().map(|(_, e)| s(e))).collect();
             m.types.push(TypeDef {
                 of: None,
                 namespace: None,
                 discriminator: None,
+                repr: repr(&en.attrs),
                 name: en.ident.to_string(),
                 init_space: derives(&en.attrs, "InitSpace"),
                 attr: None,
                 fields: vec![],
                 variants: Some(en.variants.iter().map(|v| (v.ident.to_string(), fields_of(&v.fields))).collect()),
+                discriminants: numbers.iter().any(|x| x.is_some()).then_some(numbers),
             });
         }
     }
@@ -662,6 +673,18 @@ mod tests {
         let m = model(&lib, "1.2.2", false).map_err(|e| e.to_string());
         std::fs::remove_dir_all(&dir).unwrap();
         m
+    }
+
+    #[test]
+    fn memory_layouts() {
+        let types = "#[account(zero_copy)] pub struct A { n: u64 } #[account(zero_copy(unsafe))] pub struct B { n: u64 } #[zero_copy(unsafe)] #[repr(C, packed)] pub struct C { n: u64 }
+            #[account(zero_copy(unsafe))] #[repr(C)] pub struct D { n: u64 } #[account] pub struct F { n: u64 } #[derive(AnchorSerialize)] #[repr(u8)] pub enum G { X = 5, Y } #[derive(AnchorSerialize)] pub enum H { X, Y }";
+        let m = of("layouts", "pub a: Signer<'info>", types).unwrap();
+        let of = |n: &str| m.types.iter().find(|t| t.name == n).map(|t| (t.repr.as_deref(), t.discriminants.clone())).unwrap();
+        for (name, repr) in [("A", Some("zero_copy")), ("B", Some("zero_copy(unsafe)")), ("C", Some("C,packed")), ("D", Some("C")), ("F", None), ("H", None)] {
+            assert_eq!(of(name), (repr, None), "{name}");
+        }
+        assert_eq!(of("G"), (Some("u8"), Some(vec![Some("5".into()), None])));
     }
 
     #[test]

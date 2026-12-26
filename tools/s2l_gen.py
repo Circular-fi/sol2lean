@@ -683,12 +683,21 @@ class Parser:
             while self.peek() == "::":
                 self.take()
                 if self.peek() == "<":  # turbofish
-                    raise Unsupported(f"expression {self.src!r}")
+                    return self.size_of(path)
                 path.append(self.take())
             if self.peek() == "(":
                 return ("fn", path, self.args())
             return ("path", path)
         raise Unsupported(f"expression {self.src!r}")
+
+    def size_of(self, path):
+        """`size_of::<T>()`, from its `<`: the type as text."""
+        ty = []
+        while path[-1] == "size_of" and self.peek() and (not ty or ty.count("<") > ty.count(">")):
+            ty.append(self.take())
+        if not ty or self.args():
+            raise Unsupported(f"expression {self.src!r}")
+        return ("size_of", PATH_PREFIX.sub("", " ".join(ty[1:-1])))
 
     def args(self):
         self.take("(")
@@ -947,6 +956,8 @@ class Gen:
         v = None
         if e[0] == "int":
             v = e[1]
+        elif e[0] == "size_of":
+            v = self.rust_size(e[1])
         elif e[0] == "cast":
             v = self.const_int(e[1], depth)
             if v > UNSIGNED.get(e[2], -1):
@@ -1031,52 +1042,62 @@ class Gen:
                  "u128": (16, 8), "i128": (16, 8), "Pubkey": (32, 1)}
 
     def rust_size(self, ty):
-        """(size, align) of a Rust type on the sBPF target (64-bit; `u128` aligned to 8, as the
-        Solana platform tools lay it out: checked on deployed accounts' lengths). A
-        `repr(Rust)` struct: rustc orders fields by decreasing alignment, so its size is the sum
-        of its fields' rounded up to its largest alignment; a zero-copy (`repr(C)`) one keeps the
-        declaration order with padding. Checked against deployed accounts' lengths (docs)."""
+        """`size_of::<ty>()` on the sBPF target."""
+        return self.rust_layout(ty)[0]
+
+    def rust_layout(self, ty):
+        """Size, alignment and number of free values of a Rust type on the sBPF target (64-bit; `u128`
+        aligned to 8, as the Solana platform tools lay it out: checked on deployed accounts' lengths).
+        rustc orders the fields of a struct by decreasing alignment, so its size is their sum rounded up to
+        its alignment; `repr(C)` keeps their order, with padding, and `packed` has none. An option
+        takes no more than its value when the bytes of that one leave a value free (a `bool` of 2)."""
         t = re.sub(r"\s+", "", ty)
         up = lambda n, a: (n + a - 1) // a * a
         if t in self.RUST_PRIM:
-            return self.RUST_PRIM[t]
+            return *self.RUST_PRIM[t], 254 if t == "bool" else 0
         m = re.fullmatch(r"\[(.+);(\d+)\]", t)
         if m:
-            sz, al = self.rust_size(m.group(1))
-            return sz * int(m.group(2)), al
+            sz, al, free = self.rust_layout(m.group(1))
+            return sz * int(m.group(2)), al, free if int(m.group(2)) else 0
         if t.startswith("Vec<") or t == "String":
-            return 24, 8
+            return 24, 8, 1  # its pointer is never 0
         m = re.fullmatch(r"Option<(.+)>", t)
         if m:
-            inner = m.group(1)
-            sz, al = self.rust_size(inner)
-            niche = inner == "bool" or inner.startswith("Vec<") or inner == "String" or self.unit_enum(inner)
-            return (sz, al) if niche else (up(al + sz, al), al)
-        d = self.T.defs.get(t)
+            sz, al, free = self.rust_layout(m.group(1))
+            return (sz, al, free - 1) if free else (up(al + sz, al), al, 254)
+        d, no = self.T.defs.get(t), Unsupported(f"size_of::<{ty}>()")
         if d is None:
-            raise Unsupported(f"size_of::<{ty}>()")
+            raise no
+        said = d.get("repr") or "Rust"
+        if said == "zero_copy" and version_key(anchor_of(self.m)) < (0, 27):
+            raise no  # packed in the first versions
+        said = set({"zero_copy": "C", "zero_copy(unsafe)": "packed"}.get(said, said).split(","))
         if d.get("variants") is not None:
-            if all(not fs for _, fs in d["variants"]) and len(d["variants"]) <= 256:
-                return 1, 1
-            raise Unsupported(f"size_of::<{ty}>() of an enum with fields")
-        fields = [self.rust_size(f["ty"]) for f in d.get("fields") or []]
-        al = max([a for _, a in fields] or [1])
-        if d.get("attr") == "zero_copy":
+            n = len(d["variants"])
+            if any(fs for _, fs in d["variants"]):
+                raise Unsupported(f"size_of::<{ty}>() of an enum with fields")
+            size = {"Rust": int(n > 1), "C": 4, **{f"{s}{8 * k}": k for s in "iu" for k in (1, 2, 4, 8)}}.get(*said) if len(said) == 1 else None
+            tags, src = [], d.get("discriminants") or [None] * n
+            for x in src:  # `A = 5, B`: 5 and 6
+                if x and not re.fullmatch(r"\d+(u8)?", x):
+                    raise Unsupported(f"size_of::<{ty}>() of an enum with `= {x}`")
+                tags.append(int(x.removesuffix("u8")) if x else tags[-1] + 1 if tags else 0)
+            if size is None or not tags or max(tags) > 255 or size == 0 and max(tags):
+                raise no
+            return size, max(size, 1), 256**size - (max(tags) - min(tags) + 1)
+        fields = [self.rust_layout(f["ty"]) for f in d.get("fields") or []]
+        free = max([x for _, _, x in fields] or [0])
+        if said <= {"Rust", "C", "packed"} and "packed" in said:
+            return sum(sz for sz, _, _ in fields), 1, free
+        al = max([a for _, a, _ in fields] or [1])
+        if said == {"C"}:
             off = 0
-            for sz, a in fields:
+            for sz, a, _ in fields:
                 off = up(off, a) + sz
-            return up(off, al), al
-        return up(sum(sz for sz, _ in fields), al), al
-
-    def unit_enum(self, ty):
-        d = self.T.defs.get(re.sub(r"\s+", "", ty))
-        return bool(d and d.get("variants") is not None and all(not fs for _, fs in d["variants"]))
-
-    def rust_sizes(self, expr):
-        """`size_of::<T>()` / `std::mem::size_of::<T>()` replaced by its value."""
-        def one(m):
-            return str(self.rust_size(PATH_PREFIX.sub("", m.group(1)))[0])
-        return re.sub(r"(?:[A-Za-z_]\w*\s*::\s*)*size_of\s*::\s*<\s*(.+?)\s*>\s*\(\s*\)", one, expr)
+            return up(off, al), al, free
+        if said not in ({"Rust"}, {"transparent"}):  # `align(16)`, `packed(2)`
+            raise no
+        return up(sum(sz for sz, _, _ in fields), al), al, free
 
     def user_err(self, expr):
         """`@ MyError::Variant` → the program's error code (as a `UInt64` program error)."""
@@ -1719,6 +1740,9 @@ class Gen:
                 return self.lower(opened, env, pre, want)
         if k == "int":
             return self.int_value(e[1], e[2])
+        if k == "size_of":
+            n = self.rust_size(e[1])
+            return Num(n, "usize", n, n), "u64"
         if k == "bytes":
             b = e[1]
             v = fresh("lit", pre)
@@ -1775,7 +1799,7 @@ class Gen:
                 if len(p) >= 2 and self.m["consts"].get(name) is c:
                     # an associated constant (`GlobalConfig::SIZE`): `Self` is its type
                     expr = re.sub(r"\bSelf\b", p[-2], expr)
-                x, kd = self.lower(Parser(self.rust_sizes(expr)).parse(), env, pre, want)
+                x, kd = self.lower(Parser(expr).parse(), env, pre, want)
                 if kd in ("u64", "wide"):
                     ty = c.get("ty", "").replace(" ", "")
                     if ty in WIDE:
@@ -2520,7 +2544,7 @@ class Gen:
             if self.prof_name == "0.14":
                 raise Unsupported("realloc in 0.14")
             pre = []
-            sp, _ = self.lower(Parser(self.rust_sizes(c["space"])).parse(), env, pre)
+            sp, _ = self.lower(Parser(c["space"]).parse(), env, pre)
             payer = env["accounts"][c["payer"]]
             run = f"  {self.p['realloc_fn']} {env['system']} {payer} {a}"
             cells = env["resized"]
@@ -2620,7 +2644,7 @@ class Gen:
         if not c.get("space"):
             raise Unsupported("init without space")
         pre = []
-        sp, _ = self.lower(Parser(self.rust_sizes(c["space"])).parse(), env, pre)
+        sp, _ = self.lower(Parser(c["space"]).parse(), env, pre)
         out += there + pre + [f"  let space := {sp}"]
         paid = self.given(ixn, f, env, c["payer"])
         # `try_from_unchecked` of the new account: `&data[8..]` panics (`chkAcc` has its own test)
