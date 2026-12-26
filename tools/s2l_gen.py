@@ -205,6 +205,41 @@ def version_key(v):
     return tuple(int(x) if x.isdigit() else 0 for x in v.split("-")[0].split("."))
 
 
+def tuples(model):
+    """The model with a struct in place of each tuple type, of the same encoding: `(u64, bool)` is
+    `Tuple_u64_bool`, with the fields `0` and `1`."""
+    made, names = {}, {t["name"] for t in model["types"]}
+
+    def struct(m):
+        depth, at, parts = 0, 0, []
+        for i, x in enumerate(m.group(1) + ","):
+            depth += (x in "<[") - (x in ">]")
+            if x == "," and not depth:
+                parts.append(m.group(1)[at:i].strip())
+                at = i + 1
+        if len(parts) == 1:  # `(T)`
+            return parts[0]
+        parts = [x for x in parts if x]
+        if (key := tuple(re.sub(r"\s", "", x) for x in parts)) not in made:
+            name = "_".join(["Tuple", *re.findall(r"\w+", " ".join(parts))])
+            while name in names:
+                name += "_"
+            names.add(name)
+            made[key] = {"name": name, "attr": None, "init_space": True, "variants": None, "fields": [{"name": str(i), "ty": x} for i, x in enumerate(parts)]}
+        return made[key]["name"]
+
+    def named(ty):
+        while (new := re.sub(r"\(\s*([^()\s][^()]*)\)", struct, ty)) != ty:
+            ty = new
+        return ty
+    for f in type_fields(model):
+        if f.get("lens") and "(" in f["ty"]:  # they count the arrays of the whole type
+            raise Unsupported(f"type {f['ty']} (array length)")
+    m = retype(model, named)
+    m["types"] += made.values()
+    return m
+
+
 def anchor_of(model):
     """The Anchor version whose codegen the program has: its `Cargo.lock`'s. Without a lock, cargo
     resolves the `Cargo.toml` requirement (a caret one) to the newest release: for 1.x, the newest
@@ -366,8 +401,8 @@ def parse_ty(s):
         return toks[pos[0]] if pos[0] < len(toks) else None
 
     def take(x=None):
-        t = toks[pos[0]]
-        if x is not None and t != x:
+        t = peek()
+        if t is None or x is not None and t != x:
             raise Unsupported(f"type {s}")
         pos[0] += 1
         return t
@@ -400,7 +435,7 @@ def parse_ty(s):
         return ("named", t)
 
     r = ty()
-    # a tuple, or a type with generic arguments: never the first name alone
+    # `()`, or a type with generic arguments: never the first name alone
     if peek() is not None or "(" in s:
         raise Unsupported(f"type {s}")
     return r
@@ -799,7 +834,7 @@ def fresh(prefix, pre):
 class Gen:
     def __init__(self, model, module, program_id=None, drop=(), no_idl=False, event_cpi=None, missing_optionals=None):
         self.m = model  # `const` reads it
-        self.m = model = strip_paths(self.array_lengths(model))
+        self.m = model = tuples(strip_paths(self.array_lengths(model)))
         self.mod = module
         self.ns = f"Gen.{module}"
         self.anchor = anchor_of(model)

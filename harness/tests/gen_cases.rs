@@ -271,6 +271,17 @@ fn cases() -> Vec<Case> {
         let data = [disc("account", "S"), vec![2; 32], inner.clone(), or(&[&[1u8][..], &[3; 32]].concat()), or(&list), or(&kind), or(&[&[1u8][..], &inner].concat()), vec![1, 0, 2, 0], named(b"text")[1..].to_vec(), vec![0; 5]];
         c("cached_copy", "wipe", what, ix("wipe", &[]), Acc::State(data.concat()), "accepted", Equal)
     };
+    // tuple_field: `list` holds a value per bool, and one without; then `deep`, with a bool of its first tuple and one of its array
+    let tupled = |list: &[u8], first: u8, last: u8| {
+        let list = [&(list.len() as u32 + 1).to_le_bytes()[..], &list.iter().flat_map(|b| [&[8, 1, *b][..], &[3; 32]].concat()).collect::<Vec<_>>(), &[9, 0]].concat();
+        [&list[..], &5u16.to_le_bytes(), &[first, 1, 0, 2, last]].concat()
+    };
+    let duo = |n: u16, b: u8| [&n.to_le_bytes()[..], &[b]].concat();
+    let pairs = [&2u32.to_le_bytes()[..], &[8, 1, 1], &[4; 32], &[9, 0], &6u64.to_le_bytes(), &7u64.to_le_bytes()].concat();
+    let tuple = |ix_: &'static str, what, pair: (u64, u64), rest: &[u8], args: &[u8], room, anchor| {
+        let there = s(&[&pair.0.to_le_bytes(), &pair.1.to_le_bytes(), &3u64.to_le_bytes(), &[1, 2, 3, 4, 1], rest, &vec![0; room]]);
+        c("tuple_field", ix_, what, ix(ix_, args), Acc::State(there), anchor, Equal)
+    };
     // data_enums: a plan with this rule, these steps, this last step, this rate, and room after it
     let plan = |rule: &[u8], steps: &[&[u8]], last: &[u8], rate: &[u8], room: usize| {
         [disc("account", "Plan"), vec![5; 32], rule.to_vec(), (steps.len() as u32).to_le_bytes().to_vec(), steps.concat(), last.to_vec(), rate.to_vec(), 7u64.to_le_bytes().to_vec(), vec![0; room]].concat()
@@ -623,7 +634,17 @@ fn cases() -> Vec<Case> {
         c("error_enums", "go", "ErrA::Small, not ErrB::Small", ix("go", &[]), Acc::State(n(0)), "Custom(6000)", Equal),
         c("error_offset", "go", "offset 500", ix("go", &[]), Acc::State(n(0)), "Custom(501)", Equal),
         c("float_order", "go", "-1.0 > 1.0", ix("go", &[]), Acc::State(s(&[&(-1f64).to_le_bytes(), &1f64.to_le_bytes()])), "Custom(2003)", Refused("a value of type f64")),
-        c("tuple_field", "go", "((1, 2), 3): n == 3", ix("go", &[]), Acc::State(s(&[&one, &2u64.to_le_bytes(), &3u64.to_le_bytes()])), "accepted", Refused("type (u64 , u64)")),
+        tuple("go", "each value", (1, 2), &tupled(&[1], 0, 1), &duo(5, 1), 0, "accepted"),
+        tuple("go", "s.pair.1 > s.pair.0", (2, 2), &tupled(&[1], 0, 1), &duo(5, 1), 0, "Custom(2003)"),
+        tuple("go", "s.deep.0.0 == at.0", (1, 2), &tupled(&[1], 0, 1), &duo(6, 1), 0, "Custom(2003)"),
+        tuple("go", "s.tag.1 == at.1", (1, 2), &tupled(&[1], 0, 1), &duo(5, 0), 0, "Custom(2003)"),
+        tuple("go", "a bool of 2 in the argument", (1, 2), &tupled(&[1], 0, 1), &duo(5, 2), 0, "Custom(102)"),
+        tuple("go", "a bool of 2 in the vector", (1, 2), &tupled(&[2], 0, 1), &duo(5, 1), 0, "Custom(3003)"),
+        tuple("go", "a bool of 2 in the inner tuple", (1, 2), &tupled(&[], 2, 1), &duo(5, 1), 0, "Custom(3003)"),
+        tuple("go", "a bool of 2 in the array", (1, 2), &tupled(&[], 0, 2), &duo(5, 1), 0, "Custom(3003)"),
+        tuple("put", "a longer vector, that just fits", (1, 2), &tupled(&[], 0, 1), &pairs, 35, "accepted"),
+        tuple("put", "a longer vector than the account", (1, 2), &tupled(&[], 0, 1), &pairs, 34, "Custom(3004)"),
+        c("tuple_field", "make", "INIT_SPACE", ix("make", &[]), Acc::Init(b"tuple", None), "accepted", Equal),
         c("mut_error", "go", "writable", ix("go", &[]), Acc::State(n(5)), "accepted", Equal),
         c("mut_error", "go", "read-only", ix("go", &[]), Acc::ReadOnly(n(5)), "Custom(6000)", Equal),
         c("signer_error", "go", "a signer", ix("go", &[]), Acc::Payer, "accepted", Equal),

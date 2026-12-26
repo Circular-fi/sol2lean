@@ -487,6 +487,27 @@ class Refusals(unittest.TestCase):
         self.refused("which contains itself", program([], types=[t("Tree", None, [["Leaf", []], ["Node", [field("Vec < Tree >")]]])]).types_lean)
         self.refused("size_of", of("Rule").rust_sizes, "size_of::<Rule>()")
 
+    def test_tuples(self):
+        t = {"name": "S", "attr": "account", "init_space": True, "variants": None}
+        of = lambda ty, types=(), **f: program([], types=[{**t, "fields": [{"name": "x", "ty": ty, **f}]}, *types])
+        for ty, cells, fixed, space in (("(u64 , bool)", 2, 9, 9), ("((u16 , bool) , [(u8 , u8) ; 2])", 3, 7, 7), ("Option < (Pubkey ,) >", 2, None, 33), ("(u8)", 1, 1, 1), ("(u128 , Option < u128 >)", 5, None, 33)):
+            g = of(ty)
+            x = parse_ty(g.T.named("S")["fields"][0]["ty"])
+            self.assertEqual((g.T.cells(x), g.T.fixed(x), g.T.init_space(("named", "S"))), (cells, fixed, space), ty)
+            g.types_lean()
+        g = of("(u8 , Vec < (Option < u8 > , u16) >)", max_len=[3])
+        self.assertEqual([(d["name"], [f["ty"] for f in d["fields"]]) for d in g.T.defs.values() if d["name"].startswith("Tuple")],
+                         [("Tuple_Option_u8_u16", ["Option < u8 >", "u16"]), ("Tuple_u8_Vec_Tuple_Option_u8_u16", ["u8", "Vec < Tuple_Option_u8_u16 >"])])
+        self.refused("max_len", g.T.init_space, ("named", "S"))
+        self.assertEqual(of("Vec < (u8 , u16) >", max_len=[3]).T.init_space(("named", "S")), 13)
+        # the name of a type of the program, two tuples of the same words
+        mine = {**t, "name": "Tuple_u8_u8", "fields": []}
+        self.assertEqual([d for d in of("(u8 , u8)", [mine]).T.defs if d.startswith("Tuple")], ["Tuple_u8_u8", "Tuple_u8_u8_"])
+        self.assertEqual(len([d for d in of("((u8 , [u8 ; 2]) , (u8 , u8 , u8))").T.defs if d.startswith("Tuple_u8")]), 2)
+        self.refused("type", lambda: of("Option < () >").types_lean())
+        n = {"N": {"ty": "usize", "expr": "4"}}
+        self.refused("array length", program, [], types=[{**t, "fields": [{"name": "x", "ty": "([u16 ; N + 1] , u8)"}]}], consts=n)
+
     def test_detach(self):
         t = lambda name, attr=None, **fields: {"name": name, "attr": attr, "init_space": False, "variants": None, "fields": [{"name": n, "ty": x} for n, x in fields.items()]}
         kind = {**t("Kind"), "variants": [["A", []], ["B", [{"name": "0", "ty": "Pubkey"}]]]}
