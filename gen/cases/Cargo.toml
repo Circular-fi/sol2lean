@@ -6,6 +6,7 @@ members = [
     "account_discriminator",
     "array_lengths",
     "byte_escapes",
+    "cached_copy",
     "cfg_const",
     "cfg_instruction",
     "cfg_items",

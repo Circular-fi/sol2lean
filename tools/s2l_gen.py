@@ -1195,15 +1195,10 @@ class Gen:
             L += body or ["  pure ()"]
             L.append("")
             # detach: copy every dynamic field out of the account (Anchor's cached copy)
-            dyn_fields = [(f, ty, o) for f, ty, o in lay if ty[0] in ("vec", "string", "pubkey", "arr")]
             L.append(f"/-- Point every borrowed field of a `{name}` record at a private copy (Anchor works on a")
             L.append("    deserialized copy: call it before a CPI that may rewrite the account). -/")
             L.append(f"@[noinline] def {name}.detach (rec : Ptr) : SolanaM Unit := do")
-            body = []
-            for f, ty, o in dyn_fields:
-                n = "(← loadU64 rec " + str(o + 16) + ")" if ty[0] in ("vec", "string") else str(self.T.fixed(ty))
-                body += [f"  detachCell (rec + {o}) {n}"]
-            L += body or ["  pure ()"]
+            L += [x for _, ty, o in lay for x in self.detach_lines(ty, o)] or ["  pure ()"]
             L.append("")
             if t["attr"] == "event":
                 L += [f"/-- `emit!({name} {{ .. }})`: `sol_log_data` of the discriminator and the Borsh body. -/",
@@ -1278,10 +1273,12 @@ class Gen:
         L += self.skips
         # shared helper for detach
         L.insert(2, "\n".join([
-            "/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. -/",
+            "/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. A panic when the",
+            "    area (8 KiB for the whole instruction) is full: Anchor's heap may still have room there. -/",
             "@[noinline] def detachCell (cell n : Ptr) : SolanaM Unit := do",
             "  let top ← loadU64 heapDetachTop 0",
             "  let dst := if top == 0 then heapDetach else top",
+            "  if n > heapUser - dst then rustPanic",
             "  memcpy dst (← loadU64 cell 0) n",
             "  storeU64 cell 0 dst",
             "  storeU64 heapDetachTop 0 (dst + ((n + 7) &&& 0xfffffffffffffff8))", ""]))
@@ -1562,6 +1559,20 @@ class Gen:
                 d += y
             return a, d
         raise Unsupported(f"size of {ty}")
+
+    def detach_lines(self, ty, o):
+        """Copy what the cells at `rec + o` point to."""
+        k = ty[0]
+        if k in ("vec", "string") or self.T.data(ty):
+            return [f"  detachCell (rec + {o + 8 * (k == 'named')}) (← loadU64 rec {o + 16})"]
+        if k in ("pubkey", "arr"):
+            return [f"  detachCell (rec + {o}) {self.T.fixed(ty)}"]
+        inner = self.detach_lines(ty[1], o + 8) if k == "opt" else []
+        if inner:
+            return [f"  if (← loadU64 rec {o}) == 1 then", *("  " + x for x in inner)]
+        if k == "named" and self.T.named(ty[1])["variants"] is None:
+            return [x for _, t2, o2 in self.T.layout(ty[1])[0] for x in self.detach_lines(t2, o + o2)]
+        return []
 
     def write_lines(self, ty, w, src, unwrap=False):
         """`unwrap`: a NaN is a panic (events, results), not `AccountDidNotSerialize`. Before Anchor 1.0 it

@@ -261,6 +261,16 @@ fn cases() -> Vec<Case> {
     let routers = |a: &str, b: &str| State([disc("account", "Config"), Address::from_str(a).unwrap().to_bytes().to_vec(), Address::from_str(b).unwrap().to_bytes().to_vec()].concat());
     let theirs = || Theirs(vec![], vec![]);
     let of_theirs = || Theirs(vec![b"x".to_vec()], vec![]);
+    let named = |s: &[u8]| [&[4u8][..], &(s.len() as u32).to_le_bytes(), s].concat();
+    // cached_copy: every field that points to bytes, then those without a value
+    let inner = [&[3u8][..], &[1; 32], &2u32.to_le_bytes(), &named(b"ab")[1..], &named(b"cde")[1..]].concat();
+    let copied = |what, optional: bool| {
+        let or = |x: &[u8]| if optional { x.to_vec() } else { vec![0] };
+        let list = [&[1u8, 1][..], &named(b"list")[1..]].concat();
+        let kind = [&[1u8][..], &[4; 32], &[9]].concat();
+        let data = [disc("account", "S"), vec![2; 32], inner.clone(), or(&[&[1u8][..], &[3; 32]].concat()), or(&list), or(&kind), or(&[&[1u8][..], &inner].concat()), vec![1, 0, 2, 0], named(b"text")[1..].to_vec(), vec![0; 5]];
+        c("cached_copy", "wipe", what, ix("wipe", &[]), Acc::State(data.concat()), "accepted", Equal)
+    };
     // data_enums: a plan with this rule, these steps, this last step, this rate, and room after it
     let plan = |rule: &[u8], steps: &[&[u8]], last: &[u8], rate: &[u8], room: usize| {
         [disc("account", "Plan"), vec![5; 32], rule.to_vec(), (steps.len() as u32).to_le_bytes().to_vec(), steps.concat(), last.to_vec(), rate.to_vec(), 7u64.to_le_bytes().to_vec(), vec![0; room]].concat()
@@ -268,7 +278,6 @@ fn cases() -> Vec<Case> {
     let pay = [&[1u8][..], &9u64.to_le_bytes()].concat();
     let cap = |kind: &[u8]| [&[1u8][..], &8u64.to_le_bytes(), kind].concat();
     let between = |strict: u8, last: u8| [&[2u8][..], &3u32.to_le_bytes(), &[strict, 1, last]].concat();
-    let named = |s: &[u8]| [&[4u8][..], &(s.len() as u32).to_le_bytes(), s].concat();
     let many = |steps: &[&[u8]]| [&[5u8][..], &(steps.len() as u32).to_le_bytes(), &steps.concat()].concat();
     let only = [&[3u8][..], &[6; 32]].concat();
     let live = |bits: u32| [&[1u8][..], &bits.to_le_bytes()].concat();
@@ -303,6 +312,8 @@ fn cases() -> Vec<Case> {
         ids("held", "owner = program.key()", vec![routers(PID, THEIRS), State(vec![]), theirs(), State(vec![]), of_theirs(), Program(THEIRS)], "Custom(2004)"),
         ids("held", "seeds::program = config.inner.router", vec![routers(PID, SYSTEM), State(vec![]), Payer, theirs(), of_theirs(), Program(THEIRS)], "Custom(2006)"),
         ids("held", "Program<'info>, not executable", vec![routers(PID, THEIRS), State(vec![]), theirs(), theirs(), of_theirs(), Key(THEIRS)], "Custom(3009)"),
+        copied("every value", true),
+        copied("None, an empty variant", false),
         ruled("read", "a variant without values", vec![0], "accepted"),
         ruled("read", "a number, None", cap(&[0]), "accepted"),
         ruled("read", "a number, Some of a variant", cap(&[1, 1]), "accepted"),

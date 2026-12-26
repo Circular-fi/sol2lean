@@ -487,6 +487,16 @@ class Refusals(unittest.TestCase):
         self.refused("which contains itself", program([], types=[t("Tree", None, [["Leaf", []], ["Node", [field("Vec < Tree >")]]])]).types_lean)
         self.refused("size_of", of("Rule").rust_sizes, "size_of::<Rule>()")
 
+    def test_detach(self):
+        t = lambda name, attr=None, **fields: {"name": name, "attr": attr, "init_space": False, "variants": None, "fields": [{"name": n, "ty": x} for n, x in fields.items()]}
+        kind = {**t("Kind"), "variants": [["A", []], ["B", [{"name": "0", "ty": "Pubkey"}]]]}
+        lean = program([], types=[t("S", "account", a="u64", b="In", c="Option < Option < In > >", d="Kind", e="Option < u8 >"), t("In", n="u8", k="Pubkey", v="Vec < u16 >"), kind]).types_lean()
+        self.assertEqual(re.search(r"def S\.detach .*?do\n(.*?)\n\n", lean, re.S).group(1).split("\n"), [
+            "  detachCell (rec + 16) 32", "  detachCell (rec + 24) (← loadU64 rec 40)",
+            "  if (← loadU64 rec 48) == 1 then", "    if (← loadU64 rec 56) == 1 then", "      detachCell (rec + 72) 32", "      detachCell (rec + 80) (← loadU64 rec 96)",
+            "  detachCell (rec + 112) (← loadU64 rec 120)"])
+        self.assertIn("if n > heapUser - dst then rustPanic", lean)
+
 
 if __name__ == "__main__":
     unittest.main()
