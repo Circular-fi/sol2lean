@@ -16,7 +16,7 @@ use {
     solana_keypair::Keypair,
     solana_signer::Signer,
     solana_transaction::Transaction,
-    std::{path::PathBuf, str::FromStr},
+    std::{collections::BTreeMap, path::PathBuf, str::FromStr, sync::LazyLock},
 };
 
 const PID: &str = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap";
@@ -24,6 +24,9 @@ const PID: &str = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap";
 const THEIRS: &str = "SharedSharedSharedSharedSharedSharedSharedS";
 const TOKEN: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const PANIC: &str = "ProgramFailedToComplete";
+/// Rust's 32 KiB of heap do not hold a vector or a text whose length the data exaggerates. The port, which reads
+/// them in place, says that the data is not valid: a known gap, `rust-heap` (docs/phase2/REPORT.md).
+const HEAP: &str = "out of memory";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[allow(dead_code)]
@@ -96,32 +99,59 @@ fn disc(ns: &str, name: &str) -> Vec<u8> {
     Sha256::digest(format!("{ns}:{name}"))[..8].to_vec()
 }
 
+const PAYER: [u8; 32] = [7; 32];
+/// Pays the fee of the variants, so that the payer can stop signing.
+const OTHER_PAYER: [u8; 32] = [8; 32];
+
 fn payer() -> Keypair {
-    Keypair::new_from_array([7; 32])
+    Keypair::new_from_array(PAYER)
 }
 
-/// The result, and what else must not differ: the `Instruction: …` log, the events, the data of the
-/// CPIs, the return data, the accounts afterwards.
-fn run(elf: &[u8], c: &Case) -> (String, Value) {
+/// A case, whichever program runs it.
+#[derive(Clone)]
+struct Scene {
+    /// the accounts that hold something before
+    there: Vec<(Address, Account)>,
+    /// the other addresses where the program is
+    programs: Vec<Address>,
+    accounts: Vec<AccountMeta>,
+    data: Vec<u8>,
+    /// who pays the fee
+    fee: [u8; 32],
+}
+
+/// The VM with the program, and who pays.
+fn machine(elf: &[u8]) -> LiteSVM {
+    let mut svm = LiteSVM::new().with_transaction_history(0);
+    svm.add_program(Address::from_str(PID).unwrap(), elf).unwrap();
+    for k in [PAYER, OTHER_PAYER] {
+        svm.airdrop(&Keypair::new_from_array(k).pubkey(), 1_000_000_000).unwrap();
+    }
+    svm
+}
+
+/// The rent of so many bytes.
+fn rent(bytes: usize) -> u64 {
+    static VM: LazyLock<LiteSVM> = LazyLock::new(LiteSVM::new);
+    VM.minimum_balance_for_rent_exemption(bytes)
+}
+
+fn scene(c: &Case) -> Scene {
     let pid = Address::from_str(PID).unwrap();
-    let mut svm = LiteSVM::new();
-    svm.add_program(pid, elf).unwrap();
     let payer = payer();
-    svm.airdrop(&payer.pubkey(), 1_000_000_000).unwrap();
+    let (mut there, mut programs) = (vec![], vec![]);
     if let Acc::Several(list) = &c.acc {
-        for k in list.iter().filter_map(|x| if let One::Program(k) = x { Some(k) } else { None }) {
-            svm.add_program(Address::from_str(k).unwrap(), elf).unwrap();
+        for x in list {
+            match x {
+                One::Program(k) => programs.push(Address::from_str(k).unwrap()),
+                One::Funded(k, lamports) => there.push((*k, Account { lamports: *lamports, rent_epoch: u64::MAX, ..Default::default() })),
+                _ => {}
+            }
         }
     }
     let k = Address::new_unique();
-    if let Acc::Several(list) = &c.acc {
-        for (k, lamports) in list.iter().filter_map(|x| if let One::Funded(k, n) = x { Some((*k, *n)) } else { None }) {
-            svm.set_account(k, Account { lamports, rent_epoch: u64::MAX, ..Default::default() }).unwrap();
-        }
-    }
     let mut place = |owner: Address, k: Address, data: &[u8]| {
-        let lamports = svm.minimum_balance_for_rent_exemption(data.len()).max(10_000_000);
-        svm.set_account(k, Account { lamports, data: data.to_vec(), owner, executable: false, rent_epoch: u64::MAX }).unwrap();
+        there.push((k, Account { lamports: rent(data.len()).max(10_000_000), data: data.to_vec(), owner, executable: false, rent_epoch: u64::MAX }));
         k
     };
     let theirs = Address::from_str(THEIRS).unwrap();
@@ -175,9 +205,30 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
             metas
         }
     };
-    let keys: Vec<_> = accounts.iter().map(|m| m.pubkey).collect();
-    let ix = Instruction { program_id: pid, accounts, data: c.data.clone() };
-    let tx = Transaction::new_signed_with_payer(&[ix], Some(&payer.pubkey()), &[&payer], svm.latest_blockhash());
+    Scene { there, programs, accounts, data: c.data.clone(), fee: PAYER }
+}
+
+/// The result, and what else must not differ: the `Instruction: …` log, the events, the data of the
+/// CPIs, the return data, the accounts afterwards.
+fn run(svm: &LiteSVM, elf: &[u8], s: &Scene) -> (String, Value) {
+    let mut svm = svm.clone();
+    for k in &s.programs {
+        svm.add_program(*k, elf).unwrap();
+    }
+    for (k, account) in &s.there {
+        if svm.set_account(*k, account.clone()).is_err() {
+            return ("a sysvar the VM cannot read".into(), Value::Null);
+        }
+    }
+    let keys: Vec<_> = s.accounts.iter().map(|m| m.pubkey).collect();
+    let ix = Instruction { program_id: Address::from_str(PID).unwrap(), accounts: s.accounts.clone(), data: s.data.clone() };
+    let fee = Keypair::new_from_array(s.fee);
+    let mut signers = vec![&fee];
+    let payer = payer();
+    if s.fee != PAYER && s.accounts.iter().any(|m| m.is_signer && m.pubkey == payer.pubkey()) {
+        signers.push(&payer);
+    }
+    let tx = Transaction::new_signed_with_payer(&[ix], Some(&fee.pubkey()), &signers, svm.latest_blockhash());
     let (result, meta) = match svm.send_transaction(tx) {
         Ok(m) => ("accepted".into(), m),
         Err(f) => {
@@ -185,6 +236,7 @@ fn run(elf: &[u8], c: &Case) -> (String, Value) {
             (e.strip_prefix("InstructionError(0, ").and_then(|x| x.strip_suffix(')')).unwrap_or(&e).to_string(), f.meta)
         }
     };
+    let result = if meta.logs.iter().any(|l| l.contains("memory allocation failed")) { HEAP.into() } else { result };
     let cpis: Vec<_> = meta.inner_instructions.iter().flatten().map(|i| i.instruction.data.clone()).collect();
     let ran = meta.logs.iter().find(|l| l.starts_with("Program log: Instruction: "));
     let events: Vec<_> = meta.logs.iter().filter(|l| l.starts_with("Program data: ")).collect();
@@ -1157,6 +1209,12 @@ fn cases() -> Vec<Case> {
         c("data_enums", "put", what, ix("put", &[&new, step, &bits.to_le_bytes()].concat()), Acc::State(plan(&old, &[&pay, &[2, 1]], &[1, 2, 0], &live(5), room)), anchor, Equal)
     };
     let make = |what, rule: Vec<u8>, anchor| c("data_enums", "make", what, ix("make", &rule), Acc::Init(b"plan", None), anchor, Equal);
+    let ended = |ix_: &'static str| {
+        let mut data = plan(&[0], &[], &[0], &[0, 4, 0], 0);
+        let end = data.len() - 8;
+        data[end] = 8;
+        c("data_enums", ix_, "another number after them", ix(ix_, &[]), Acc::State(data), "Custom(2003)", Equal)
+    };
     // known_programs: the programs `Types` takes, then the ids `Ids` compares, in their order
     const PROGRAMS: [&str; 4] = [METADATA, MEMO, "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"];
     const IDS: [&str; 8] = [PROGRAMS[0], PROGRAMS[0], PROGRAMS[1], PROGRAMS[3], PROGRAMS[2], "So11111111111111111111111111111111111111112", LOADER, SYSTEM];
@@ -1214,6 +1272,8 @@ fn cases() -> Vec<Case> {
         ids("held", "Program<'info>, not executable", vec![routers(PID, THEIRS), State(vec![]), theirs(), theirs(), of_theirs(), Key(THEIRS)], "Custom(3009)"),
         copied("every value", true),
         copied("None, an empty variant", false),
+        ended("read"),
+        ended("tell"),
         ruled("read", "a variant without values", vec![0], "accepted"),
         ruled("read", "a number, None", cap(&[0]), "accepted"),
         ruled("read", "a number, Some of a variant", cap(&[1, 1]), "accepted"),
@@ -1389,6 +1449,7 @@ fn cases() -> Vec<Case> {
         opt("grow", "realloc, absent", vec![Absent, some(2), Payer, System], "accepted", Equal),
         opt("grow", "realloc twice", vec![some(1), Same(0), Payer, System], "Custom(3017)", Equal),
         missing("go", "all there", vec![some(1), some(6), State(vec![0; 16])], "accepted"),
+        missing("go", "all there, the optional one wrong", vec![some(1), some(7), State(vec![0; 16])], "Custom(2003)"),
         missing("go", "the last left out", vec![some(1), some(6)], "accepted"),
         missing("go", "both left out", vec![some(5)], "accepted"),
         missing("go", "left out is `None`", vec![some(1)], "Custom(2003)"),
@@ -1421,13 +1482,17 @@ fn cases() -> Vec<Case> {
         c("checked_arith", "chain", "9 - 5 * 2 + 1 > 0", ix("chain", &5u64.to_le_bytes()), arith(9, 1, 1), PANIC, Equal),
         c("checked_arith", "chain", "9 - 2^63 * 2 + 1 > 0", ix("chain", &(1u64 << 63).to_le_bytes()), arith(9, 1, 1), PANIC, Equal),
         c("wrapping_arith", "sub", "0 - 1 >= 100", ix("sub", &1u64.to_le_bytes()), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "sub", "150 - 100 >= 100", ix("sub", &100u64.to_le_bytes()), Acc::State(s(&[&150u64.to_le_bytes(), &0u64.to_le_bytes(), &[0], &[0; 12]])), "Custom(2003)", Equal),
         c("wrapping_arith", "add", "u64::MAX + 1 <= 1000", ix("add", &1u64.to_le_bytes()), Acc::State(s(&[&(u64::MAX).to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "add", "999 + 2 <= 1000", ix("add", &2u64.to_le_bytes()), Acc::State(s(&[&999u64.to_le_bytes(), &0u64.to_le_bytes(), &[0], &[0; 12]])), "Custom(2003)", Equal),
         c("wrapping_arith", "mul", "2^32 * 2^32 < 1000", ix("mul", &[]), Acc::State(s(&[&(1u64 << 32).to_le_bytes(), &(1u64 << 32).to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "mul", "100 * 100 < 1000", ix("mul", &[]), Acc::State(s(&[&100u64.to_le_bytes(), &100u64.to_le_bytes(), &[0], &[0; 12]])), "Custom(2003)", Equal),
         c("wrapping_arith", "div", "7 / 0 == 0", ix("div", &[]), Acc::State(s(&[&7u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), PANIC, Equal),
         c("wrapping_arith", "small_add", "255u8 + 1 > 0", ix("small_add", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &255u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "Custom(2003)", Equal),
         c("wrapping_arith", "small_add", "254u8 + 1 > 0", ix("small_add", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &254u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
         c("wrapping_arith", "small_sub", "0u8 - 1 < 10", ix("small_sub", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "Custom(2003)", Equal),
         c("wrapping_arith", "small_mul", "16u8 * 16 < 200", ix("small_mul", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &16u8.to_le_bytes(), &0i64.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
+        c("wrapping_arith", "small_mul", "15u8 * 15 < 200", ix("small_mul", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &[15], &[0; 12]])), "Custom(2003)", Equal),
         c("wrapping_arith", "signed", "i64::MIN - 1 < 0", ix("signed", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &i64::MIN.to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "Custom(2003)", Equal),
         c("wrapping_arith", "signed", "-5 - 1 < 0", ix("signed", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &(-5i64).to_le_bytes(), &0i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
         c("wrapping_arith", "signed_small", "2^14 * 2 < 0 in i16", ix("signed_small", &[]), Acc::State(s(&[&0u64.to_le_bytes(), &0u64.to_le_bytes(), &0u8.to_le_bytes(), &0i64.to_le_bytes(), &16384i16.to_le_bytes(), &0i16.to_le_bytes()])), "accepted", Equal),
@@ -1504,6 +1569,7 @@ fn cases() -> Vec<Case> {
         c("radix_literals", "hex", "255 == 0xff", ix("hex", &[]), Acc::State(n(255)), "accepted", Equal),
         c("radix_literals", "hex", "254 == 0xff", ix("hex", &[]), Acc::State(n(254)), "Custom(2003)", Equal),
         c("radix_literals", "bin", "3 == 0b11", ix("bin", &[]), Acc::State(n(3)), "accepted", Equal),
+        c("radix_literals", "bin", "11 == 0b11", ix("bin", &[]), Acc::State(n(11)), "Custom(2003)", Equal),
         c("seed_u128", "go", "seed 7u128", ix("go", &[]), Acc::Pda(7u128.to_le_bytes().to_vec(), big(7)), "accepted", Equal),
         c("seed_u128", "go", "seed 2^64", ix("go", &[]), Acc::Pda(two64.to_vec(), big(1 << 64)), "accepted", Equal),
         c("seed_width", "constant", "seed of a u16 constant", ix("constant", &[]), Acc::Pda(7u16.to_le_bytes().to_vec(), w(1)), "accepted", Equal),
@@ -1540,6 +1606,7 @@ fn cases() -> Vec<Case> {
         c("error_offset", "go", "offset 500", ix("go", &[]), Acc::State(n(0)), "Custom(501)", Equal),
         c("float_order", "go", "-1.0 > 1.0", ix("go", &[]), Acc::State(s(&[&(-1f64).to_le_bytes(), &1f64.to_le_bytes()])), "Custom(2003)", Refused("a value of type f64")),
         tuple("go", "each value", (1, 2), &tupled(&[1], 0, 1), &duo(5, 1), 0, "accepted"),
+        c("tuple_field", "go", "s.n == 3", ix("go", &duo(5, 1)), Acc::State(s(&[&1u64.to_le_bytes(), &2u64.to_le_bytes(), &4u64.to_le_bytes(), &[1, 2, 3, 4, 1], &tupled(&[1], 0, 1)])), "Custom(2003)", Equal),
         tuple("go", "s.pair.1 > s.pair.0", (2, 2), &tupled(&[1], 0, 1), &duo(5, 1), 0, "Custom(2003)"),
         tuple("go", "s.deep.0.0 == at.0", (1, 2), &tupled(&[1], 0, 1), &duo(6, 1), 0, "Custom(2003)"),
         tuple("go", "s.tag.1 == at.1", (1, 2), &tupled(&[1], 0, 1), &duo(5, 0), 0, "Custom(2003)"),
@@ -1566,6 +1633,7 @@ fn cases() -> Vec<Case> {
         c("cfg_const", "go", "50 > FEE (100), 1 under devnet", ix("go", &[]), Acc::State(n(50)), "Custom(2003)", Equal),
         c("cfg_instruction", "hidden", "instruction compiled out", ix("hidden", &[]), Acc::State(n(5)), "Custom(101)", Equal),
         c("cfg_items", "field", "a record field left out: n == 7", ix("field", &[]), Acc::State(n(7)), "accepted", Equal),
+        c("cfg_items", "field", "a record field left out: 8 == 7", ix("field", &[]), Acc::State(n(8)), "Custom(2003)", Equal),
         c("cfg_items", "account", "an account left out", ix("account", &[]), Acc::State(n(7)), "accepted", Equal),
         c("cfg_items", "attribute", "7 < TOP (10)", ix("attribute", &[]), Acc::State(n(7)), "accepted", Equal),
         c("cfg_items", "attribute", "50 < TOP (10), 1000 elsewhere", ix("attribute", &[]), Acc::State(n(50)), "Custom(2003)", Equal),
@@ -1645,6 +1713,7 @@ fn cases() -> Vec<Case> {
         c("key_field", "field", "s.key: another key", ix("field", &[]), Acc::State(s(&[&[1; 32]])), "Custom(2003)", Equal),
         c("key_field", "seed", "the field as a seed", ix("seed", &[]), Acc::Pda(vec![1; 32], s(&[&[1; 32]])), "accepted", Equal),
         c("key_field", "info", "to_account_info().key", ix("info", &[]), Acc::State(s(&[&[1; 32]])), "accepted", Equal),
+        c("key_field", "info", "to_account_info().key, which the field holds", ix("info", &[]), Acc::Several(vec![One::Owned(pid, Address::new_from_array([4; 32]), s(&[&[4; 32]]))]), "Custom(2003)", Equal),
         c("seed_length", "given", "33 bytes, bump = s.bump", ix("given", &space(33)), Acc::State(s(&[&[255]])), "Custom(2006)", Equal),
         c("seed_length", "given", "32 bytes, bump = s.bump", ix("given", &space(32)), Acc::State(s(&[&[255]])), "Custom(2006)", Equal),
         c("seed_length", "found", "33 bytes, bump", ix("found", &space(33)), Acc::State(s(&[&[255]])), PANIC, Equal),
@@ -1690,12 +1759,15 @@ fn cases() -> Vec<Case> {
         c("instruction_discriminator", "hidden", "[7, 1], after [7]", vec![7, 1], Acc::State(n(5)), "accepted", Equal),
         c("instruction_discriminator", "go", "no data", vec![], Acc::State(n(5)), "Custom(101)", Equal),
         c("instruction_discriminator", "single", "0x0b and a u64", [&[11][..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "single", "0x0b and another u64", [&[11][..], &6u64.to_le_bytes()].concat(), Acc::State(n(5)), "Custom(2003)", Equal),
         c("instruction_discriminator", "single", "0x0b and 7 bytes", vec![11, 5, 0, 0, 0, 0, 0, 0], Acc::State(n(5)), "Custom(102)", Equal),
         c("instruction_discriminator", "pair", "[9]", vec![9], Acc::State(n(5)), "Custom(101)", Equal),
         c("instruction_discriminator", "pair", "[9, 1]", vec![9, 1], Acc::State(n(5)), "accepted", Equal),
         c("instruction_discriminator", "eight", "[8; 8] and a u64", [&[8; 8][..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "eight", "[8; 8] and another u64", [&[8; 8][..], &6u64.to_le_bytes()].concat(), Acc::State(n(5)), "Custom(2003)", Equal),
         c("instruction_discriminator", "eight", "[8; 7]", vec![8; 7], Acc::State(n(5)), "Custom(101)", Equal),
         c("instruction_discriminator", "long", "10 bytes and a u64", [&b"settle\n\0it"[..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "accepted", Equal),
+        c("instruction_discriminator", "long", "10 bytes and another u64", [&b"settle\n\0it"[..], &6u64.to_le_bytes()].concat(), Acc::State(n(5)), "Custom(2003)", Equal),
         c("instruction_discriminator", "long", "another last byte", [&b"settle\n\0is"[..], &5u64.to_le_bytes()].concat(), Acc::State(n(5)), "Custom(101)", Equal),
         c("instruction_discriminator", "long", "9 of 10 bytes", b"settle\n\0i".to_vec(), Acc::State(n(5)), "Custom(101)", Equal),
         c("instruction_discriminator", "plain", "the hash", ix("plain", &5u64.to_le_bytes()), Acc::State(n(5)), "accepted", Equal),
@@ -1817,6 +1889,7 @@ fn nested_cases() -> Vec<Case> {
     for (what, list, anchor) in [
         ("each written back", sides(), yes), ("without the optional ones", with(with(sides(), 1, One::Absent), 5, One::Absent), yes),
         ("two in a struct", with(sides(), 1, One::Same(0)), [twice, "accepted"]), ("one in each struct", with(sides(), 4, One::Same(0)), [twice, "accepted"]),
+        ("the first struct's constraint", with(sides(), 0, plain(13)), thirteen), ("the last struct's", with(sides(), 4, plain(13)), thirteen),
         ("the own and an optional one", with(sides(), 5, One::Same(3)), [twice, "accepted"]),
         ("the first and a `dup`", with(sides(), 2, One::Same(0)), yes), ("a `dup` of each", with(sides(), 6, One::Same(2)), yes), ("the first and a `dup` of the other", with(sides(), 6, One::Same(0)), yes),
         ("a `dup` and the first of the other", with(sides(), 4, One::Same(2)), yes),
@@ -2003,9 +2076,15 @@ fn known_cases() -> Vec<Case> {
     let right = || One::State(seen(41, -1));
     [
         ("hook", "SPL's discriminator", [&hook("execute")[..], &amount].concat(), right(), "accepted"),
+        ("hook", "slot 40", [&hook("execute")[..], &amount].concat(), One::State(seen(40, -1)), "Custom(6000)"),
+        ("hook", "time 0", [&hook("execute")[..], &amount].concat(), One::State(seen(41, 0)), "Custom(6001)"),
+        ("hook", "one byte more", [&hook("execute")[..], &amount].concat(), One::State([seen(41, -1), vec![0]].concat()), "Custom(6002)"),
         ("hook", "7 bytes of the amount", [&hook("execute")[..], &amount[1..]].concat(), right(), "Custom(102)"),
         ("hook", "Anchor's discriminator", [&disc("global", "hook")[..], &amount].concat(), right(), "Custom(101)"),
         ("start", "SPL's discriminator", hook("initialize-extra-account-metas"), right(), "accepted"),
+        ("start", "slot 40", hook("initialize-extra-account-metas"), One::State(seen(40, -1)), "Custom(6000)"),
+        ("start", "time 0", hook("initialize-extra-account-metas"), One::State(seen(41, 0)), "Custom(6001)"),
+        ("start", "one byte more", hook("initialize-extra-account-metas"), One::State([seen(41, -1), vec![0]].concat()), "Custom(6002)"),
         ("start", "Anchor's discriminator", disc("global", "start"), right(), "Custom(101)"),
         ("update", "SPL's discriminator", hook("update-extra-account-metas"), right(), "accepted"),
         ("update", "slot 40", hook("update-extra-account-metas"), One::State(seen(40, -1)), "Custom(6000)"),
@@ -2076,27 +2155,62 @@ fn hash_cases() -> Vec<Case> {
     out
 }
 
+/// Every case, in the order of the crates.
+fn all_cases() -> Vec<Case> {
+    cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).chain(known_cases()).chain(decimal_cases()).chain(buffer_cases()).chain(cast_cases()).collect()
+}
+
+/// Both programs of a crate of cases, in their VMs. B is missing when the generator refuses the crate.
+struct Pair {
+    a: (Vec<u8>, LiteSVM),
+    b: Option<(Vec<u8>, LiteSVM)>,
+    /// why the generator refuses the crate, or `Report.json`
+    said: Result<Value, String>,
+}
+
+impl Pair {
+    fn of(krate: &str) -> Pair {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
+        let work = std::env::var("S2L_WORK").map(PathBuf::from).unwrap_or_else(|_| {
+            let cache = std::env::var("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap()).join(".cache"));
+            cache.join("sol2lean")
+        });
+        let lean = work.join("gen-cases");
+        let vm = |elf: Vec<u8>| (elf.clone(), machine(&elf));
+        let said = match std::fs::read_to_string(lean.join(format!("{krate}.refused"))) {
+            Ok(why) => Err(why),
+            Err(_) => Ok(serde_json::from_slice(&std::fs::read(lean.join(format!("{krate}.json"))).expect("run scripts/gen-cases.sh first")).unwrap()),
+        };
+        Pair {
+            a: vm(std::fs::read(root.join(format!("gen/cases/elf/{krate}.so"))).expect("Anchor's ELF")),
+            b: said.is_ok().then(|| vm(std::fs::read(lean.join(format!("{krate}.so"))).unwrap())),
+            said,
+        }
+    }
+
+    /// Why the generator does not translate this instruction.
+    fn refusal(&self, ix: &str) -> Option<String> {
+        match &self.said {
+            Err(why) => Some(why.clone()),
+            Ok(r) => r["holes"].as_array().unwrap().iter().find(|h| h["instruction"] == camel(ix).as_str()).map(|h| format!("hole: {}", h["why"].as_str().unwrap())),
+        }
+    }
+}
+
 #[test]
 fn every_construct_is_translated_or_refused_as_expected() {
-    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
-    let work = std::env::var("S2L_WORK").map(PathBuf::from).unwrap_or_else(|_| {
-        let cache = std::env::var("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap()).join(".cache"));
-        cache.join("sol2lean")
-    });
-    let lean = work.join("gen-cases");
-    let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).chain(known_cases()).chain(decimal_cases()).chain(buffer_cases()).chain(cast_cases()).collect();
+    let (mut wrong, mut gaps, mut pairs) = (vec![], 0, BTreeMap::new());
+    let cases = all_cases();
     for c in &cases {
-        let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
-        let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {
-            let r: Value = serde_json::from_slice(&std::fs::read(lean.join(format!("{}.json", c.krate))).expect("run scripts/gen-cases.sh first")).unwrap();
-            let hole = r["holes"].as_array().unwrap().iter().find(|h| h["instruction"] == camel(c.ix).as_str())?;
-            Some(format!("hole: {}", hole["why"].as_str().unwrap()))
-        });
+        let pair = pairs.entry(c.krate).or_insert_with(|| Pair::of(c.krate));
+        let s = scene(c);
+        let (a, a_rest) = run(&pair.a.1, &pair.a.0, &s);
+        let refusal = pair.refusal(c.ix);
         let (got, b) = match &refusal {
             Some(why) => (matches!(c.expect, Refused(x) if why.contains(x)), format!("refused: {}", why.trim())),
             None => {
-                let (mut b, b_rest) = run(&std::fs::read(lean.join(format!("{}.so", c.krate))).unwrap(), c);
+                let (elf, vm) = pair.b.as_ref().unwrap();
+                let (mut b, b_rest) = run(vm, elf, &s);
                 if a == b && a_rest != b_rest {
                     b = format!("{b}, but {b_rest} instead of {a_rest}");
                 }
@@ -2104,7 +2218,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
             }
         };
         gaps += (c.expect == Gap) as u32;
-        let line = format!("{:<26} {:<32} A {a:<24} B {b}", c.krate, c.what);
+        let line = format!("{:<26} {:<16} {:<32} A {a:<24} B {b}", c.krate, c.ix, c.what);
         println!("{} {line}", if got { "as expected" } else { "CHANGED    " });
         if a != c.anchor {
             wrong.push(format!("{line}\n    Anchor's ELF was expected to give {}", c.anchor));
@@ -2114,4 +2228,118 @@ fn every_construct_is_translated_or_refused_as_expected() {
     }
     println!("{} cases, {gaps} known gaps", cases.len());
     assert!(wrong.is_empty(), "update the expectations if the change is intended:\n{}", wrong.join("\n"));
+}
+
+/// Changes of a transaction that Anchor accepts, made without knowing the program: each account, each byte
+/// of the accounts and of the arguments.
+fn variants(s: &Scene) -> Vec<(String, Scene)> {
+    let mut out = vec![];
+    let pid = Address::from_str(PID).unwrap();
+    let mut add = |what: String, change: &dyn Fn(&mut Scene)| {
+        let mut x = Scene { fee: OTHER_PAYER, ..s.clone() };
+        change(&mut x);
+        out.push((what, x));
+    };
+    let n = s.accounts.len();
+    for i in 0..n {
+        let k = s.accounts[i].pubkey;
+        let same = move |m: &&mut AccountMeta| m.pubkey == k;
+        if s.accounts[i].is_signer {
+            add(format!("{i} does not sign"), &|x| x.accounts.iter_mut().filter(same).for_each(|m| m.is_signer = false));
+        }
+        if s.accounts[i].is_writable {
+            add(format!("{i} is read-only"), &|x| x.accounts.iter_mut().filter(same).for_each(|m| m.is_writable = false));
+        }
+        for j in (0..n).filter(|j| *j != i && s.accounts[*j].pubkey != k) {
+            add(format!("{i} is {j}"), &|x| x.accounts[i] = x.accounts[j].clone());
+        }
+        let nowhere = Address::new_unique();
+        for (what, to) in [("nothing", nowhere), ("the program", pid), ("the System program", Address::default()), ("the Token program", TOKEN.parse().unwrap())] {
+            add(format!("{i} is {what}"), &|x| (x.accounts[i].pubkey, x.accounts[i].is_signer) = (to, false));
+        }
+        let at = s.there.iter().position(|(there, _)| *there == k);
+        if s.accounts[..i].iter().any(|m| m.pubkey == k) {
+            continue; // its state is changed with the first
+        }
+        if let Some(at) = at {
+            add(format!("{i} is at another address"), &|x| {
+                x.there[at].0 = nowhere;
+                x.accounts.iter_mut().filter(same).for_each(|m| m.pubkey = nowhere);
+            });
+            let (size, lamports) = (s.there[at].1.data.len(), s.there[at].1.lamports);
+            for (what, owner) in [("System", Address::default()), ("Token", TOKEN.parse().unwrap()), ("another", THEIRS.parse().unwrap()), ("this", pid)] {
+                add(format!("{i} is of {what} program"), &|x| x.there[at].1.owner = owner);
+            }
+            for lamports in [rent(size) - 1, rent(size), lamports + 1] {
+                add(format!("{i} has {lamports} lamports"), &|x| x.there[at].1.lamports = lamports);
+            }
+            for to in [0, 7, 8, size.saturating_sub(1), size + 1, size + 300] {
+                add(format!("{i} has {to} bytes of {size}"), &|x| x.there[at].1.data.resize(to, 0));
+            }
+            for b in some_of(size) {
+                for (what, f) in FLIPS {
+                    add(format!("byte {b} of {i} {what}"), &|x| x.there[at].1.data[b] = f(x.there[at].1.data[b]));
+                }
+            }
+        } else if k != payer().pubkey() && !s.programs.contains(&k) && s.accounts[i].is_writable {
+            for (what, owner, size, lamports) in [("some lamports", Address::default(), 0, 1), ("the rent of 100 bytes", Address::default(), 0, rent(100)), ("a lot", Address::default(), 0, 900_000_000), ("an owner", pid, 0, rent(0)), ("data", pid, 100, rent(100))] {
+                add(format!("{i} has {what}"), &|x| x.there.push((k, Account { lamports, data: vec![0; size], owner, executable: false, rent_epoch: u64::MAX })));
+            }
+        }
+        add(format!("without {i}"), &|x| drop(x.accounts.remove(i)));
+    }
+    add("an account more".into(), &|x| x.accounts.push(AccountMeta::new(Address::from([9; 32]), false)));
+    add("a byte more".into(), &|x| x.data.push(0));
+    for b in some_of(s.data.len()) {
+        add(format!("{b} bytes of data"), &|x| x.data.truncate(b));
+        for (what, f) in FLIPS {
+            add(format!("byte {b} of the data {what}"), &|x| x.data[b] = f(x.data[b]));
+        }
+    }
+    out
+}
+
+const FLIPS: [(&str, fn(u8) -> u8); 3] = [("+ 1", |b| b.wrapping_add(1)), ("^ 0x80", |b| b ^ 0x80), ("= 0", |_| 0)];
+
+/// The first 64 of so many bytes, 32 of the others, and the last.
+fn some_of(size: usize) -> Vec<usize> {
+    let step = (size.saturating_sub(64) / 32).max(1);
+    (0..size).filter(|b| *b < 64 || (b - 64) % step == 0 || b + 1 == size).collect()
+}
+
+/// A transaction that Anchor accepts, for each instruction and each set of accounts, and all its variants.
+#[test]
+fn variants_of_the_cases_have_the_same_results() {
+    let most: usize = std::env::var("S2L_VARIANTS").map_or(1, |x| x.parse().unwrap());
+    let (mut seen, mut pairs) = (BTreeMap::new(), BTreeMap::<&str, Vec<Case>>::new());
+    for c in all_cases().into_iter().filter(|c| c.anchor == "accepted" && c.expect == Equal) {
+        let s = scene(&c);
+        let absent = s.accounts.iter().map(|m| m.pubkey.to_string() == PID).collect::<Vec<_>>();
+        let n = seen.entry((c.krate, c.ix, absent, s.there.iter().map(|(_, a)| (a.owner, a.data.len())).collect::<Vec<_>>())).or_insert(0);
+        *n += 1;
+        if *n <= most {
+            pairs.entry(c.krate).or_default().push(c);
+        }
+    }
+    let (mut count, mut heap, mut wrong, mut results) = (0, 0, vec![], BTreeMap::<String, u32>::new());
+    for (krate, cases) in &pairs {
+        let pair = Pair::of(krate);
+        let (elf, vm) = pair.b.as_ref().unwrap();
+        for c in cases {
+            for (what, s) in variants(&scene(c)) {
+                let (a, b) = (run(&pair.a.1, &pair.a.0, &s), run(vm, elf, &s));
+                count += 1;
+                *results.entry(a.0.clone()).or_default() += 1;
+                if a.0 == HEAP && matches!(&b.0[..], "Custom(102)" | "Custom(3003)") {
+                    heap += 1;
+                    continue;
+                }
+                if a != b {
+                    wrong.push(format!("{krate:<26} {:<16} {:<32} {what}: A {} B {}{}", c.ix, c.what, a.0, b.0, if a.0 == b.0 { format!(" {} {}", a.1, b.1) } else { String::new() }));
+                }
+            }
+        }
+    }
+    println!("{count} variants of {} cases, {heap} out of Rust's heap: {results:?}", pairs.values().map(Vec::len).sum::<usize>());
+    assert!(wrong.is_empty(), "{} variants differ:\n{}", wrong.len(), wrong.join("\n"));
 }
