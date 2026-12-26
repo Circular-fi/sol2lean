@@ -10,8 +10,8 @@ use {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4 {
-        eprintln!("usage: s2l-diff <scenario> <original.so> <lean.so> [--json out.json] [--rent mainnet] [--strict-logs]");
-        eprintln!("scenarios: anchor-vault, escrow, token-swap, favorites, realloc, multisig, orrery, ncn-snapshot");
+        eprintln!("usage: s2l-diff <scenario> <original.so> <lean.so> [--json out.json] [--rent mainnet] [--strict-logs] [--program id]");
+        eprintln!("scenarios: anchor-idl (any Anchor 0.27–0.32 program: --program), anchor-vault, escrow, token-swap, favorites, realloc, multisig, orrery, ncn-snapshot");
         return ExitCode::from(2);
     }
     let (scenario, pa, pb) = (&args[1], &args[2], &args[3]);
@@ -21,7 +21,9 @@ fn main() -> ExitCode {
     let mainnet_rent = args.windows(2).any(|w| w[0] == "--rent" && w[1] == "mainnet");
     let strict_logs = args.iter().any(|a| a == "--strict-logs");
 
+    let program = args.windows(2).find(|w| w[0] == "--program").map(|w| w[1].parse().expect("--program: an address"));
     let program_id = match scenario.as_str() {
+        "anchor-idl" => program.unwrap_or(scenarios::anchor_vault::PROGRAM_ID),
         "anchor-vault" => scenarios::anchor_vault::PROGRAM_ID,
         "escrow" => scenarios::escrow::PROGRAM_ID,
         "token-swap" => scenarios::token_swap::PROGRAM_ID,
@@ -56,6 +58,7 @@ fn main() -> ExitCode {
         p.report.scenario.push_str(" (mainnet rent)");
     }
     match scenario.as_str() {
+        "anchor-idl" => scenarios::anchor_idl::run(&mut p),
         "anchor-vault" => scenarios::anchor_vault::run(&mut p),
         "escrow" => scenarios::escrow::run(&mut p),
         "token-swap" => scenarios::token_swap::run(&mut p),

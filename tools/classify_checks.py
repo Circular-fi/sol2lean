@@ -25,6 +25,8 @@ def classify(model, check):
     f = constraints(model, struct, account)
     if f is None:
         return "unexplained"
+    if what == "raw" and any("ERASED_AUTHORITY" in c.get("expr", "") for c in f["constraints"]) and any(c["kind"] == "mut" for c in f["constraints"]):
+        return "the erased IDL authority is the System program's address, which is never writable: `mut` comes first"
     init = next((c for c in f["constraints"] if c["kind"] == "init"), None)
     if init and what in ("mut", "signer", "rent_exempt") and not init["if_needed"]:
         return "after `init`: the System program requires a writable signer and `init` funds the account"
@@ -77,6 +79,7 @@ def main(progs):
     for p in progs:
         r = json.load(open(f"{ROOT}/docs/phase2/checks-{p}.json"))
         m = json.load(open(f"{ROOT}/gen/models/{p}.json"))
+        idl = json.load(open(f"{ROOT}/gen/models/_anchor-idl-030.json"))
         res = r["results"]
         k = sum(x["result"] == "killed" for x in res)
         surv = [x for x in res if x["result"] != "killed"]
@@ -84,7 +87,7 @@ def main(progs):
         killed += k
         cls = []
         for x in surv:
-            c = classify(m, x) if x["result"] == "survived" else x["result"]
+            c = classify(idl if x["instruction"].startswith("Idl") else m, x) if x["result"] == "survived" else x["result"]
             reasons[c] = reasons.get(c, 0) + 1
             cls.append((x["id"], c))
         rows.append((p, len(res), k, cls))

@@ -3,6 +3,7 @@
 
 Usage: check_mutants.py <model.json> <Module> <oracle> <out.json> [--program-id <id>] [--only id,…]
   oracle = scenario:<name>:<original.so>:<profile>   s2l-diff <name> <original.so> <mutant> --skeleton <profile>
+                                                     (<name>+<name>: until one catches the mutant)
          | replay:<args.json>:<profile>              s2l-replay <args…> --b <mutant> --variants --skeleton <profile>
 
 For every check `tools/s2l_gen.py` emitted (Report.json), the skeleton is generated without it
@@ -84,7 +85,10 @@ def main(model, mod, oracle, out, pid=None, only=None):
             continue
         if kind == "scenario":
             name, orig, prof = rest
-            d = sh([DIFF, name, orig, so, "--variants-all", "--skeleton", prof] + vcodes, ROOT)
+            for one in name.split("+"):
+                d = sh([DIFF, one, orig, so, "--variants-all", "--skeleton", prof] + vcodes, ROOT)
+                if d.returncode:
+                    break
             caught = [l.strip()[:160] for l in d.stdout.splitlines() if " diverge " in l or "DIVERGE" in l][:3]
         else:
             args, prof = rest
