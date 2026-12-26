@@ -145,7 +145,7 @@ scripts/explore-mutants.sh   # the same, on bugs put into three blind-trial port
 scripts/phase2.sh            # generate the 7 skeletons, prove, compile, run every differential
 scripts/phase2.sh checks     # + check-removal mutants of every generated check (≈1 h)
 scripts/anchor029.sh         # the Anchor 0.29 profile on anchor-vault built with anchor-lang 0.29
-scripts/gen-cases.sh         # one small program per construct (gen/cases): translated, refused, or a known gap
+scripts/gen-cases.sh         # one small program per construct (gen/cases): translated, refused, or a known gap; and variants
 scripts/phase3.sh prepare    # agent workspaces; then `scripts/phase3.sh evaluate`
 scripts/blind-ports.sh       # the agents' ports of the blind trials: whole history, variants, explorer
 # each blind trial's report (docs/blind/REPORT*.md) ends with the commands that reproduce it
@@ -173,7 +173,7 @@ versioned.
 | `programs/` | the ported programs (small copies; others fetched) and their ELFs |
 | `phase1/corpus/` | mainnet captures, compressed |
 | `blind/` | blind-trial targets (repository, commit, program id) |
-| `docs/` | plan, catalogue, one report per phase |
+| `docs/` | plan, catalogue, what the generator translates, one report per phase |
 | `vendor/` | lean-svm (submodule) and its patch; anchor-syn 0.14.0 |
 
 ## Trust model
@@ -230,7 +230,7 @@ Research code; nothing produced here is audited.
   programs](docs/COMPILER-AUDIT.md).
 - The generator translates a subset of Anchor. What it does not know it refuses (an error that names
   the construct) or, inside a `constraint = …`, leaves as a hole to write by hand; `gen/cases` holds
-  one program per such construct.
+  one program per construct. [What it translates, and how many published programs it accepts](docs/COVERAGE.md).
 - The model describes one build of the crate: its default features, or those of `s2l-model`'s
   `--features` and `--no-default-features`. Give the ones the compared ELF was built with. Whether
   anchor-lang has its features `event-cpi` and `allow-missing-optionals` can depend on another crate:
