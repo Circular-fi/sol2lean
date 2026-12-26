@@ -225,6 +225,13 @@ abbrev i64Min : UInt64 := 0x8000000000000000
 
 /-! ### `Clock::get()?` -/
 
+/-- The word at `off` of `Clock::get()?`. -/
+@[noinline] def clockWord (off : UInt64) : SolanaM UInt64 := do
+  let b ← stackAlloc 40
+  let rc ← getClock b
+  SolanaM.require (rc == 0) rc
+  loadU64 b off
+
 /-- `Clock::get()?.unix_timestamp` (an `i64`, as its bits). The sysvar is 40 bytes: `slot` (0),
     `epoch_start_timestamp` (8), `epoch` (16), `leader_schedule_epoch` (24), `unix_timestamp`
     (32); `getClock` (LeanSVM) reads it whole. -/

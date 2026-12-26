@@ -55,6 +55,16 @@ namespace Sol2Lean
   requireA ok AErr.accountSysvarMismatch
   requireA ((← AccountView.dataLen acc) >= 17) AErr.accountSysvarMismatch
 
+/-- `Sysvar<'info, T>`, for a `T` whose bincode form has `size` bytes: its key `w0..w3` and as many
+    bytes, else `AccountSysvarMismatch`. -/
+@[noinline] def chkSysvar (acc : AccountView) (w0 w1 w2 w3 size : UInt64) : SolanaM Unit := do
+  requireA (← keyIs (AccountView.keyPtr acc) w0 w1 w2 w3) AErr.accountSysvarMismatch
+  requireA ((← AccountView.dataLen acc) >= size) AErr.accountSysvarMismatch
+
+/-- The `bool` at `off` of a sysvar just checked: bincode takes the bytes 0 and 1 only. -/
+@[noinline] def chkSysvarBool (acc : AccountView) (off : UInt64) : SolanaM Unit := do
+  requireA ((← AccountView.readDataU8 acc off) <= 1) AErr.accountSysvarMismatch
+
 /-- Shared prefix of `Account::try_from` / `InterfaceAccount::try_from`:
     a System-owned account with 0 lamports is `AccountNotInitialized`. -/
 @[inline] def chkInitialized (acc : AccountView) : SolanaM Unit := do

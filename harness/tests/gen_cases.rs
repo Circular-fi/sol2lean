@@ -196,6 +196,151 @@ fn camel(s: &str) -> String {
     s.split('_').map(|p| p[..1].to_uppercase() + &p[1..]).collect()
 }
 
+/// account_reads: sysvars, the fields of `AccountInfo`, options, what a mint and a token account hold.
+fn read_cases() -> Vec<Case> {
+    let key = |k: &str| Address::from_str(k).unwrap();
+    let (pid, spl) = (key(PID), key(TOKEN));
+    let [low, high, other] = [3, 200, 5].map(|b| Address::new_from_array([b; 32]));
+    let at = |k: &str, data: Vec<u8>| One::Owned(key("Sysvar1111111111111111111111111111111111111"), key(k), data);
+    let clock = |slot: u64, start: i64, epoch: u64, now: i64| {
+        at("SysvarC1ock11111111111111111111111111111111", [slot.to_le_bytes(), start.to_le_bytes(), epoch.to_le_bytes(), [9; 8], now.to_le_bytes()].concat())
+    };
+    let schedule = |warmup: u8, first: u64| at("SysvarEpochSchedu1e111111111111111111111111", [&[1; 16][..], &[warmup], &[2; 8], &first.to_le_bytes()].concat());
+    let bad = "Custom(2003)";
+    let mut out = vec![];
+    let mut c = |name: &'static str, what: &'static str, args: &[u8], list: Vec<One>, anchor: &'static str| {
+        out.push(Case { krate: "account_reads", ix: name, what, data: [&disc("global", name), args].concat(), acc: Acc::Several(list), anchor, expect: Equal })
+    };
+    for (what, a, b, anchor) in [
+        ("two sysvars", clock(1, 5, 6, 7), schedule(0, 1), "accepted"),
+        ("two sysvars, warmup", clock(1, -9, 6, -5), schedule(1, 7), "accepted"),
+        ("the clock's negative time", clock(1, -9, 6, -6), schedule(0, 7), bad),
+        ("the clock's slot", clock(9, 5, 6, 7), schedule(0, 7), bad),
+        ("the clock's epoch start", clock(1, 7, 6, 7), schedule(0, 7), bad),
+        ("the schedule's fields", clock(1, 5, 6, 7), schedule(1, 8), bad),
+        ("another account than the clock", One::Owned(pid, low, vec![0; 40]), schedule(0, 7), "Custom(3015)"),
+        ("the clock for the schedule", clock(1, 5, 6, 7), One::Same(0), "Custom(3015)"),
+    ] {
+        c("sysvars", what, &[], vec![a, b], anchor);
+    }
+    c("hashes", "the slot hashes, always refused", &[], vec![One::Key("SysvarS1otHashes111111111111111111111111111")], "Custom(3015)");
+
+    let state = |until: i64, closed: u8, next: Option<Address>, fee: Option<u16>, delta: Option<i32>, on: Option<bool>| {
+        let some = |x: Option<Vec<u8>>| x.map_or(vec![0], |x| [vec![1], x].concat());
+        let fields = [some(next.map(|k| k.to_bytes().to_vec())), some(fee.map(|x| x.to_le_bytes().to_vec())), some(delta.map(|x| x.to_le_bytes().to_vec())), some(on.map(|x| vec![x as u8]))];
+        [&disc("account", "State"), &until.to_le_bytes()[..], &[closed], &fields.concat()].concat()
+    };
+    for (what, late, until, epoch, now, anchor) in [
+        ("Clock::get, before", 0, 10, 0, 9, "accepted"),
+        ("Clock::get, too late", 0, 10, 0, 10, bad),
+        ("Clock::get, negative times", 0, -1, 0, -2, "accepted"),
+        ("Clock::get, after", 1, 10, 3, 10, "accepted"),
+        ("Clock::get, too early", 1, 10, 3, 9, bad),
+        ("Clock::get, another epoch", 1, 10, 4, 10, bad),
+    ] {
+        // the instruction ignores its second account, which sets the clock
+        c("clock", what, &[late], vec![One::State(state(until, 0, None, None, None, None)), clock(1, 1, epoch, now)], anchor);
+    }
+
+    let any = |owner: Address, n: usize| One::Owned(owner, low, vec![1; n]);
+    let (yes, no, rent) = ("accepted", bad, LiteSVM::new().minimum_balance_for_rent_exemption(0));
+    for (what, n, a, b, anchor) in [
+        ("lamports, enough", 0, One::Funded(low, rent), high, yes),
+        ("lamports, one less", 0, One::Funded(low, rent - 1), high, no),
+        ("lamports, too many", 0, One::Funded(low, 500_000_000), high, no),
+        ("owner, the program", 1, any(pid, 1), high, yes),
+        ("owner, another", 1, any(spl, 1), high, no),
+        ("no data", 2, any(pid, 0), high, yes),
+        ("one byte of data", 2, any(pid, 1), high, no),
+        ("five bytes", 3, any(pid, 5), high, yes),
+        ("six bytes", 3, any(pid, 6), high, yes),
+        ("seven bytes", 3, any(pid, 7), high, no),
+        ("signer", 4, One::Payer, high, yes),
+        ("no signature", 4, any(pid, 1), high, no),
+        ("writable", 5, any(pid, 1), high, yes),
+        ("read only", 5, One::At(low), high, no),
+        ("executable", 6, One::Key(TOKEN), high, yes),
+        ("not executable", 6, any(pid, 1), high, no),
+        ("the default key as owner", 7, One::Funded(low, 1_000_000), high, yes),
+        ("another owner than the default key", 7, any(pid, 1), high, no),
+        ("the default key", 7, One::System, high, no),
+        ("key below", 8, any(pid, 1), high, yes),
+        ("the same key", 8, any(pid, 1), low, no),
+        ("key above", 8, any(pid, 1), Address::new_from_array([2; 32]), no),
+        ("key above in its last byte", 8, any(pid, 1), last(3, 2), no),
+        ("key below in its last byte", 8, any(pid, 1), last(3, 4), yes),
+        ("not below, above", 9, any(pid, 1), last(3, 2), yes),
+        ("not below, the same", 9, any(pid, 1), low, yes),
+        ("not below, below", 9, any(pid, 1), last(3, 255), no),
+        ("at most, the same", 10, any(pid, 1), low, yes),
+        ("at most, below", 10, any(pid, 1), high, yes),
+        ("at most, above", 10, any(pid, 1), last(3, 0), no),
+    ] {
+        c("info", what, &[n], vec![a, One::At(b)], anchor);
+    }
+
+    let me = low;
+    let s = |data: Vec<u8>| One::Owned(pid, me, data);
+    for (what, n, a, anchor) in [
+        ("a bool against false", 0, state(0, 0, None, None, None, None), yes),
+        ("a true bool against false", 0, state(0, 1, None, None, None, None), no),
+        ("unwrap_or_default of a key", 1, state(0, 0, Some(other), None, None, None), yes),
+        ("unwrap_or_default of no key", 1, state(0, 0, None, None, None, None), no),
+        ("unwrap_or of a key", 2, state(0, 0, Some(other), None, None, None), yes),
+        ("unwrap_or of no key", 2, state(0, 0, None, None, None, None), no),
+        ("unwrap_or of a number, none", 3, state(0, 0, None, None, None, None), yes),
+        ("unwrap_or of a number", 3, state(0, 0, None, Some(499), None, None), no),
+        ("unwrap_or_default, negative", 4, state(0, 0, None, None, Some(-1), None), no),
+        ("unwrap_or_default, none", 4, state(0, 0, None, None, None, None), yes),
+        ("unwrap_or of a bool", 5, state(0, 0, None, None, None, Some(false)), no),
+        ("unwrap_or of no bool", 5, state(0, 0, None, None, None, None), yes),
+        ("== None", 6, state(0, 0, None, None, None, None), yes),
+        ("== None, some", 6, state(0, 0, Some(other), None, None, None), no),
+        ("!= None", 7, state(0, 0, None, Some(0), None, None), yes),
+        ("!= None, none", 7, state(0, 0, None, None, None, None), no),
+        ("true against a bool", 8, state(0, 1, None, None, None, None), yes),
+        ("true against a false bool", 8, state(0, 0, None, None, None, None), no),
+        ("unwrap_or_default of a bool", 9, state(0, 1, None, None, None, Some(true)), yes),
+        ("unwrap_or_default of no bool", 9, state(0, 1, None, None, None, None), no),
+    ] {
+        c("options", what, &[n], vec![s(a), One::At(other)], anchor);
+    }
+
+    let some = |k: Option<Address>| k.map_or(vec![0; 36], |k| [&[1, 0, 0, 0], k.as_ref()].concat());
+    let mint = |authority: Option<Address>, freeze: Option<Address>| One::Owned(spl, low, [&some(authority)[..], &[0; 8], &[6, 1], &some(freeze)].concat());
+    let vault = |owner: Address, delegate: Option<Address>, close: Option<Address>| {
+        One::Owned(spl, high, [low.as_ref(), owner.as_ref(), &[0; 8], &some(delegate), &[1], &[0; 20], &some(close)].concat())
+    };
+    for (what, n, a, b, anchor) in [
+        ("mint_authority", 0, mint(Some(other), None), vault(low, None, None), yes),
+        ("mint_authority, another", 0, mint(Some(low), None), vault(low, None, None), no),
+        ("mint_authority, none", 0, mint(None, None), vault(low, None, None), no),
+        ("freeze_authority is_some", 1, mint(None, Some(low)), vault(low, None, None), yes),
+        ("freeze_authority is_some, none", 1, mint(None, None), vault(low, None, None), no),
+        ("freeze_authority unwrap", 2, mint(None, Some(other)), vault(low, None, None), yes),
+        ("freeze_authority unwrap, none", 2, mint(None, None), vault(low, None, None), PANIC),
+        ("no mint_authority", 3, mint(None, None), vault(low, None, None), yes),
+        ("no mint_authority, one", 3, mint(Some(low), None), vault(low, None, None), no),
+        ("delegate is_none", 4, mint(None, None), vault(low, None, None), yes),
+        ("delegate is_none, one", 4, mint(None, None), vault(low, Some(low), None), no),
+        ("close_authority or the owner", 5, mint(None, None), vault(other, None, None), yes),
+        ("close_authority", 5, mint(None, None), vault(low, None, Some(other)), yes),
+        ("close_authority, another", 5, mint(None, None), vault(other, None, Some(low)), no),
+        ("not the delegate", 6, mint(None, None), vault(low, Some(low), None), yes),
+        ("the delegate", 6, mint(None, None), vault(low, Some(other), None), no),
+    ] {
+        c("tokens", what, &[n], vec![a, b, One::At(other)], anchor);
+    }
+    out
+}
+
+/// 31 times the byte `b`, then `z`.
+fn last(b: u8, z: u8) -> Address {
+    let mut k = [b; 32];
+    k[31] = z;
+    Address::new_from_array(k)
+}
+
 /// token_constraints, with Anchor 1.2.2 and with 0.31.1.
 fn token_cases() -> Vec<Case> {
     const TOKEN_2022: &str = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
@@ -1067,7 +1212,7 @@ fn every_construct_is_translated_or_refused_as_expected() {
     });
     let lean = work.join("gen-cases");
     let (mut wrong, mut gaps) = (vec![], 0);
-    let cases: Vec<_> = cases().into_iter().chain(token_cases()).collect();
+    let cases: Vec<_> = cases().into_iter().chain(token_cases()).chain(read_cases()).collect();
     for c in &cases {
         let (a, a_rest) = run(&std::fs::read(root.join(format!("gen/cases/elf/{}.so", c.krate))).expect("Anchor's ELF"), c);
         let refusal = std::fs::read_to_string(lean.join(format!("{}.refused", c.krate))).ok().or_else(|| {

@@ -128,6 +128,7 @@ KNOWN_IDS = {
     "slot_hashes": "SysvarS1otHashes111111111111111111111111111",
     "stake_history": "SysvarStakeHistory1111111111111111111111111",
     "epoch_schedule": "SysvarEpochSchedu1e111111111111111111111111",
+    "last_restart_slot": "SysvarLastRestartS1ot1111111111111111111111",
     "recent_blockhashes": "SysvarRecentB1ockHashes11111111111111111111",
     "ed25519_program": "Ed25519SigVerify111111111111111111111111111",
     "secp256k1_program": "KeccakSecp256k11111111111111111111111111111",
@@ -315,12 +316,23 @@ def token_2022_of(model):
     return v + (1000 if m[1] else 0)
 
 
-# The fields of spl-token's `Account` and `Mint` a constraint may read (`COption` fields are not
-# translated): byte offset in the account's data and kind
+# The fields of spl-token's `Account` and `Mint` a constraint may read: byte offset in the account's data and
+# kind (`copt`: a `COption<Pubkey>`)
 SPL_FIELDS = {
-    "TokenAccount": {"mint": (0, "key"), "owner": (32, "key"), "amount": (64, "u64"), "delegated_amount": (121, "u64")},
-    "Mint": {"supply": (36, "u64"), "decimals": (44, "u8")},
+    "TokenAccount": {"mint": (0, "key"), "owner": (32, "key"), "amount": (64, "u64"), "delegate": (72, "copt"), "delegated_amount": (121, "u64"),
+                     "close_authority": (129, "copt")},
+    "Mint": {"mint_authority": (0, "copt"), "supply": (36, "u64"), "decimals": (44, "u8"), "is_initialized": (45, "bool"), "freeze_authority": (46, "copt")},
 }
+# The sysvars an account can hold (`Sysvar<Clock>`): their module in `KNOWN_IDS`, bincode size, `bool`s and fields
+SYSVARS = {
+    "Clock": ("clock", 40, [], {"slot": (0, "u64"), "epoch_start_timestamp": (8, "i64"), "epoch": (16, "u64"), "leader_schedule_epoch": (24, "u64"),
+                                "unix_timestamp": (32, "i64")}),
+    "EpochSchedule": ("epoch_schedule", 33, [16], {"slots_per_epoch": (0, "u64"), "leader_schedule_slot_offset": (8, "u64"), "warmup": (16, "bool"),
+                                                   "first_normal_epoch": (17, "u64"), "first_normal_slot": (25, "u64")}),
+    "LastRestartSlot": ("last_restart_slot", 8, [], {"last_restart_slot": (0, "u64")}),
+}
+# The account types that dereference to `AccountInfo`
+RAW_ACCOUNTS = ("UncheckedAccount", "AccountInfo", "Signer", "SystemAccount", "Program", "Interface")
 
 
 # `#[event_cpi]`'s authority, a PDA of the program
@@ -1009,6 +1021,8 @@ class Gen:
             if not c:
                 break
             e = c["expr"].replace(" ", "")
+        if re.fullmatch(r"(\w+::)*Pubkey::default\(\)", e):
+            return [0] * 4
         path, own = e.split("::"), (self.m.get("name") or "").replace("_", "").lower()
         if path[-1] in ("ID", "id()"):
             # `system_program::ID`, `anchor_spl::token_2022::ID`: a known program; a sysvar or a
@@ -1835,7 +1849,11 @@ class Gen:
     def lower(self, e, env, pre, want=None):
         """Lower an expression to (lean, kind); kind ∈ u64, bool, key (32-byte pointer),
         bytes (pointer, length), acct (AccountView), optacct (the same, 0 for `None`). `pre` collects
-        statements."""
+        statements. With `want="bool"`, the cell of a `bool` (0 or 1) is one."""
+        x, kd = self.lower_as_is(e, env, pre, want)
+        return (f"({x} != 0)", "bool") if want == "bool" and kd == "u64" and getattr(x, "ty", None) == "bool" else (x, kd)
+
+    def lower_as_is(self, e, env, pre, want):
         k = e[0]
         if k in ("field", "call", "try"):
             opened, env = self.opened(e, env, pre)
@@ -1888,6 +1906,8 @@ class Gen:
             if len(p) == 2 and p[1] == "INIT_SPACE" and p[0] in self.T.defs and self.T.defs[p[0]].get("init_space"):
                 n = self.T.init_space(("named", p[0]))
                 return Num(n, "usize", n, n), "u64"
+            if p[-1] == "None" and p[:-1][-1:] in ([], ["Option"], ["COption"]):
+                return None, "none"
             if p in (["true"], ["false"]):
                 return ("true" if p[0] == "true" else "false"), "bool"
             if len(p) == 1 and p[0] in env["accounts"]:
@@ -1928,12 +1948,17 @@ class Gen:
                 return x[int(f)], ("key", "u64")[int(f)]
             if base[0] == "path" and len(base[1]) == 1 and base[1][0] in env["optional"]:
                 raise Unsupported(f"field {f} of the optional account {base[1][0]}")
+            if self.sysvar_get(base) == "Clock" and f in SYSVARS["Clock"][3]:
+                off, ty = SYSVARS["Clock"][3][f]
+                v = fresh("clk", pre)
+                pre.append(f"  let {v} ← clockWord {off}")
+                return Num(v, ty), "u64"
+            if f in ("owner", "is_signer", "is_writable", "executable") and (a := self.account_info(base, env)):
+                if f == "owner":
+                    return f"(AccountView.ownerPtr {a})", "key"
+                return f"(← AccountView.{ {'is_signer': 'isSigner', 'is_writable': 'isWritable', 'executable': 'isExecutable'}[f]} {a})", "bool"
             if base[0] == "call" and base[2] == "to_account_info":
                 base = base[1]
-                if f == "owner":  # `AccountInfo.owner`: the program that owns the account
-                    x, kd = self.lower(base, env, pre)
-                    if kd == "acct":
-                        return f"(AccountView.ownerPtr {x})", "key"
                 if f != "key":  # never a field of the account's record
                     raise Unsupported(f"AccountInfo.{f}")
                 return self.lower(("call", base, "key", []), env, pre)
@@ -1941,14 +1966,23 @@ class Gen:
             # `TokenAccount` / `Mint`): its bytes in the account's data, spl's layout
             if base[0] == "path" and len(base[1]) == 1 and base[1][0] in env["accounts"]:
                 spl = self.spl_kind(env, base[1][0])
-                if spl and f in SPL_FIELDS[spl]:
-                    off, ty = SPL_FIELDS[spl][f]
+                held = SPL_FIELDS[spl] if spl else next((SYSVARS[x["inner"]][3] for x in env["fields"] if x["name"] == base[1][0] and x["kind"] == "Sysvar"
+                                                         and x["inner"] in SYSVARS), {})
+                if f in held:
+                    off, ty = held[f]
                     a = env["accounts"][base[1][0]]
                     if ty == "key":
                         return f"(AccountView.dataPtr {a} + {off})", "key"
+                    if ty == "copt":  # the cells of an option: its tag, a pointer to the key
+                        v = fresh("co", pre)
+                        pre += [f"  let {v} ← stackAlloc 16", f"  storeU64 {v} 0 (← loadU32 (AccountView.dataPtr {a}) {off}).toUInt64",
+                                f"  storeU64 {v} 8 (AccountView.dataPtr {a} + {off + 4})"]
+                        return (v, "0", ("pubkey",)), "opt"
+                    if ty == "bool":
+                        return f"((← loadU8 (AccountView.dataPtr {a}) {off}) != 0)", "bool"
                     if ty == "u8":
                         return Num(f"(← loadU8 (AccountView.dataPtr {a}) {off}).toUInt64", "u8"), "u64"
-                    return Num(f"(← loadU64 (AccountView.dataPtr {a}) {off})", "u64"), "u64"
+                    return Num(f"(← loadU64 (AccountView.dataPtr {a}) {off})", ty), "u64"
             # a field of a struct argument (`#[instruction(payload: Payload)]`), or of a nested
             # struct field: cells at a known offset of the context
             rec = self.struct_at(base, env)
@@ -2034,6 +2068,34 @@ class Gen:
                         pre.append(f"  if (← loadU64 {b} ({o})) != 1 then rustPanic")
                         return self.cell_value_at(b, f"{o} + 8", inner, want)
                     return f"((← loadU64 {b} ({o})) {'==' if meth == 'is_some' else '!='} 1)", "bool"
+            if meth in ("unwrap_or", "unwrap_or_default"):
+                x, kd = self.lower(base, env, pre)
+                if kd == "opt" and (x[2] == ("pubkey",) or x[2][0] == "prim" and x[2][1] in (*UNSIGNED, *SIGNED, "bool")):
+                    b, o, inner = x
+                    some, k = self.cell_value_at(b, f"{o} + 8", inner, "bool" if inner == ("prim", "bool") else None)
+                    if meth == "unwrap_or":
+                        none, kn = self.lower(e[3][0], env, pre, "bool" if k == "bool" else None)
+                        if kn == "u64":
+                            num_types(some, none, "unwrap_or")
+                    else:
+                        none, kn = (self.key_on_stack("Pubkey::default()", pre), "key") if k == "key" else ("false" if k == "bool" else "0", k)
+                    if kn != k:
+                        raise Unsupported(f"unwrap_or of {k} and {kn}")
+                    v = fresh("or", pre)
+                    pre.append(f"  let {v} ← if (← loadU64 {b} ({o})) == 1 then pure {some} else pure {'(' + none + ')' if k == 'u64' else none}")
+                    return Num(v, some.ty) if k == "u64" else v, k
+            if meth == "lamports" and not e[3] and (a := self.account_info(base, env)) or meth == "get_lamports" and not e[3] and (a := self.account_info(base, env, True)):
+                return Num(f"(← AccountView.lamports {a})", "u64"), "u64"
+            if meth in ("data_len", "data_is_empty") and not e[3] and (a := self.account_info(base, env)):
+                n = f"(← AccountView.dataLen {a})"
+                return (Num(n, "usize", 0, 2**32), "u64") if meth == "data_len" else (f"({n} == 0)", "bool")
+            if meth == "minimum_balance" and self.sysvar_get(base) == "Rent" and len(e[3]) == 1:
+                x, kd = self.lower(e[3][0], env, pre)
+                if kd != "u64" or not isinstance(x, Num) or x.ty not in (None, "usize") or x.hi > 2**32:
+                    raise Unsupported("minimum_balance of any number")
+                v = fresh("rent", pre)
+                pre.append(f"  let {v} ← rentMinBalance ({x})")
+                return Num(v, "u64"), "u64"
             if meth == "programdata_address":
                 x, kd = self.lower(base, env, pre)
                 if kd == "acct":
@@ -2053,8 +2115,10 @@ class Gen:
                 if kd == "vec":  # `Vec<T>::len()`: the element count
                     return Num(x, "usize", 0, 2**32), "u64"
             raise Unsupported(f"method {meth}")
-        if k == "fn" and e[1] == ["Some"] and len(e[2]) == 1:
+        if k == "fn" and e[1][-1] == "Some" and e[1][:-1][-1:] in ([], ["Option"], ["COption"]) and len(e[2]) == 1:
             return self.lower(e[2][0], env, pre), "some"
+        if k == "fn" and e[1][-2:] == ["Pubkey", "default"] and not e[2]:
+            return self.key_on_stack("Pubkey::default()", pre), "key"
         if k == "fn":
             name = "::".join(e[1])
             if e[1][-1] == "id" and not e[2] and (len(e[1]) == 1 or "::".join(e[1][-2:]) not in self.m.get("fns", {})):
@@ -2124,6 +2188,11 @@ class Gen:
                 v = fresh("oe", pre)
                 pre += [f"  let {v} ← if (← loadU64 {ob} ({oo})) == 1 then do", f"      {test}", "    else pure false"]
                 return (v if e[1] == "==" else f"(!{v})"), "bool"
+            if {ka, kb} == {"opt", "none"}:
+                ob, oo, _ = a if ka == "opt" else b
+                return f"((← loadU64 {ob} ({oo})) {'!=' if e[1] == '==' else '=='} 1)", "bool"
+            if {ka, kb} == {"bool", "u64"}:  # a `bool` cell next to a computed one
+                (a, ka), (b, kb) = self.lower(("lowered", a, ka), env, pre, "bool"), self.lower(("lowered", b, kb), env, pre, "bool")
             e = ("bin", e[1], ("lowered", a, ka), ("lowered", b, kb))
         if k == "lowered":
             return e[1], e[2]
@@ -2138,6 +2207,9 @@ class Gen:
                     b = f"(AccountView.keyPtr {b})"
                 eq = f"(← pubkeyEq {a} {b})"
                 return (eq if op == "==" else f"(!{eq})"), "bool"
+            if op in ("<", "<=", ">", ">=") and ka == kb == "key":
+                lt = f"(← pubkeyLt {a} {b})" if op in ("<", ">=") else f"(← pubkeyLt {b} {a})"
+                return (lt if op in "<>" else f"(!{lt})"), "bool"
             if op in ("==", "!=") and ka == kb == "bytes":
                 (p, n), (q, m) = a, b
                 eq = f"(← bytesEq {p} {q} {n})" if n == m else f"(← sliceEq {p} {n} {q} {m})"
@@ -2265,6 +2337,21 @@ class Gen:
             return x, {**env, "optional": env["optional"] - {name}}
         inner, env = self.opened(e[1], env, pre)
         return (e if inner is e[1] else (e[0], inner, *e[2:])), env
+
+    def account_info(self, e, env, any_type=False):
+        """The account whose `AccountInfo` `e` is: one of a type that dereferences to it, or any after `to_account_info()`."""
+        while e[0] == "un" and e[1] in "&*" or e[0] == "call" and e[2] in ("to_account_info", "clone") and not e[3]:
+            any_type |= e[0] == "call" and e[2] == "to_account_info"
+            e = e[2] if e[0] == "un" else e[1]
+        f = next((f for f in env["fields"] if e == ("path", [f["name"]])), None) if len(e) == 2 else None
+        return env["accounts"][f["name"]] if f and f["name"] not in env["optional"] and (any_type or f["kind"] in RAW_ACCOUNTS) else None
+
+    def sysvar_get(self, e):
+        """`Clock` for `Clock::get()?` or `Clock::get().unwrap()`."""
+        call = e[1] if e[0] == "try" or e[0] == "call" and e[2] == "unwrap" else ("",)
+        if call[0] != "fn" or call[2] or call[1][-1] != "get" or len(call[1]) < 2 or len(call[1]) > 2 and not KNOWN_CRATES.match(call[1][0]):
+            return None
+        return None if call[1][-2] in self.T.defs or "::".join(call[1][-2:]) in self.m.get("fns", {}) else call[1][-2]
 
     def struct_at(self, e, env):
         """(struct type, context offset) when `e` names a struct value held in context cells: an
@@ -2535,6 +2622,12 @@ class Gen:
                 out += self.check(ixn, name, "sysvar-rent", "InvalidArgument", f"  A014.chkRentSysvar {a}")
             elif inner == "Rent":
                 out += self.check(ixn, name, "sysvar-rent", "AccountSysvarMismatch", f"  chkSysvarRent {a}")
+            elif inner == "SlotHashes" and P != "0.14":  # `SlotHashes::from_account_info` always fails
+                out += self.check(ixn, name, "sysvar", "AccountSysvarMismatch", f"  requireA false {self.err('accountSysvarMismatch')}")
+            elif inner in SYSVARS and P != "0.14":
+                module, size, bools, _ = SYSVARS[inner]
+                out += self.check(ixn, name, "sysvar", "AccountSysvarMismatch", [
+                    f"  chkSysvar {a} {' '.join(hx(x) for x in key_words(KNOWN_IDS[module]))} {size}", *(f"  chkSysvarBool {a} {o}" for o in bools)])
             else:
                 raise Unsupported(f"Sysvar<{inner}>")
         elif k in ("UncheckedAccount", "AccountInfo"):
@@ -2638,6 +2731,8 @@ class Gen:
             pre = []
             try:
                 x, kd = self.lower(Parser(c["expr"]).parse(), env, pre, want="bool")
+                if kd != "bool":
+                    raise Unsupported(f"a constraint of kind {kd}")
                 body = pre + [f"  SolanaM.require {x} {fail}"]
             except Unsupported as ex:
                 hn = f"hole{camel(ixn)}{camel(name)}{len(self.holes)}"

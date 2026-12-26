@@ -43,6 +43,12 @@ namespace Sol2Lean
   storeU64 r 0 0
   sysMemcmp a b len r
   return (← loadU32 r 0) == 0
+/-- `a < b` on `Pubkey`s: their bytes, in order (the sign of what `sol_memcmp_` gives). -/
+@[noinline] def pubkeyLt (a b : Ptr) : SolanaM Bool := do
+  let r ← stackAlloc 8
+  storeU64 r 0 0
+  sysMemcmp a b 32 r
+  return (← loadU32 r 0) >= 0x80000000
 /-- `a[..n] == b[..m]`: slices of different lengths are different. -/
 @[noinline] def sliceEq (a n b m : Ptr) : SolanaM Bool := do
   if n != m then return false

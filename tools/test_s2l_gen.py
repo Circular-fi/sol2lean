@@ -623,6 +623,31 @@ class Refusals(unittest.TestCase):
         self.refused("init of Signer", lean, "t", None, init("program"), of="Signer")
         self.refused("seeds::program", lean, "t", "Mint", {**init("mint", decimals="6", authority="p"), "seeds": {"list": ['b"x"'], "expr": None, "bump": None, "program": "p . key ()"}})
 
+    def test_account_reads(self):
+        """What gen/cases/account_reads does not show: what is refused, and where a name is the crate's own."""
+        t = {"name": "S", "attr": "account", "init_space": True, "variants": None, "fields": [{"name": "k", "ty": "Option < Pubkey >"}, {"name": "w", "ty": "Option < u128 >"}, {"name": "n", "ty": "Option < u16 >"}, {"name": "on", "ty": "bool"}]}
+
+        def why(expr, types=(), fns=None, **m):
+            g = program([("a", "Account", "S", {"kind": "raw", "expr": expr, "error": None}), ("b", "UncheckedAccount", None), ("m", "Account", "Mint"), ("o?", "UncheckedAccount", None),
+                         ("r", "Sysvar", "Rent"), ("c", "Sysvar", "Clock")], types=[t, *types], fns=fns or {}, **m)
+            g.validate_lean()
+            return g.holes[0]["why"] if g.holes else None
+        clock = {"name": "Clock", "attr": None, "init_space": False, "variants": None, "fields": [{"name": "slot", "ty": "u64"}]}
+        for expr in ("Clock :: get () ? . slot > 1", "anchor_lang :: solana_program :: clock :: Clock :: get () ? . slot > 1", "a . get_lamports () > 1", "a . to_account_info () . lamports () > 1",
+                     "a . on", "! a . on", "a . on == b . is_signer", "c . slot > 1", "o . as_ref () . unwrap () . lamports () > 1", "Rent :: get () ? . minimum_balance (b . data_len ()) > 1"):
+            self.assertIsNone(why(expr), expr)
+        for expr, reason in (("a . lamports () > 1", "method lamports"), ("a . owner == b . key ()", "field owner"), ("a . is_signer", "field is_signer"), ("o . lamports () > 1", "method lamports"),
+                             ("their :: Clock :: get () ? . slot > 1", ""), ("a . w . unwrap_or (1) > 1", "unwrap_or"), ("a . n . unwrap_or (b . lamports ()) > 1", "u16 and u64"),
+                             ("a . k . unwrap_or (1) == b . key ()", "unwrap_or"), ("Rent :: get () ? . minimum_balance (b . lamports () as usize) > 1", "any number"),
+                             ("r . burn_percent > 1", "burn_percent"), ("a . n . unwrap_or_default ()", "of kind u64"), ("b . rent_epoch > 1", "rent_epoch")):
+            self.assertIn(reason, why(expr) or "translated", expr)
+        self.assertIsNotNone(why("Clock :: get () ? . slot > 1", types=[clock]))
+        self.assertIsNotNone(why("Clock :: get () ? . slot > 1", fns={"Clock::get": {"params": [], "body": "1"}}))
+        of = lambda inner, **k: program([("x", "Sysvar", inner)], **k).validate_lean()
+        self.assertIn("chkSysvar a0 0x", of("LastRestartSlot"))
+        for inner, anchor in (("StakeHistory", "1.2.2"), ("EpochRewards", "1.2.2"), ("Clock", "0.14.0"), ("SlotHashes", "0.14.0")):
+            self.refused(f"Sysvar<{inner}>", of, inner, anchor=anchor)
+
     def test_bytes(self):
         of = lambda expr: lower(expr, fields="a: [u8 ; 3], b: [u8 ; 3], v: Vec < u8 >, w: [u16 ; 2]", pre=[])
         self.assertIn("bytesEq (← loadU64 ctx (8 + 0)) lit0 3", of("s . a == [1, 2u8, 3]"))
