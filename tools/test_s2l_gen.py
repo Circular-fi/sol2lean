@@ -835,6 +835,11 @@ class Refusals(unittest.TestCase):
         self.refused("(0.14)", of, [], anchor="0.14.0")
         self.refused("signer of the struct of accounts `more`", of, [f("more", "Composite", "Pay", {"kind": "signer", "error": None})])
 
+    def test_many_instructions(self):
+        # past what Lean goes down by itself in one chain of `if`
+        many = lambda n: with_features("1.2.2", instructions=[{"name": f"go{i}", "args": [], "accounts": "Go"} for i in range(n)]).entry_lean(False)
+        self.assertEqual(["set_option maxRecDepth 8192 in" in many(n) for n in (10, 100)], [False, True])
+
     def test_no_instruction(self):
         self.refused("not a program", lambda: with_features("1.2.2", instructions=[]).validate_lean())
 

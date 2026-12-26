@@ -4637,7 +4637,8 @@ class Gen:
                   "  let acc := input + 8  -- the first account is never a duplicate",
                   f"  requireA (← AccountView.isSigner acc) {self.err('constraintSigner')}",
                   f"  requireA (← keyIs (AccountView.keyPtr acc) {' '.join(hx(x) for x in self.event_authority()[0])}) {self.err('constraintSeeds')}", ""]
-        L += ["def entrypoint (input : Ptr) : SolanaM Unit := do", "  let (ix, progId) ← Input.parse0 input"]
+        deep = ["set_option maxRecDepth 8192 in  -- one `if` in another for each instruction"] if len(self.m["instructions"]) > 48 else []
+        L += [*deep, "def entrypoint (input : Ptr) : SolanaM Unit := do", "  let (ix, progId) ← Input.parse0 input"]
         if P["declared_id"]:
             L.append(f"  requireA (← keyIs progId programW0 programW1 programW2 programW3) {self.err('declaredProgramIdMismatch')}")
         fallback = self.m.get("fallback")
@@ -4666,7 +4667,7 @@ class Gen:
                 R += [f"  {'if' if k == 0 else 'else if'} v == {ix['idl_variant']} then",
                       f"    run{camel(ix['name'])} input progId (ixPtr + 1) (ixLen - 1)"]
             R += ["  else", f"    SolanaM.fail (aerr {self.err('instructionDidNotDeserialize')})", ""]
-            at = L.index("def entrypoint (input : Ptr) : SolanaM Unit := do")
+            at = L.index("def entrypoint (input : Ptr) : SolanaM Unit := do") - len(deep)
             L[at:at] = R
         first = True
         for ix in self.m["instructions"]:
@@ -4682,7 +4683,7 @@ class Gen:
                 test = f"← starts{n} ix"
             L += [f"  {'if' if first else 'else if'} {test} then", f"    run{n} input progId ix.ptr ix.len"]
             first = False
-        at = L.index("def entrypoint (input : Ptr) : SolanaM Unit := do")
+        at = L.index("def entrypoint (input : Ptr) : SolanaM Unit := do") - len(deep)
         L[at:at] = starts
         if P["idl"] == "generated":
             L += [f"  else if {tag('idlIxTag')} then", "    runIdl input progId ix.ptr ix.len"]
