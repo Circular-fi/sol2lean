@@ -379,7 +379,7 @@ An instruction whose constraints all have a theorem has one too (`Sol2Lean.Holds
 
 ```lean
 theorem validateDeposit_holds … (h : Pda s create find) (l : Laid s ctx)
-    (vs : Views S ctx [0, 8, 16, 24, 32, 40]) (ps : Points S ctx [48, 56]) (ip : Beyond S ctx [0, 8, 16, 24, 32, 40] progId)
+    (vs : Views S ctx [0, 8, 16, 24, 32, 40]) (ip : Beyond S ctx [0, 8, 16, 24, 32, 40] progId)
     (ok : validateDeposit input progId ixPtr ixLen ctx s = .ok v S) :
     -- owner: Signer
     isSigner S <owner> ∧
@@ -387,6 +387,8 @@ theorem validateDeposit_holds … (h : Pda s create find) (l : Laid s ctx)
     Mint S <mint> ∧
     -- vault: Account<Vault>
     ProgramAccount S <vault> progId acctVault 0 ∧
+    -- vault: its record
+    Vault.Read S (AccountView.dataPtr <vault> + 8) (ctx + 48) ∧
     -- vault_tokens: Account<TokenAccount>
     TokenAccount S <vault_tokens> ∧
     …
@@ -398,13 +400,33 @@ theorem validateDeposit_holds … (h : Pda s create find) (l : Laid s ctx)
 A check speaks of the state it runs in, and what comes after it writes: the walk through the next accounts, the records, the seeds, the
 bumps. The proof shows that none of these writes touches what the check read (`Sol2Lean.Frame`), so the check still holds in `S`.
 
-What it takes as given: the stack, the context, the heap and the input are apart (`Laid`); the cells of the context hold accounts of the
-input, any two of them the same or apart (`Views`), and the program's id is after them (`Beyond`); the cells of a record that the
-constraints read as keys are pointers to the input (`Points`). `ports/Checks/Holds.lean` runs an instruction on a serialized input: all
-of these hold there, with the conclusion, and one change to the input makes each check fail with its own error.
+`T.Read s p rec` says that the record `rec` is the `T` encoded at `p`: where a key, bytes or a list are, the value of the rest. A field
+after an `Option`, a list or a string is where these end:
 
-What it does not say yet: that a cell of a record (`<vault.owner>`) is the field of the account's data; that two `mut` accounts are not
-the same one; how the data decodes. Of the other 39 instructions, 37 have a field without a theorem and 2 an optional account.
+```lean
+def ProgramConfig.Read (s : SvmState) (p rec : Ptr) : Prop :=
+  let q1 := if s.readU8 (p + 32) == 1 then p + 65 else p + 33
+  let q2 := q1 + 4 + 32 * (s.readU32 q1).toUInt64
+  -- authority: Pubkey
+  s.readU64 (rec + 0) = p ∧
+  …
+  -- tie_breaker_admin: Pubkey
+  s.readU64 (rec + 56) = q2 + 2 ∧
+```
+
+It is proven once for each type (`Sol2Lean.Record`), by running through its `load`. So `keyEq S (S.readU64 (ctx + (48 + 0))) <key of owner>`,
+the `has_one` of a vault, speaks of the first 32 bytes of the vault's data after its discriminator. After a list of elements that
+are checked one by one (`Vec<TransactionAccount>`), the place of the next field is given by the length the record holds.
+
+What it takes as given: the stack, the context, the heap and the input are apart (`Laid`); the cells of the context hold accounts of the
+input, each with its data and its room to grow, any two of them the same or one after the other (`Views`), and the program's id is after
+them (`Beyond`). One of the 75, whose constraint derives an address and then compares the key in an `Option`, also takes as given that this
+key is in the input (`Points`).
+`ports/Checks` runs an instruction on a serialized input, and the decoding of an account with an `Option` and a list: what is taken as
+given holds there, with the conclusion, and one change to the input makes each check fail with its own error.
+
+What it does not say yet: that two `mut` accounts are not the same one; what the elements of a list are. Of the other 39 instructions,
+37 have a field without a theorem and 2 an optional account.
 
 That the generated validation *matches Anchor* is not proven. It is tested by the differential
 above, and the check-removal mutants measure how much of it the tests exercise.

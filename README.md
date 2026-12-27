@@ -272,7 +272,7 @@ Research code; nothing produced here is audited.
 2. A newer lean-svm. It works, with two of its checks relaxed and one off: [what the trial says](docs/COMPILER-AUDIT.md#the-newer-version-tried).
 3. More proofs: 317 of the 373 field-constraint functions of the ports have a theorem that says exactly when they accept, seeds and
    derived addresses included, and 75 of the 114 instructions have one on the whole: when the handler starts, every account is of its
-   type and every constraint holds ([what they say](docs/phase2/REPORT.md#theorems-sol2leanspec-genpproofs)). The other instructions
+   type, its record is what its data encodes and every constraint holds ([what they say](docs/phase2/REPORT.md#theorems-sol2leanspec-genpproofs)). The other instructions
    create or decode an account, or have optional ones. No handler has a theorem yet.
 
 ## Related work

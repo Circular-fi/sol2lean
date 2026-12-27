@@ -3,14 +3,16 @@
 
   `validate…` decodes the arguments, walks through the accounts, checks the type of each, then the constraints of each field.
   A check speaks of the state it runs in. `Ends` carries what it says to the last state, `S`, where the handler starts: what
-  comes after the check writes neither the accounts nor the cells of the context it read (`Walking`, `Checking`).
+  comes after the check writes neither the accounts nor the cells of the context it read (`Walking`, `Checking`). The record of an
+  account is what its data encodes (Sol2Lean.Record), so the keys a constraint reads in it are known to be in the input.
 
   What the theorems take as given:
   - `Laid s ctx`: the free stack, the context, the heap and the serialized accounts are apart, in this order;
-  - `Views S ctx cells`: these cells of the context hold accounts as the runtime serializes them, each two the same or apart;
-  - `Points S ctx cells`, `Pda s create find`: as in Sol2Lean.Pda.
+  - `Views S ctx cells`: these cells of the context hold accounts as the runtime serializes them, each two the same or one after the other;
+  - `Beyond S ctx cells p`: `p`, the program's id, is after them;
+  - `Pda s create find`, and `Points S ctx cells` when a key is not known to be in the input: as in Sol2Lean.Pda.
 -/
-import Sol2Lean.Frame
+import Sol2Lean.Record
 import Sol2Lean.Anchor014
 
 open LeanSVM Sol2Lean
@@ -27,16 +29,18 @@ structure Laid (s : SvmState) (ctx : Ptr) : Prop where
   above : s.stackSp.toNat ≤ ctx.toNat
   below : ctx.toNat + 65536 ≤ 0x300000000
 
-/-- Two accounts of the input: the same, or apart by more than the checks read. -/
-def Aside (a b : Ptr) : Prop := a = b ∨ (8192 ≤ (a - b).toNat ∧ 8192 ≤ (b - a).toNat)
+/-- Two accounts of the input: the same, or one after what the other takes. -/
+def Aside (S : SvmState) (a b : Ptr) : Prop := a = b ∨ reach S a ≤ b.toNat ∨ reach S b ≤ a.toNat
 
 /-- These cells of the context hold accounts of the input. -/
 def Views (S : SvmState) (ctx : Ptr) (cells : List UInt64) : Prop :=
-  (∀ k ∈ cells, Input (S.readU64 (ctx + k))) ∧ ∀ k ∈ cells, ∀ j ∈ cells, Aside (S.readU64 (ctx + k)) (S.readU64 (ctx + j))
+  (∀ k ∈ cells, Fits S (S.readU64 (ctx + k))) ∧ ∀ k ∈ cells, ∀ j ∈ cells, Aside S (S.readU64 (ctx + k)) (S.readU64 (ctx + j))
+
+theorem Fits.input {S : SvmState} {a : Ptr} (h : Fits S a) : Input a := ⟨h.1, by have := h.2; unfold reach at this; omega⟩
 
 /-- `p`, the program's id, is after the accounts of the input. -/
 def Beyond (S : SvmState) (ctx : Ptr) (cells : List UInt64) (p : Ptr) : Prop :=
-  Input p ∧ ∀ k ∈ cells, 8192 ≤ (p - S.readU64 (ctx + k)).toNat ∧ 8192 ≤ (S.readU64 (ctx + k) - p).toNat
+  Input p ∧ ∀ k ∈ cells, reach S (S.readU64 (ctx + k)) ≤ p.toNat
 
 /-- `a` is an account the context holds. -/
 def Held (S : SvmState) (ctx : Ptr) (cells : List UInt64) (a : Ptr) : Prop := ∃ k ∈ cells, a = S.readU64 (ctx + k)
@@ -55,39 +59,12 @@ def Walking (ctx : Ptr) (A : Ptr → Prop) (C : List UInt64) : Zone := fun y =>
 def Checking (ctx : Ptr) (W : List UInt64) : Zone := fun y =>
   0x400000000 ≤ y.toNat ∨ (ctx.toNat ≤ y.toNat ∧ y.toNat < ctx.toNat + 65536 ∧ ∀ k ∈ W, 8 ≤ (y - (ctx + k)).toNat)
 
-/-- The `n` bytes at `k` are clear of the cells `C`, and all are in the context. Computed: `decide` is slow on a `∀ c ∈ C`. -/
-def clear (k n : Nat) : List UInt64 → Bool
-  | [] => Nat.ble (k + n) 65536
-  | c :: C => Nat.ble (c.toNat + 8) 65536 && (Nat.ble (c.toNat + 8) k || Nat.ble (k + n) c.toNat) && clear k n C
-
-theorem clear_iff {k n : Nat} {C : List UInt64} (h : clear k n C = true) :
-    k + n ≤ 65536 ∧ ∀ c ∈ C, c.toNat + 8 ≤ 65536 ∧ (c.toNat + 8 ≤ k ∨ k + n ≤ c.toNat) := by
-  induction C with
-  | nil => exact ⟨Nat.le_of_ble_eq_true h, fun _ h => nomatch h⟩
-  | cons c C ih =>
-    simp only [clear, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq] at h
-    exact ⟨(ih h.2).1, List.forall_mem_cons.mpr ⟨⟨h.1.1, h.1.2⟩, (ih h.2).2⟩⟩
-
-/-- The same, for `simp`. -/
+/-- `clear`, for `simp`. -/
 def Clear (k n : Nat) (C : List UInt64) : Prop := clear k n C = true
 theorem clear_nil {k n : Nat} : Clear k n [] ↔ k + n ≤ 65536 := by simp only [Clear, clear, Nat.ble_eq]
 theorem clear_cons {k n : Nat} {c : UInt64} {C : List UInt64} :
     Clear k n (c :: C) ↔ c.toNat + 8 ≤ 65536 ∧ (c.toNat + 8 ≤ k ∨ k + n ≤ c.toNat) ∧ Clear k n C := by
   simp only [Clear, clear, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq, and_assoc]
-
-/-- `k` is one of the cells `C`. -/
-def among (k : UInt64) : List UInt64 → Bool
-  | [] => false
-  | c :: C => Nat.beq k.toNat c.toNat || among k C
-
-theorem among_iff {k : UInt64} {C : List UInt64} (h : among k C = true) : k ∈ C := by
-  induction C with
-  | nil => exact absurd h nofun
-  | cons c C ih =>
-    simp only [among, Bool.or_eq_true, Nat.beq_eq] at h
-    rcases h with h | h
-    · rw [UInt64.toNat_inj.mp h]; exact .head _
-    · exact .tail _ (ih h)
 
 /-- The context is below the heap. -/
 def Low (ctx : Ptr) : Prop := ctx.toNat + 65536 ≤ 0x300000000
@@ -202,20 +179,22 @@ theorem In.walked {ctx k : Ptr} {A : Ptr → Prop} {C : List UInt64} (l : Low ct
   refine ⟨.inr (.inl ⟨k, h.1, h.2, ?_⟩), fun c => ?_⟩
   · simp only [UInt64.toNat_sub, UInt64.toNat_add]; omega
   · have := c.1; simp only [UInt64.toNat_add] at this; omega
-/-- What the checks read of an account: its header but the 4 bytes at 4, and the start of its data. -/
+/-- What is read of an account: its header but the 4 bytes at 4, and its data. -/
 theorem In.view {S : SvmState} {ctx a o : Ptr} {cells C : List UInt64} {n : Nat} (vs : Views S ctx cells) (ha : Held S ctx cells a)
-    (l : 8 ≤ o.toNat ∧ o.toNat + n ≤ 8192 ∨ o.toNat + n ≤ 4) : In (Lasting (Walking ctx (Held S ctx cells) C)) (a + o) n := by
+    (l : 8 ≤ o.toNat ∧ a.toNat + o.toNat + n ≤ reach S a ∨ o.toNat + n ≤ 4) : In (Lasting (Walking ctx (Held S ctx cells) C)) (a + o) n := by
   intro i hi
   obtain ⟨k, hk, rfl⟩ := ha
   have hv := vs.1 k hk
   have := hv.1; have := hv.2; have := i.toNat_lt; have := o.toNat_lt
+  have low : ∀ a, a.toNat + 10328 ≤ reach S a := fun a => by unfold reach; omega
+  have := low (S.readU64 (ctx + k))
   have hy : 0x400000000 ≤ (S.readU64 (ctx + k) + o + i).toNat := by simp only [UInt64.toNat_add]; omega
   refine lasting_input (.inl ⟨hy, ?_⟩) hy
   rintro b ⟨j, hj, rfl⟩
-  have := (S.readU64 (ctx + k)).toNat_lt; have := (S.readU64 (ctx + j)).toNat_lt
-  rcases vs.2 k hk j hj with e | ⟨h1, h2⟩
+  have := (S.readU64 (ctx + k)).toNat_lt; have := (S.readU64 (ctx + j)).toNat_lt; have := low (S.readU64 (ctx + j)); have := (vs.1 j hj).1; have := (vs.1 j hj).2
+  rcases vs.2 k hk j hj with e | h | h
   · rw [← e]; simp only [UInt64.toNat_sub, UInt64.toNat_add]; simp only [UInt64.reduceToNat]; omega
-  · simp only [UInt64.toNat_sub, UInt64.toNat_add] at h1 h2 ⊢; simp only [UInt64.reduceToNat]; omega
+  all_goals simp only [UInt64.toNat_sub, UInt64.toNat_add]; simp only [UInt64.reduceToNat]; omega
 
 /-! ### To the last state -/
 
@@ -444,7 +423,7 @@ theorem Ends.account {ctx k : Ptr} {cells C : List UInt64} {create find S} {err 
     rw [u64_u64 (by intro i hi; simp only [heapBase, UInt64.toNat_sub, UInt64.toNat_add, UInt64.reduceToNat]; omega)]; exact more) e3
   have hx : x = S.readU64 (ctx + k) := by
     rw [← kept_u64 kept (In.walked i.low ⟨.head _, hk.2.2.1⟩), u64_same]
-  have hv := vs.1 k hk.2.1
+  have hv := (vs.1 k hk.2.1).input
   rw [← hx] at hv
   refine ⟨⟨fun y hy => ?_, by have := kept.down; rwa [u64_sp, sp] at this, by have := kept.used; rwa [u64_sp, sp] at this, kept.same.1.trans pda.1, kept.same.2.trans pda.2⟩, fun hh => q ⟨hh, hx⟩⟩
   have := y.toNat_lt; have := hv.1; have := hv.2
@@ -462,6 +441,58 @@ theorem Ends.account {ctx k : Ptr} {cells C : List UInt64} {create find S} {err 
     rw [mem_writeU64_out (by simp only [UInt64.toNat_sub, UInt64.toNat_add]; omega),
       mem y (by simp only [UInt64.toNat_sub, UInt64.toNat_add, UInt64.reduceToNat]; omega) (by omega)]
   · exact absurd hy hn
+
+/-- The record of an account: what comes after knows that it is what its data encodes, and where its pointers go. -/
+theorem Ends.record {ctx off k d x : Ptr} {cells C C' K P P' O O' : List UInt64} {create find S} {load : AccountView → Ptr → SolanaM Unit}
+    {Read : SvmState → Ptr → Ptr → Prop} {f : Unit → SolanaM α} (hl : LoadsAccount load Read d K P O) (vs : Views S ctx cells)
+    (hC : C' = K.map (off + ·) ++ C) (hP : P' = P.map (off + ·)) (hO : O' = O.map (off + ·)) (at_ : H → x = S.readU64 (ctx + k))
+    (hk : (among k cells && Nat.ble (off.toNat + 32768) 65536 && K.all fun c => Nat.ble (c.toNat + 8) 32768) = true)
+    (keep : Keeps (Walking ctx (Held S ctx cells) C) 24 (load x (ctx + off)))
+    (h : ∀ u, Ends ⟨ctx, create, find, S⟩ (Walking ctx (Held S ctx cells) C') j b (H ∧ Points S ctx P' ∧ PointsIf S ctx O') (f u) Q) :
+    Ends ⟨ctx, create, find, S⟩ (Walking ctx (Held S ctx cells) C) j (24 + b) H (load x (ctx + off) >>= f)
+      (Read S (AccountView.dataPtr (S.readU64 (ctx + k)) + d) (ctx + off) ∧ Q) := by
+  subst hC; subst hP; subst hO
+  simp only [Bool.and_eq_true, Nat.ble_eq, List.all_eq_true] at hk
+  obtain ⟨⟨hk, ho⟩, hK⟩ := hk
+  intro s v i e
+  obtain ⟨u, t, e1, e2⟩ := bind_iff.mp e
+  have k1 := keep s u t (i.ready.le (Nat.le_add_right _ _)) e1
+  have i' := i.after k1
+  obtain ⟨k2, q⟩ := h u t v ⟨i'.room, i'.above, walking_up i.low, i.low, i'.pda, fun _ => i'.count fun y hy => .inr (.inr hy)⟩ e2
+  have k3 := k1.lasting.trans (k2.sub (Z' := Lasting (Walking ctx (Held S ctx cells) C)) (fun y hy => ⟨?_, hy.2⟩) (Nat.le_refl _))
+  · refine ⟨k3, fun hh => ?_⟩
+    have low : ctx.toNat + 65536 ≤ 0x300000000 := i.low
+    have hx := at_ hh
+    have held : Held S ctx cells x := ⟨k, among_iff hk, hx⟩
+    have room := i.room; have above : s.stackSp.toNat ≤ ctx.toNat := i.above
+    have hrec : (ctx + off).toNat = ctx.toNat + off.toNat := by have := ctx.toNat_lt; rw [UInt64.toNat_add]; omega
+    have same : ∀ o : UInt64, 80 ≤ o.toNat → x.toNat + o.toNat < reach S x → s.mem (x + o) = S.mem (x + o) := fun o h1 h2 => by
+      have hj := In.view (C := C) (o := o) (n := 1) vs held (.inl ⟨by omega, by omega⟩) 0 (by decide)
+      rw [UInt64.add_zero] at hj
+      exact (k3.mem _ hj).symm
+    have cell : ∀ c ∈ K, S.readU64 (ctx + off + c) = t.readU64 (ctx + off + c) := fun c hc => by
+      rw [UInt64.add_assoc]
+      have := hK c hc
+      exact (kept_u64 k2 (In.walked i.low ⟨List.mem_append_left _ (List.mem_map_of_mem hc), by rw [UInt64.toNat_add]; omega⟩)).symm
+    obtain ⟨read, points, given⟩ := hl S x (ctx + off) s u t (hx ▸ vs.1 k (among_iff hk)) ⟨by omega, fun _ hy => hy, i.ready.created, i.ready.found⟩
+      (by omega) (by omega) same e1 cell
+    rw [hx] at read
+    refine ⟨read, q ⟨hh, ?_, ?_⟩⟩ <;> clear hl hK k2 q h cell
+    · induction P with
+      | nil => trivial
+      | cons c P ih => exact ⟨by rw [← UInt64.add_assoc]; exact points.1, ih points.2⟩
+    · induction O with
+      | nil => trivial
+      | cons c O ih => exact ⟨by rw [UInt64.add_assoc off, ← UInt64.add_assoc, ← UInt64.add_assoc]; exact given.1, ih given.2⟩
+  · rcases hy.1 with hy | ⟨c, hc, hy⟩ | hy
+    · exact .inl hy
+    · exact .inr (.inl ⟨c, List.mem_append_right _ hc, hy⟩)
+    · exact .inr (.inr hy)
+/-- When a record is the last thing said. -/
+theorem Ends.last {m : SolanaM α} (h : Ends R Z j n H m (P ∧ True)) : Ends R Z j n H m P :=
+  fun s v i e => ⟨(h s v i e).1, fun hh => ((h s v i e).2 hh).1⟩
+theorem Ends.rest {m : SolanaM α} (h : Keeps Z n m) : Ends R Z j n H m True :=
+  fun s v i e => ⟨(h s v _ i.ready e).lasting, fun _ => trivial⟩
 
 /-- From the accounts to the constraints. -/
 theorem Ends.check {ctx : Ptr} {A : Ptr → Prop} {C W : List UInt64} {create find S} {m : SolanaM α}
@@ -545,6 +576,10 @@ end
 syntax "first_of " term : tactic
 macro_rules | `(tactic| first_of $h) => `(tactic| first | exact $h | exact And.left $h | (refine ⟨And.left $h, ?_⟩; first_of (And.right $h)))
 
+/-- One of the members of a conjunction. -/
+syntax "member_of " term : tactic
+macro_rules | `(tactic| member_of $h) => `(tactic| first | exact And.left $h | (have more := And.right $h; member_of more) | exact $h)
+
 /-- From `((H ∧ a) ∧ b) ∧ c`, one of `c`, `b`, `a`. -/
 syntax "last_of " term : tactic
 macro_rules | `(tactic| last_of $h) => `(tactic| first | exact And.right $h | (have more := And.left $h; last_of more))
@@ -556,18 +591,41 @@ macro "carried" k:ident low:ident pv:ident "at" p:ident : tactic => `(tactic| (
     List.not_mem_nil, false_implies, implies_true, and_true, true_and, true_or, or_true,
     clear_nil, clear_cons, written_proc] at $p:ident ⊢))
 
-/-- The theorem of a check, and its form: `f_accepts`, `f_spec`, or `f.says` for the type of an account (Sol2Lean.Kinds). -/
-inductive Form | accepts | spec | says
+/-- The theorem of a statement, and its form: `f_accepts`, `f_spec`, `f.says` for the type of an account (Sol2Lean.Kinds), `f.reads` for its record. -/
+inductive Form | accepts | spec | says | record
 
 open Lean in
 /-- What `holds` knows of the function `c`. An account just created is not checked: `checked` is `false`. -/
 def theoremOf (env : Environment) (x : Expr) : Option (Name × Form) := do
   let c ← x.getAppFn.constName?
+  if env.contains (c ++ `reads) then return (c ++ `reads, .record)
   let says := (`Sol2Lean.Spec ++ c.replacePrefix `Sol2Lean .anonymous) ++ `says
   if env.contains (c.appendAfter "_accepts") then return (c.appendAfter "_accepts", .accepts)
   if env.contains (c.appendAfter "_spec") then return (c.appendAfter "_spec", .spec)
   if env.contains says && !x.getAppArgs.any (·.isConstOf ``Bool.false) then return (says, .says)
   none
+
+open Lean in
+/-- The cells of a list of them; Lean writes a long one in parts, with `have`. -/
+partial def cellsOf (e : Expr) : List Nat := match e.consumeMData.headBeta with
+  | .letE _ _ v b _ => cellsOf (b.instantiate1 v)
+  | e => if e.isAppOfArity ``List.cons 3 then (literal? (e.getArg! 1)).toList ++ cellsOf (e.getArg! 2) else []
+
+open Lean in
+/-- From `h : H`, a conjunction, the proofs of its `Points`, and those of each cell of its `PointsIf`. -/
+partial def pointsOf (H : Expr) (h : Term) : MacroM (List Term × List Term) := do
+  if H.isAppOfArity ``And 2 then
+    let (a, b) ← pointsOf (H.getArg! 0) (← `(And.left $h))
+    let (a', b') ← pointsOf (H.getArg! 1) (← `(And.right $h))
+    return (a ++ a', b ++ b')
+  if H.isAppOf ``Points then return ([h], [])
+  let mut given := []
+  if H.isAppOf ``PointsIf then
+    let mut h := h
+    for _ in cellsOf H.appArg! do
+      given := given ++ [← `(And.left $h)]
+      h ← `(And.right $h)
+  return ([], given)
 
 open Lean Meta Elab Tactic in
 /-- One goal of `holds`: `Ends R Z j n H m Q`. -/
@@ -589,27 +647,41 @@ partial def runEnds (vs pv ip low : TSyntax `ident) (bumps : Term) (g : MVarId) 
   let m := args[6]!.consumeMData.headBeta
   let g ← g.change (mkAppN t.getAppFn (args.set! 6 m))
   let use (n : Name) : TacticM (List MVarId) := do rest (← g.apply (← mkConstWithFreshMVarLevels n))
+  if args[7]!.isConstOf ``True then return ← use ``Ends.rest
   let checking := args[2]!.isAppOf ``Checking
   let env ← getEnv
   let says (thm : Name) (form : Form) : TacticM (TSyntax `tactic) := do
     let thm := mkIdent thm
+    let hh := mkIdent `hh
+    let mut known ← `(tactic| skip)
+    let (points, given) ← liftMacroM (pointsOf args[5]! hh)
+    for h in points do known ← `(tactic| ($known; have $pv := And.intro $h $pv))
+    known ← `(tactic| ($known; try simp only [Points, and_true, and_assoc] at $pv:ident))
+    -- the key in an `Option` is known to be in the input once a fact says there is one
+    let mut more ← `(tactic| skip)
+    for h in given do more ← `(tactic| ($more; try (have $pv := And.intro ($h (by member_of p)) $pv; simp only [UInt64.reduceAdd] at $pv:ident; carried k low $pv at p)))
     match form with
+    | .record => throwError "holds: a record among the constraints"
     | .says => `(tactic| exact ($thm $vs $ip (fun h => by last_of h) (by decide)))
     | .accepts => `(tactic| (
-        intro j n s x t i k e hh
+        intro j n s x t i k e $hh:ident
         try replace e := onAccount_iff.mp e
         have low := i.low
+        $known
         dsimp only at k low
         have p := ($thm i.pda i.placed (by simp only [Points]; all_goals carried k low $pv at e) ($ip).1).mp ⟨_, _, e⟩
         carried k low $pv at p
+        $more
         all_goals exact p))
     | .spec => `(tactic| (
-        intro j n s x t i k e hh
+        intro j n s x t i k e $hh:ident
         try replace e := onAccount_iff.mp e
         have low := i.low
+        $known
         dsimp only at k low
         have p := ($thm).mp e
         carried k low $pv at p
+        $more
         all_goals first_of p))
   let fact (n : Name) (thm : Name) (form : Form) : TacticM (List MVarId) := do
     let mut left := []
@@ -619,6 +691,15 @@ partial def runEnds (vs pv ip low : TSyntax `ident) (bumps : Term) (g : MVarId) 
         if t.isAppOf ``Says then left := left ++ (← evalTacticAt (← says thm form) g)
         else if ← isProp t then left := left ++ (← go g)
     return left
+  /- the record of `x`, at `ctx + off` -/
+  let record (thm : Name) (x : Expr) : TacticM (List MVarId) := do
+    let l := (← getConstInfo thm).type.getAppArgs
+    let some off := literal? (x.getArg! 1 |>.getArg! 5) | throwError "holds: {x}"
+    let list (l : List Nat) : TacticM Expr := do mkListLit (mkConst ``UInt64) (← l.mapM (mkNumeral (mkConst ``UInt64) ·))
+    let C ← Term.exprToSyntax (← list ((cellsOf l[3]!).map (off + ·) ++ cellsOf (args[2]!.getArg! 2)))
+    let P ← Term.exprToSyntax (← list ((cellsOf l[4]!).map (off + ·)))
+    let O ← Term.exprToSyntax (← list ((cellsOf l[5]!).map (off + ·)))
+    rest (← g.apply (← elabTermForApply (← `(Ends.record (C' := $C) (P' := $P) (O' := $O) $(mkIdent thm) $vs rfl rfl rfl (fun h => by last_of h) (by decide)))))
   let toChecks : TacticM (List MVarId) := do
     rest (← g.apply (← elabTermForApply (← `(Ends.check (W := $bumps) (by decide)))))
   match m with
@@ -640,9 +721,12 @@ partial def runEnds (vs pv ip low : TSyntax `ident) (bumps : Term) (g : MVarId) 
     | .const ``Bind.bind _ =>
       let x := (m.getArg! 4).consumeMData.headBeta
       if let some (thm, form) := theoremOf env (if x.isAppOf ``onAccount then x.appArg! else x) then
-        unless form matches .says || checking do return ← toChecks
         -- a fact may be a conjunction: the last one is known by what follows it
         let more := (m.getArg! 5).find? fun y => y.isApp && (theoremOf env y).isSome
+        if form matches .record then
+          if more.isSome || args[7]!.appArg!.isConstOf ``True then return ← record thm x
+          return ← go (← g.apply (← mkConstWithFreshMVarLevels ``Ends.last)).head!
+        unless form matches .says || checking do return ← toChecks
         return ← fact (if more.isSome then ``Ends.fact else ``Ends.then) thm form
       match x.getAppFn.constName? with
       | some ``onAccount => use ``Ends.named
@@ -680,11 +764,11 @@ theorem Ends.start {ctx : Ptr} {create find} {S : SvmState} {m : SolanaM α} {v 
 open Lean Elab Tactic in
 /-- The constraints of the fields hold in `S`, where `f … s = .ok v S` ends: runs through `f`, and carries the theorem of each
     `con…` to `S`. The cells after `bumps` are those the constraints write. -/
-elab "holds" f:ident h:ident l:ident vs:ident ps:ident ip:ident ok:ident bumps:term : tactic => do
+elab "holds" f:ident h:ident l:ident vs:ident ps:term:max ip:ident ok:ident bumps:term : tactic => do
   let pv := mkIdent `pv
   let low := mkIdent `low
   evalTactic (← `(tactic| (
-    have $pv := And.intro ($vs).1 (And.intro $ps ($ip).1)
+    have $pv := And.intro (fun k hk => (($vs).1 k hk).input) (And.intro $ps ($ip).1)
     have $low : Low _ := ($l).below
     simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, true_and, and_assoc, Points] at $pv:ident
     apply Ends.start $h $l $ok)))
