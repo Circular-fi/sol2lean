@@ -1177,6 +1177,11 @@ impl Skeleton {
         Skeleton { sentinel, validation: v }
     }
 
+    /// B's validation accepted the call.
+    pub fn reached(&self, rb: &str) -> bool {
+        Self::custom_at(rb).is_some_and(|(_, c)| c == self.sentinel)
+    }
+
     fn custom_at(r: &str) -> Option<(u32, u32)> {
         let rest = r.strip_prefix("InstructionError(")?;
         let (i, e) = rest.split_once(", ")?;

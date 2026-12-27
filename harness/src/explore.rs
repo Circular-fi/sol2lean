@@ -27,10 +27,15 @@
 //!
 //! Against a generated skeleton (`--skeleton`), a call that its validation accepts stops at the
 //! sentinel, and must be one that the original's validation accepts; after a commit it takes the
-//! original's state.
+//! original's state. When no call of an instruction succeeds, the deepest one its validation
+//! accepts is varied and perturbed all the same (nothing is committed); when its validation accepts
+//! none, the accounts it lacks are made up (`explore/forge.rs`).
 //!
 //! There is no chain truth for these calls, only A = B. Signatures are not verified (the replay's
 //! LiteSVM), so any account can sign, as the program's authorities do on chain.
+
+mod forge;
+mod targeted;
 
 use {
     crate::{
@@ -725,6 +730,25 @@ fn classify(result: &str, logs: &[String], user_errors: u32) -> (Out, Option<(St
     (out, lr)
 }
 
+/// How far the call got: validation runs the accounts in order; an error after a CPI the program
+/// made (an `init`, a transfer) comes from the handler or the account it creates. In the handler,
+/// a later line of the source (`thrown in <file>:<line>`) counts as deeper.
+fn depth(def: &IxDef, o: &Out, logs: &[String]) -> i32 {
+    match o {
+        Out::Ok => 1000,
+        Out::Body { code } => 500 + code.rsplit(':').next().and_then(|l| l.parse::<i32>().ok()).unwrap_or(0).min(400),
+        // Anchor deserializes every account first (`Account…`, `InvalidProgram…` errors), then
+        // checks the constraints: a constraint error is deeper than any of the first pass
+        Out::Acct { name, code } => {
+            let pass = if code.starts_with("Account") || code.starts_with("InvalidProgram") { 0 } else { def.fields.len() as i32 };
+            100 + pass + def.fields.iter().position(|f| &f.name == name).unwrap_or(0) as i32
+        }
+        Out::Other(_) if logs.iter().any(|l| l.ends_with(" invoke [2]")) => 450,
+        Out::Other(_) => 60,
+        Out::Decode => 10,
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // The search
 
@@ -749,15 +773,21 @@ pub struct IxReport {
     pub ab_match: usize,
     /// rounds in which a call succeeded
     pub ok_rounds: Vec<usize>,
+    /// against a skeleton: rounds in which no call succeeded and one got past the validation
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reached_rounds: Vec<usize>,
+    /// against a skeleton: only with accounts made up (`forge.rs`) did a call get past it
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub forged: bool,
     /// how the original ended, over every probe
     pub outcomes: BTreeMap<String, usize>,
     /// the deepest outcome reached, over every round
     pub deepest: String,
     #[serde(skip)]
     deepest_depth: i32,
-    /// variants of the successful calls: run, A = B, known gaps
+    /// variants of the successful calls (or of `reached_rounds`'): run, A = B, known gaps
     pub variants: (usize, usize, usize),
-    /// state perturbations of the successful calls: run, A = B, known gaps
+    /// state perturbations of the same calls: run, A = B, known gaps
     pub state: (usize, usize, usize),
     /// why the instruction was not explored
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -796,6 +826,8 @@ pub struct ExploreReport {
     /// Token-2022 mints made (decimals 0 to 9, the explorer's key as authority): a call wants a
     /// Token-2022 mint and the state has none
     pub mints_made: usize,
+    /// against a skeleton: calls that are no instruction of the model, and A = B among them
+    pub entry: (usize, usize),
 }
 
 impl ExploreReport {
@@ -1314,6 +1346,12 @@ impl<'a> Explorer<'a> {
                 ..Default::default()
             })
             .collect();
+        if self.skeleton.is_some() {
+            let fund = Account { lamports: 1_000_000_000_000, data: vec![], owner: Address::default(), executable: false, rent_epoch: 0 };
+            forge::set(a, self.payer, Some(fund.clone()));
+            forge::set(b, self.payer, Some(fund));
+            self.entry(a, b);
+        }
         for round in 1..=self.rounds {
             let fund = Account { lamports: 1_000_000_000_000, data: vec![], owner: Address::default(), executable: false, rent_epoch: 0 };
             a.set_account(self.payer, fund.clone()).unwrap();
@@ -1348,25 +1386,9 @@ impl<'a> Explorer<'a> {
         let after: BTreeSet<usize> = (0..tso.len()).filter(|&k| tso[k].is_some_and(|x| !self.hpool.times.contains(&x) && !self.spool.times.contains(&x))).collect();
         let debug = std::env::var("S2L_EXPLORE_DEBUG").is_ok_and(|v| v == def.name || v == "*");
         let field_index = |name: &str| def.fields.iter().position(|f| f.name == name);
-        // how far the call got: validation runs the accounts in order; an error after a CPI the
-        // program made (an `init`, a transfer) comes from the handler or the account it creates
-        // in the handler, a later line of the source (`thrown in <file>:<line>`) counts as deeper
-        let depth = |o: &Out, logs: &[String]| match o {
-            Out::Ok => 1000,
-            Out::Body { code } => 500 + code.rsplit(':').next().and_then(|l| l.parse::<i32>().ok()).unwrap_or(0).min(400),
-            // Anchor deserializes every account first (`Account…`, `InvalidProgram…` errors),
-            // then checks the constraints: a constraint error is deeper than any of the first pass
-            Out::Acct { name, code } => {
-                let pass = if code.starts_with("Account") || code.starts_with("InvalidProgram") { 0 } else { def.fields.len() as i32 };
-                100 + pass + field_index(name).unwrap_or(0) as i32
-            }
-            Out::Other(_) if logs.iter().any(|l| l.ends_with(" invoke [2]")) => 450,
-            Out::Other(_) => 60,
-            Out::Decode => 10,
-        };
         // the most recent call of the history, else the likeliest candidates
         let first = hist.first().cloned().unwrap_or(Assign { acc: cands.iter().map(|c| c[0]).collect(), args: argc.iter().map(|c| c[0].clone()).collect(), ts: 0, slot: 0 });
-        let mut best_depth = -1;
+        let (mut best_depth, mut best) = (-1, first.clone());
         let mut visited: BTreeSet<Assign> = BTreeSet::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
         // the handler errors whose later instants went first
@@ -1375,6 +1397,8 @@ impl<'a> Explorer<'a> {
         // tried before the neighbors: the first call, then each correction the original asks for
         let mut pending: Vec<Assign> = vec![first];
         let (mut probes, mut oks) = (0, 0);
+        // against a skeleton: the deepest call the validation accepts and the handler refuses
+        let mut reached: Option<(i32, Assign, Instruction)> = None;
         while probes < self.budget {
             let repairing = !pending.is_empty();
             let Some(s) = pending.pop().or_else(|| neighbors.pop()) else { break };
@@ -1393,7 +1417,7 @@ impl<'a> Explorer<'a> {
             if self.note(round, &def.name, &r) {
                 self.report.instructions[i].ab_match += 1;
             }
-            let d = depth(&out, &r.logs_a);
+            let d = depth(def, &out, &r.logs_a);
             let novel = seen.insert(out.key());
             if debug {
                 let acc: Vec<String> = s.acc.iter().map(|k| k.to_string()[..6].to_string()).collect();
@@ -1403,6 +1427,9 @@ impl<'a> Explorer<'a> {
                         eprintln!("      {l}");
                     }
                 }
+            }
+            if out != Out::Ok && r.ab_match && self.skeleton.is_some_and(|k| k.reached(&r.b)) && reached.as_ref().is_none_or(|x| d > x.0) {
+                reached = Some((d, s.clone(), ix.clone()));
             }
             if out == Out::Ok {
                 oks += 1;
@@ -1418,7 +1445,7 @@ impl<'a> Explorer<'a> {
             // a new best: deeper, as deep with another outcome, or a correction as deep (it moves
             // the search to another account: another user, another position)
             if d > best_depth || (d == best_depth && (novel || repairing)) {
-                best_depth = d;
+                (best_depth, best) = (d, s.clone());
                 let rep = &mut self.report.instructions[i];
                 if rep.deepest.is_empty() || d >= rep.deepest_depth {
                     rep.deepest = out.key();
@@ -1453,26 +1480,7 @@ impl<'a> Explorer<'a> {
             // associated token account `init_if_needed` creates), in place of an account to
             // create or one that does not exist
             pending.extend(lr.as_ref().and_then(|lr| Self::repair(def, &s, &out, lr)));
-            let unknown = r.logs_a.iter().find_map(|l| l.strip_prefix("Instruction references an unknown account ")).and_then(|k| Address::from_str(k.trim()).ok());
-            if let Some(k) = unknown {
-                let n = pending.len();
-                for j in (0..def.fields.len()).rev() {
-                    // an account to create, one that does not exist, or an unchecked one (the
-                    // accounts a program passes on to its CPIs: an ATA it creates in its handler)
-                    let unchecked = matches!(def.fields[j].kind.as_str(), "UncheckedAccount" | "AccountInfo");
-                    if def.fields[j].init().is_some() || a.get_account(&s.acc[j]).is_none() || (unchecked && s.acc[j] != k) {
-                        let mut t = s.clone();
-                        t.acc[j] = k;
-                        pending.push(t);
-                    }
-                }
-                // no field fits: passed after the struct's accounts (`remaining_accounts`)
-                if pending.len() == n && !s.acc.contains(&k) {
-                    let mut t = s.clone();
-                    t.acc.push(k);
-                    pending.push(t);
-                }
-            }
+            pending.extend(self.unknown(a, def, &s, &r.logs_a));
             // a token constraint failed on a token account: the account the model says it must be
             // (the owner's associated account, or one the explorer makes), tried first
             if let Out::Acct { name, .. } = &out {
@@ -1488,6 +1496,15 @@ impl<'a> Explorer<'a> {
                 }
             }
             pending.retain(|t| !visited.contains(t));
+        }
+        // a skeleton is judged on its validation: a call that gets past it is enough
+        if let Some((_, s, ix)) = reached.filter(|_| oks == 0) {
+            self.report.instructions[i].reached_rounds.push(round);
+            self.perturb(a, b, def, i, round, &s, &ix, registry);
+        }
+        let rep = &self.report.instructions[i];
+        if self.skeleton.is_some() && round == self.rounds && rep.ok_rounds.is_empty() && rep.reached_rounds.is_empty() {
+            self.forge(a, b, def, i, round, best, &cands, &argc, registry);
         }
     }
 
@@ -1575,6 +1592,29 @@ impl<'a> Explorer<'a> {
                     v.push(t);
                 }
             }
+        }
+        v
+    }
+
+    /// The account a CPI needed and the call did not pass, in each place it may go.
+    fn unknown(&self, a: &LiteSVM, def: &IxDef, s: &Assign, logs: &[String]) -> Vec<Assign> {
+        let Some(k) = logs.iter().find_map(|l| l.strip_prefix("Instruction references an unknown account ")).and_then(|k| Address::from_str(k.trim()).ok()) else { return vec![] };
+        let mut v = vec![];
+        for j in (0..def.fields.len()).rev() {
+            // an account to create, one that does not exist, or an unchecked one (the accounts a
+            // program passes on to its CPIs: an ATA it creates in its handler)
+            let unchecked = matches!(def.fields[j].kind.as_str(), "UncheckedAccount" | "AccountInfo");
+            if def.fields[j].init().is_some() || a.get_account(&s.acc[j]).is_none() || (unchecked && s.acc[j] != k) {
+                let mut t = s.clone();
+                t.acc[j] = k;
+                v.push(t);
+            }
+        }
+        // no field fits: passed after the struct's accounts (`remaining_accounts`)
+        if v.is_empty() && !s.acc.contains(&k) {
+            let mut t = s.clone();
+            t.acc.push(k);
+            v.push(t);
         }
         v
     }
@@ -1787,7 +1827,7 @@ impl<'a> Explorer<'a> {
             let Some((tname, v, used)) = self.model.decode_account(&acc.data) else { continue };
             let mut leaves = vec![];
             leaf_paths(&self.model, &Ty::Def(tname.clone()), &v, &mut vec![], &snake(&tname), &mut leaves);
-            for (path, label, ty, cur) in leaves.into_iter().take(32) {
+            for (path, label, ty, cur) in leaves.into_iter().filter(|l| l.2 != Ty::Key).take(32) {
                 for new in scalar_alternatives(&ty, &cur) {
                     let mut v2 = v.clone();
                     set_at(&mut v2, &path, new.clone());
@@ -1819,6 +1859,9 @@ impl<'a> Explorer<'a> {
                     }
                 }
             }
+        }
+        if self.skeleton.is_some() {
+            self.targeted(a, b, def, i, round, s, ix);
         }
     }
 
@@ -1894,7 +1937,7 @@ impl<'a> Explorer<'a> {
                 x.deepest
             );
         }
-        let probes: usize = r.instructions.iter().map(|x| x.probes + x.variants.0 + x.state.0).sum();
+        let probes = r.entry.0 + r.instructions.iter().map(|x| x.probes + x.variants.0 + x.state.0).sum::<usize>();
         let never: Vec<&str> = r.instructions.iter().filter(|x| x.history == 0).map(|x| x.name.as_str()).collect();
         let never_ok = r.instructions.iter().filter(|x| x.history == 0 && !x.ok_rounds.is_empty()).count();
         let ok = r.instructions.iter().filter(|x| !x.ok_rounds.is_empty()).count();
@@ -1909,6 +1952,12 @@ impl<'a> Explorer<'a> {
             r.zeroed_accounts_made,
             r.mints_made
         );
+        if self.skeleton.is_some() {
+            let past = |f: fn(&IxReport) -> bool| r.instructions.iter().filter(|x| f(x)).map(|x| x.name.as_str()).collect::<Vec<_>>();
+            let (reached, forged) = (past(|x| !x.reached_rounds.is_empty() && x.ok_rounds.is_empty()), past(|x| x.forged));
+            let none = past(|x| x.skipped.is_none() && x.ok_rounds.is_empty() && x.reached_rounds.is_empty() && !x.forged);
+            println!("explore: past the validation only: {}; with accounts made up: {}; never past it: {} ({})", reached.len(), forged.len(), none.len(), none.join(", "));
+        }
         if !r.known_gaps.is_empty() {
             println!("explore: explained by a known gap: {:?}", r.known_gaps);
         }
@@ -1987,7 +2036,7 @@ fn subst_num(v: &mut Val, from: &Val, to: &Val) -> bool {
 /// and the elements of a list after its first two are left out.
 fn leaf_paths(m: &Model, ty: &Ty, v: &Val, path: &mut Vec<usize>, label: &str, out: &mut Vec<(Vec<usize>, String, Ty, Val)>) {
     match (ty, v) {
-        (Ty::U(_) | Ty::I(_) | Ty::Bool, _) => out.push((path.clone(), label.to_string(), ty.clone(), v.clone())),
+        (Ty::U(_) | Ty::I(_) | Ty::Bool | Ty::Key, _) => out.push((path.clone(), label.to_string(), ty.clone(), v.clone())),
         (Ty::Def(n), Val::L(xs)) => {
             if let Some(fs) = m.structs.get(n) {
                 for (j, ((f, t), x)) in fs.iter().zip(xs).enumerate() {

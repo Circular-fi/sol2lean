@@ -242,7 +242,7 @@ case "$cmd" in
     build_skeleton
     "$REPLAY" "${ARGS[@]}" --b "programs/elf/gen/$name.skeleton.so" --variants-all --skeleton "$profile" --validation-codes "$vcodes" \
       --explore "gen/models/$name.json" --explore-json "$RUNS/explore-skeleton.json" \
-      --json "$RUNS/skeleton.json" | grep -E "^A = B|^skeleton|DIVERGE|known gap|^explore: [0-9]" ;;
+      --json "$RUNS/skeleton.json" | grep -E "^A = B|^skeleton|DIVERGE|known gap|^explore: ([0-9]|past)" ;;
   check)
     # the handlers (ports/Gen/<Module>/Handlers.lean) against the deployed ELF: the whole history,
     # every variant family, and the final state against mainnet when the history is complete
