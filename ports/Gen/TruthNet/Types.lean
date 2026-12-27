@@ -310,8 +310,19 @@ abbrev Question.cells : UInt64 := 280
   storeU64 (rec + 272) 0 (← rdU8 r err).toUInt64
 
 @[noinline] def Question.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 280
-  Question.load r tmp err
+  let _ ← rdBytes r 104 err
+  skipString r err
+  skipString r err
+  skipString r err
+  let _ ← rdBytes r 40 err
+  let _ ← rdBool r err
+  let _ ← rdBytes r 17 err
+  let x ← rdU64 r err
+  SolanaM.require (x &&& 0x7fffffffffffffff <= 0x7ff0000000000000) err
+  let _ ← rdBool r err
+  let _ ← rdBytes r 72 err
+  let _ ← rdBool r err
+  let _ ← rdBytes r 1 err
 
 def Question.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -461,8 +472,9 @@ abbrev WinnerResult.cells : UInt64 := 40
   SolanaM.require ((← loadU64 (rec + 32) 0) &&& 0x7fffffffffffffff <= 0x7ff0000000000000) err
 
 @[noinline] def WinnerResult.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 40
-  WinnerResult.load r tmp err
+  let _ ← rdBytes r 25 err
+  let x ← rdU64 r err
+  SolanaM.require (x &&& 0x7fffffffffffffff <= 0x7ff0000000000000) err
 
 def WinnerResult.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -656,8 +668,10 @@ abbrev VoterRecord.cells : UInt64 := 72
   storeU64 (rec + 64) 0 (← rdU64 r err)
 
 @[noinline] def VoterRecord.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 72
-  VoterRecord.load r tmp err
+  let _ ← rdBytes r 97 err
+  let _ ← rdBool r err
+  let _ ← rdBool r err
+  let _ ← rdBytes r 80 err
 
 def VoterRecord.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()

@@ -465,8 +465,8 @@ PRIM = {"u8": 1, "i8": 1, "bool": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u6
 NAN = {"f32": (0x7fffffff, 0x7f800000), "f64": (0x7fffffffffffffff, 0x7ff0000000000000)}
 
 
-def not_nan(ty, cell):
-    return f"(← loadU64 ({cell}) 0) &&& {NAN[ty][0]:#x} <= {NAN[ty][1]:#x}"
+def not_nan(ty, x):
+    return f"{x} &&& {NAN[ty][0]:#x} <= {NAN[ty][1]:#x}"
 
 
 def parse_ty(s):
@@ -1925,10 +1925,7 @@ class Gen:
                 # skip (validate + advance), and skipN for vectors of it
                 if self.T.validates(("named", name)):
                     L.append(f"@[noinline] def {name}.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do")
-                    L.append(f"  let tmp ← stackAlloc {max(size, 8)}")
-                    L.append(f"  {name}.load r tmp err")
-                    L.append("")
-                    L += self.skip_loop(name)
+                    L += [*self.skip_fields(name), "", *self.skip_loop(name)]
                 # size
                 L.append(f"@[noinline] def {name}.size (rec : Ptr) : SolanaM UInt64 := do")
                 fixed, dyn = 0, []
@@ -2171,7 +2168,8 @@ class Gen:
             if n == "bool":
                 return [f"  storeU64 ({dst}) 0 (if (← rdBool {r} err) then 1 else 0)"]
             if n in NAN:
-                return [f"  storeU64 ({dst}) 0 (← rdU{8 * sz} {r} err)", f"  SolanaM.require ({not_nan(n, dst)}) err"]
+                ok = not_nan(n, f"(← loadU64 ({dst}) 0)")
+                return [f"  storeU64 ({dst}) 0 (← rdU{8 * sz} {r} err)", f"  SolanaM.require ({ok}) err"]
             if sz == 1:
                 return [f"  storeU64 ({dst}) 0 (← rdU8 {r} err).toUInt64"]
             if sz == 2:
@@ -2241,6 +2239,18 @@ class Gen:
             return [f"  let _ ← rdBytes {r} ({f} * {n}) {err}"]
         return [f"  rdBools {r} {err} {n}" if ty == ("prim", "bool") else f"  {self.skipper(ty)}.skipN {r} {err} {n}"]
 
+    def skip_fields(self, name):
+        """The same checks as `load`, with no buffer: a stack buffer in a loop is a new one at each turn."""
+        out, run = [], 0
+        for _, ty, _ in self.T.layout(name)[0]:
+            f = self.T.fixed(ty)
+            if f is not None and not self.T.validates(ty):
+                run += f
+                continue
+            out += ([f"  let _ ← rdBytes r {run} err"] if run else []) + self.skip_one(ty)
+            run = 0
+        return out + ([f"  let _ ← rdBytes r {run} err"] if run else []) or ["  pure ()"]
+
     def skip_one(self, ty):
         k = ty[0]
         if k == "named" and self.T.named(ty[1])["variants"] is None or self.T.data(ty):
@@ -2254,7 +2264,15 @@ class Gen:
             return ["  let tag ← rdU8 r err", "  SolanaM.require (tag <= 1) err", "  if tag == 1 then", *("  " + x for x in self.skip_one(ty[1]))]
         if self.T.fixed(ty) is not None and not self.T.validates(ty):
             return self.skip_all(ty, "r", 1)
-        return [f"  let tmp ← stackAlloc {8 * self.T.cells(ty)}", *self.read_lines(ty, "r", "tmp", "")]
+        if k == "string":
+            return ["  skipString r err"]
+        if k == "named":
+            return ["  let tag ← rdU8 r err", f"  SolanaM.require (tag.toUInt64 < {len(self.T.named(ty[1])['variants'])}) err"]
+        if ty == ("prim", "bool"):
+            return ["  let _ ← rdBool r err"]
+        if k == "prim" and ty[1] in NAN:
+            return [f"  let x ← rdU{8 * PRIM[ty[1]]} r err", f"  SolanaM.require ({not_nan(ty[1], 'x')}) err"]
+        raise Unsupported(f"type {ty}")
 
     def skipper(self, ty):
         """The prefix of `skip` and `skipN` for this type; what they need comes before the type now written."""
@@ -2267,7 +2285,7 @@ class Gen:
                 self.skips += self.skip_values(name)
                 body = ["  let tag ← rdU8 r err", f"  SolanaM.require (tag.toUInt64 < {len(self.T.named(name)['variants'])}) err", f"  {name}.skipValues r err tag.toUInt64"]
             else:
-                body = [f"  let tmp ← stackAlloc {max(8 * self.T.cells(ty), 8)}", f"  {name}.load r tmp err"] if struct else self.skip_one(ty)
+                body = self.skip_fields(name) if struct else self.skip_one(ty)
             self.skips += [f"@[noinline] def {name}.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do", *body, "", *self.skip_loop(name)]
         return name
 
@@ -2341,7 +2359,7 @@ class Gen:
             sz = PRIM[ty[1]]
             fn = {1: "wrU8", 2: "wrU16", 4: "wrU32", 8: "wrU64"}.get(sz)
             if ty[1] in NAN:
-                ok = not_nan(ty[1], src)
+                ok = not_nan(ty[1], f"(← loadU64 ({src}) 0)")
                 return [f"  if !({ok}) then rustPanic" if unwrap or not self.anchor.startswith("1.") else f"  requireA ({ok}) {self.err('accountDidNotSerialize')}", f"  {fn} {w} (← loadU64 ({src}) 0)"]
             if fn:
                 return [f"  {fn} {w} (← loadU64 ({src}) 0)"]

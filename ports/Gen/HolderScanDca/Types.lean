@@ -341,8 +341,14 @@ abbrev DcaConfig.cells : UInt64 := 96
   storeU64 (rec + 88) 0 (← rdU8 r err).toUInt64
 
 @[noinline] def DcaConfig.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 96
-  DcaConfig.load r tmp err
+  let _ ← rdBytes r 32 err
+  let tag ← rdU8 r err
+  SolanaM.require (tag <= 1) err
+  if tag == 1 then
+    let _ ← rdBytes r (32 * 1) err
+  let _ ← rdBytes r 98 err
+  let _ ← rdBool r err
+  let _ ← rdBytes r 1 err
 
 def DcaConfig.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -464,8 +470,9 @@ abbrev DcaOrder.cells : UInt64 := 88
   storeU64 (rec + 80) 0 (← rdU8 r err).toUInt64
 
 @[noinline] def DcaOrder.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 88
-  DcaOrder.load r tmp err
+  let _ ← rdBytes r 136 err
+  let _ ← rdBool r err
+  let _ ← rdBytes r 2 err
 
 def DcaOrder.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()

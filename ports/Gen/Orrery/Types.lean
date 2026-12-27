@@ -322,8 +322,11 @@ abbrev Provider.cells : UInt64 := 176
   storeU64 (rec + 168) 0 (← rdU8 r err).toUInt64
 
 @[noinline] def Provider.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 176
-  Provider.load r tmp err
+  let _ ← rdBytes r 64 err
+  skipString r err
+  let _ ← rdBytes r 36 err
+  let _ ← rdBool r err
+  let _ ← rdBytes r 186 err
 
 def Provider.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -601,8 +604,22 @@ abbrev UpdateProviderArgs.cells : UInt64 := 80
     storeU64 (rec + 64 + 8) 0 (if (← rdBool r err) then 1 else 0)
 
 @[noinline] def UpdateProviderArgs.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 80
-  UpdateProviderArgs.load r tmp err
+  let tag ← rdU8 r err
+  SolanaM.require (tag <= 1) err
+  if tag == 1 then
+    let _ ← rdBytes r (32 * 1) err
+  let tag ← rdU8 r err
+  SolanaM.require (tag <= 1) err
+  if tag == 1 then
+    skipString r err
+  let tag ← rdU8 r err
+  SolanaM.require (tag <= 1) err
+  if tag == 1 then
+    let _ ← rdBytes r (1 * 32) err
+  let tag ← rdU8 r err
+  SolanaM.require (tag <= 1) err
+  if tag == 1 then
+    let _ ← rdBool r err
 
 def UpdateProviderArgs.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -750,8 +767,9 @@ abbrev ProviderRegistered.cells : UInt64 := 56
   storeU64 (rec + 48) 0 (← rdBytes r 32 err)
 
 @[noinline] def ProviderRegistered.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 56
-  ProviderRegistered.load r tmp err
+  let _ ← rdBytes r 96 err
+  skipString r err
+  let _ ← rdBytes r 32 err
 
 def ProviderRegistered.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -810,8 +828,10 @@ abbrev ProviderUpdated.cells : UInt64 := 64
   storeU64 (rec + 56) 0 (if (← rdBool r err) then 1 else 0)
 
 @[noinline] def ProviderUpdated.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 64
-  ProviderUpdated.load r tmp err
+  let _ ← rdBytes r 64 err
+  skipString r err
+  let _ ← rdBytes r 36 err
+  let _ ← rdBool r err
 
 def ProviderUpdated.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -1166,8 +1186,8 @@ abbrev ChannelClosed.cells : UInt64 := 56
   storeU64 (rec + 48) 0 (if (← rdBool r err) then 1 else 0)
 
 @[noinline] def ChannelClosed.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 56
-  ChannelClosed.load r tmp err
+  let _ ← rdBytes r 120 err
+  let _ ← rdBool r err
 
 def ChannelClosed.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()

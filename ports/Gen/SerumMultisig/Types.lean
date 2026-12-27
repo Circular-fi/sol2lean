@@ -143,8 +143,9 @@ abbrev TransactionAccount.cells : UInt64 := 24
   storeU64 (rec + 16) 0 (if (← rdBool r err) then 1 else 0)
 
 @[noinline] def TransactionAccount.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 24
-  TransactionAccount.load r tmp err
+  let _ ← rdBytes r 32 err
+  let _ ← rdBool r err
+  let _ ← rdBool r err
 
 def TransactionAccount.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -201,8 +202,15 @@ abbrev Transaction.cells : UInt64 := 104
   storeU64 (rec + 96) 0 (← rdU32 r err)
 
 @[noinline] def Transaction.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 104
-  Transaction.load r tmp err
+  let _ ← rdBytes r 64 err
+  let n ← rdU32 r err
+  TransactionAccount.skipN r err n
+  let n ← rdU32 r err
+  let _ ← rdBytes r (1 * n) err
+  let n ← rdU32 r err
+  rdBools r err n
+  let _ ← rdBool r err
+  let _ ← rdBytes r 4 err
 
 def Transaction.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
