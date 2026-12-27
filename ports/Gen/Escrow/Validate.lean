@@ -24,14 +24,14 @@ namespace Gen.Escrow
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 144 bump.toUInt64
   -- check MakeOffer.offer.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a4) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a4) (sd + 64) (aerr AErr.constraintSeeds)
   storeU8 (sd + 104) 0 bump
   seedAt sd 3 (sd + 104) 1
   let signer ← stackAlloc 16
   signerAt signer sd 4
   let space := (8 + 113)
   -- check MakeOffer.offer.init
-  anchorInitAccountV1 a8 a0 a4 space progId signer
+  onSource Src.instructions_make_offer 13 (anchorInitAccountV1 a8 a0 a4 space progId signer)
   chkProgramAccount a4 progId acctOffer 0 false
   Offer.loadAcc a4 (ctx + 72)
   -- check MakeOffer.offer.mut
@@ -50,7 +50,7 @@ namespace Gen.Escrow
   let a8 ← loadU64 ctx 64
   -- check MakeOffer.vault.init
   ataCreate a6 a0 a5 a4 a1 a8 a7 0 0 0
-  chkIfaceTokenAccount a5
+  chkIfaceTokenAccount a5 1201
   -- check MakeOffer.vault.mut
   chkMut a5
   -- check MakeOffer.vault.rent_exempt
@@ -67,14 +67,14 @@ namespace Gen.Escrow
   let a1 ← loadU64 ctx 8
   let a7 ← loadU64 ctx 56
   -- check MakeOffer.token_mint_a.mint
-  chkMintTokenProgram a1 a7
+  unnamed (chkMintTokenProgram a1 a7)
 
 /-- `token_mint_b`: its constraints, in codegen order. -/
 @[noinline] def conMakeOffer_token_mint_b (ctx progId : Ptr) : SolanaM Unit := do
   let a2 ← loadU64 ctx 16
   let a7 ← loadU64 ctx 56
   -- check MakeOffer.token_mint_b.mint
-  chkMintTokenProgram a2 a7
+  unnamed (chkMintTokenProgram a2 a7)
 
 /-- `maker_token_account_a`: its constraints, in codegen order. -/
 @[noinline] def conMakeOffer_maker_token_account_a (ctx progId : Ptr) : SolanaM Unit := do
@@ -98,25 +98,33 @@ namespace Gen.Escrow
   let w := heapWalker
   walkInitCap w input walkCap
   -- maker: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check MakeOffer.maker.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.maker do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check MakeOffer.maker.signer-type
+    chkSigner a0
+    return a0
   -- token_mint_a: InterfaceAccount<Mint>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check MakeOffer.token_mint_a.interface-account
-  chkIfaceMint a1
+  let a1 ← onAccount Acct.token_mint_a do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check MakeOffer.token_mint_a.interface-account
+    chkIfaceMint a1 1201
+    return a1
   -- token_mint_b: InterfaceAccount<Mint>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check MakeOffer.token_mint_b.interface-account
-  chkIfaceMint a2
+  let a2 ← onAccount Acct.token_mint_b do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check MakeOffer.token_mint_b.interface-account
+    chkIfaceMint a2 1201
+    return a2
   -- maker_token_account_a: InterfaceAccount<TokenAccount>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check MakeOffer.maker_token_account_a.interface-account
-  chkIfaceTokenAccount a3
+  let a3 ← onAccount Acct.maker_token_account_a do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check MakeOffer.maker_token_account_a.interface-account
+    chkIfaceTokenAccount a3 1201
+    return a3
   -- offer: Account<Offer>
   let a4 ← nextAcc w
   storeU64 ctx 32 a4
@@ -124,31 +132,37 @@ namespace Gen.Escrow
   let a5 ← nextAcc w
   storeU64 ctx 40 a5
   -- associated_token_program: Program<AssociatedToken>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check MakeOffer.associated_token_program.program
-  chkProgram a6 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+  let a6 ← onAccount Acct.associated_token_program do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check MakeOffer.associated_token_program.program
+    chkProgram a6 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+    return a6
   -- token_program: Interface<TokenInterface>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check MakeOffer.token_program.interface
-  chkTokenInterface a7
+  let a7 ← onAccount Acct.token_program do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check MakeOffer.token_program.interface
+    chkTokenInterface a7
+    return a7
   -- system_program: Program<System>
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check MakeOffer.system_program.program
-  chkProgram a8 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conMakeOffer_offer ctx progId
-  conMakeOffer_vault ctx progId
-  conMakeOffer_maker ctx progId
-  conMakeOffer_token_mint_a ctx progId
-  conMakeOffer_token_mint_b ctx progId
-  conMakeOffer_maker_token_account_a ctx progId
+  let a8 ← onAccount Acct.system_program do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check MakeOffer.system_program.program
+    chkProgram a8 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a8
+  onAccount Acct.offer (conMakeOffer_offer ctx progId)
+  onAccount Acct.vault (conMakeOffer_vault ctx progId)
+  onAccount Acct.maker (conMakeOffer_maker ctx progId)
+  onAccount Acct.token_mint_a (conMakeOffer_token_mint_a ctx progId)
+  onAccount Acct.token_mint_b (conMakeOffer_token_mint_b ctx progId)
+  onAccount Acct.maker_token_account_a (conMakeOffer_maker_token_account_a ctx progId)
 
 /-- `MakeOffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitMakeOffer (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 32
-  if !(← anchorIsClosed a0) then Offer.exit a0 (ctx + 72)
+  if !(← anchorIsClosed a0) then onAccount Acct.offer (Offer.exit a0 (ctx + 72))
 
 /-- `taker_token_account_a`: its constraints, in codegen order. -/
 @[noinline] def conTakeOffer_taker_token_account_a (ctx progId : Ptr) : SolanaM Unit := do
@@ -161,7 +175,7 @@ namespace Gen.Escrow
   -- check TakeOffer.taker_token_account_a.init
   if ← isSystemKey (AccountView.ownerPtr a4) then
     ataCreate a9 a0 a4 a0 a2 a11 a10 0 0 0
-  chkIfaceTokenAccount a4
+  chkIfaceTokenAccount a4 1201
   -- check TakeOffer.taker_token_account_a.init-associated
   chkAssociatedInit a4 a0 a2 a10
   -- check TakeOffer.taker_token_account_a.mut
@@ -181,7 +195,7 @@ namespace Gen.Escrow
   -- check TakeOffer.maker_token_account_b.init
   if ← isSystemKey (AccountView.ownerPtr a6) then
     ataCreate a9 a0 a6 a1 a3 a11 a10 0 0 0
-  chkIfaceTokenAccount a6
+  chkIfaceTokenAccount a6 1201
   -- check TakeOffer.maker_token_account_b.init-associated
   chkAssociatedInit a6 a1 a3 a10
   -- check TakeOffer.maker_token_account_b.mut
@@ -230,7 +244,7 @@ namespace Gen.Escrow
   storeU8 (sd + 104) 0 ((← loadU64 ctx (96 + 40))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a7) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a7) (sd + 64) (aerr AErr.constraintSeeds)
   -- check TakeOffer.offer.mut
   chkMut a7
   -- check TakeOffer.offer.has_one:maker
@@ -258,64 +272,84 @@ namespace Gen.Escrow
   let w := heapWalker
   walkInitCap w input walkCap
   -- taker: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check TakeOffer.taker.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.taker do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check TakeOffer.taker.signer-type
+    chkSigner a0
+    return a0
   -- maker: SystemAccount
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check TakeOffer.maker.system-account
-  chkSystemAccount a1
+  let a1 ← onAccount Acct.maker do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check TakeOffer.maker.system-account
+    chkSystemAccount a1
+    return a1
   -- token_mint_a: InterfaceAccount<Mint>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check TakeOffer.token_mint_a.interface-account
-  chkIfaceMint a2
+  let a2 ← onAccount Acct.token_mint_a do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check TakeOffer.token_mint_a.interface-account
+    chkIfaceMint a2 1201
+    return a2
   -- token_mint_b: InterfaceAccount<Mint>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check TakeOffer.token_mint_b.interface-account
-  chkIfaceMint a3
+  let a3 ← onAccount Acct.token_mint_b do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check TakeOffer.token_mint_b.interface-account
+    chkIfaceMint a3 1201
+    return a3
   -- taker_token_account_a: InterfaceAccount<TokenAccount>
   let a4 ← nextAcc w
   storeU64 ctx 32 a4
   -- taker_token_account_b: InterfaceAccount<TokenAccount>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check TakeOffer.taker_token_account_b.interface-account
-  chkIfaceTokenAccount a5
+  let a5 ← onAccount Acct.taker_token_account_b do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check TakeOffer.taker_token_account_b.interface-account
+    chkIfaceTokenAccount a5 1201
+    return a5
   -- maker_token_account_b: InterfaceAccount<TokenAccount>
   let a6 ← nextAcc w
   storeU64 ctx 48 a6
   -- offer: Account<Offer>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check TakeOffer.offer.account
-  chkProgramAccount a7 progId acctOffer 0 true
-  Offer.loadAcc a7 (ctx + 96)
+  let a7 ← onAccount Acct.offer do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check TakeOffer.offer.account
+    chkProgramAccount a7 progId acctOffer 0 true
+    Offer.loadAcc a7 (ctx + 96)
+    return a7
   -- vault: InterfaceAccount<TokenAccount>
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check TakeOffer.vault.interface-account
-  chkIfaceTokenAccount a8
+  let a8 ← onAccount Acct.vault do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check TakeOffer.vault.interface-account
+    chkIfaceTokenAccount a8 1201
+    return a8
   -- associated_token_program: Program<AssociatedToken>
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
-  -- check TakeOffer.associated_token_program.program
-  chkProgram a9 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+  let a9 ← onAccount Acct.associated_token_program do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    -- check TakeOffer.associated_token_program.program
+    chkProgram a9 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+    return a9
   -- token_program: Interface<TokenInterface>
-  let a10 ← nextAcc w
-  storeU64 ctx 80 a10
-  -- check TakeOffer.token_program.interface
-  chkTokenInterface a10
+  let a10 ← onAccount Acct.token_program do
+    let a10 ← nextAcc w
+    storeU64 ctx 80 a10
+    -- check TakeOffer.token_program.interface
+    chkTokenInterface a10
+    return a10
   -- system_program: Program<System>
-  let a11 ← nextAcc w
-  storeU64 ctx 88 a11
-  -- check TakeOffer.system_program.program
-  chkProgram a11 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conTakeOffer_taker_token_account_a ctx progId
-  conTakeOffer_maker_token_account_b ctx progId
+  let a11 ← onAccount Acct.system_program do
+    let a11 ← nextAcc w
+    storeU64 ctx 88 a11
+    -- check TakeOffer.system_program.program
+    chkProgram a11 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a11
+  onAccount Acct.taker_token_account_a (conTakeOffer_taker_token_account_a ctx progId)
+  onAccount Acct.maker_token_account_b (conTakeOffer_maker_token_account_b ctx progId)
   let dups ← stackAlloc 40
   storeU64 dups 0 a4
   storeU64 dups 8 a5
@@ -323,16 +357,16 @@ namespace Gen.Escrow
   storeU64 dups 24 a7
   storeU64 dups 32 a8
   -- check TakeOffer.*.dup-mut
-  chkNoDupMutArr dups 5
-  conTakeOffer_taker ctx progId
-  conTakeOffer_maker ctx progId
-  conTakeOffer_taker_token_account_b ctx progId
-  conTakeOffer_offer ctx progId
-  conTakeOffer_vault ctx progId
+  onDuplicate (fun j => if j == 1 then Acct.taker_token_account_b else if j == 2 then Acct.maker_token_account_b else if j == 3 then Acct.offer else Acct.vault) (chkNoDupMutArr dups 5)
+  onAccount Acct.taker (conTakeOffer_taker ctx progId)
+  onAccount Acct.maker (conTakeOffer_maker ctx progId)
+  onAccount Acct.taker_token_account_b (conTakeOffer_taker_token_account_b ctx progId)
+  onAccount Acct.offer (conTakeOffer_offer ctx progId)
+  onAccount Acct.vault (conTakeOffer_vault ctx progId)
 
 /-- `TakeOffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitTakeOffer (ctx : Ptr) : SolanaM Unit := do
-  anchorClose (← loadU64 ctx 56) (← loadU64 ctx 8)
+  onAccount Acct.offer (anchorClose (← loadU64 ctx 56) (← loadU64 ctx 8))
 
 /-- `maker`: its constraints, in codegen order. -/
 @[noinline] def conRefundOffer_maker (ctx progId : Ptr) : SolanaM Unit := do
@@ -368,7 +402,7 @@ namespace Gen.Escrow
   storeU8 (sd + 104) 0 ((← loadU64 ctx (48 + 40))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a3) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a3) (sd + 64) (aerr AErr.constraintSeeds)
   -- check RefundOffer.offer.mut
   chkMut a3
   -- check RefundOffer.offer.has_one:maker
@@ -394,49 +428,61 @@ namespace Gen.Escrow
   let w := heapWalker
   walkInitCap w input walkCap
   -- maker: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check RefundOffer.maker.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.maker do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check RefundOffer.maker.signer-type
+    chkSigner a0
+    return a0
   -- token_mint_a: InterfaceAccount<Mint>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check RefundOffer.token_mint_a.interface-account
-  chkIfaceMint a1
+  let a1 ← onAccount Acct.token_mint_a do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check RefundOffer.token_mint_a.interface-account
+    chkIfaceMint a1 1201
+    return a1
   -- maker_token_account_a: InterfaceAccount<TokenAccount>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check RefundOffer.maker_token_account_a.interface-account
-  chkIfaceTokenAccount a2
+  let a2 ← onAccount Acct.maker_token_account_a do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check RefundOffer.maker_token_account_a.interface-account
+    chkIfaceTokenAccount a2 1201
+    return a2
   -- offer: Account<Offer>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check RefundOffer.offer.account
-  chkProgramAccount a3 progId acctOffer 0 true
-  Offer.loadAcc a3 (ctx + 48)
+  let a3 ← onAccount Acct.offer do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check RefundOffer.offer.account
+    chkProgramAccount a3 progId acctOffer 0 true
+    Offer.loadAcc a3 (ctx + 48)
+    return a3
   -- vault: InterfaceAccount<TokenAccount>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check RefundOffer.vault.interface-account
-  chkIfaceTokenAccount a4
+  let a4 ← onAccount Acct.vault do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check RefundOffer.vault.interface-account
+    chkIfaceTokenAccount a4 1201
+    return a4
   -- token_program: Interface<TokenInterface>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check RefundOffer.token_program.interface
-  chkTokenInterface a5
+  let a5 ← onAccount Acct.token_program do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check RefundOffer.token_program.interface
+    chkTokenInterface a5
+    return a5
   let dups ← stackAlloc 24
   storeU64 dups 0 a2
   storeU64 dups 8 a3
   storeU64 dups 16 a4
   -- check RefundOffer.*.dup-mut
-  chkNoDupMutArr dups 3
-  conRefundOffer_maker ctx progId
-  conRefundOffer_maker_token_account_a ctx progId
-  conRefundOffer_offer ctx progId
-  conRefundOffer_vault ctx progId
+  onDuplicate (fun j => if j == 1 then Acct.offer else Acct.vault) (chkNoDupMutArr dups 3)
+  onAccount Acct.maker (conRefundOffer_maker ctx progId)
+  onAccount Acct.maker_token_account_a (conRefundOffer_maker_token_account_a ctx progId)
+  onAccount Acct.offer (conRefundOffer_offer ctx progId)
+  onAccount Acct.vault (conRefundOffer_vault ctx progId)
 
 /-- `RefundOffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitRefundOffer (ctx : Ptr) : SolanaM Unit := do
-  anchorClose (← loadU64 ctx 24) (← loadU64 ctx 0)
+  onAccount Acct.offer (anchorClose (← loadU64 ctx 24) (← loadU64 ctx 0))
 
 end Gen.Escrow

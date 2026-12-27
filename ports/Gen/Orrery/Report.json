@@ -1573,11 +1573,11 @@
    },
    {
     "function": "conRedeem_provider_authority",
-    "first_statement": "requireA (\u2190 pubkeyEq (AccountView.keyPtr a6) (\u2190 loadU64 ctx (184 + 0))) AErr.constraintAddress"
+    "first_statement": "requireSameKey (AccountView.keyPtr a6) (\u2190 loadU64 ctx (184 + 0)) (aerr AErr.constraintAddress)"
    },
    {
     "function": "conRedeem_instructions",
-    "first_statement": "requireA (\u2190 keyIs (AccountView.keyPtr a8) 0x66d17b1817d5a706 0xc0c2fd5504d4da35 0xa57556218fc624c1 0x000000085fcbbadb) AErr.constraintAddress"
+    "first_statement": "requireKeyConst (AccountView.keyPtr a8) 0x66d17b1817d5a706 0xc0c2fd5504d4da35 0xa57556218fc624c1 0x000000085fcbbadb (aerr AErr.constraintAddress)"
    },
    {
     "function": "conRequestClose_config",

@@ -1,0 +1,235 @@
+{
+ "address": "7Ygt9ghxooFNu4aH8TbsNpvXVTZUxQx45Dm6dvYQHKYJ",
+ "metadata": {
+  "name": "anchor_vault",
+  "version": "0.1.0",
+  "spec": "0.1.0",
+  "description": "A small Anchor program used to test cross-program calls made with the Rust calling convention"
+ },
+ "instructions": [
+  {
+   "name": "initialize",
+   "docs": [
+    "Creates the vault's state account and its token account."
+   ],
+   "discriminator": [
+    175,
+    175,
+    109,
+    31,
+    13,
+    152,
+    155,
+    237
+   ],
+   "accounts": [
+    {
+     "name": "owner",
+     "writable": true,
+     "signer": true
+    },
+    {
+     "name": "mint"
+    },
+    {
+     "name": "vault",
+     "writable": true
+    },
+    {
+     "name": "vault_tokens",
+     "writable": true
+    },
+    {
+     "name": "token_program"
+    },
+    {
+     "name": "associated_token_program"
+    },
+    {
+     "name": "system_program"
+    }
+   ],
+   "args": []
+  },
+  {
+   "name": "deposit",
+   "docs": [
+    "Moves tokens from the owner into the vault. The owner signs."
+   ],
+   "discriminator": [
+    242,
+    35,
+    198,
+    137,
+    82,
+    225,
+    242,
+    182
+   ],
+   "accounts": [
+    {
+     "name": "owner",
+     "signer": true
+    },
+    {
+     "name": "mint"
+    },
+    {
+     "name": "vault",
+     "writable": true
+    },
+    {
+     "name": "vault_tokens",
+     "writable": true
+    },
+    {
+     "name": "owner_tokens",
+     "writable": true
+    },
+    {
+     "name": "token_program"
+    }
+   ],
+   "args": [
+    {
+     "name": "amount",
+     "type": "u64"
+    }
+   ]
+  },
+  {
+   "name": "withdraw",
+   "docs": [
+    "Moves tokens back out. The vault signs, with the seeds of its address."
+   ],
+   "discriminator": [
+    183,
+    18,
+    70,
+    156,
+    148,
+    109,
+    161,
+    34
+   ],
+   "accounts": [
+    {
+     "name": "owner",
+     "signer": true
+    },
+    {
+     "name": "mint"
+    },
+    {
+     "name": "vault",
+     "writable": true
+    },
+    {
+     "name": "vault_tokens",
+     "writable": true
+    },
+    {
+     "name": "owner_tokens",
+     "writable": true
+    },
+    {
+     "name": "token_program"
+    }
+   ],
+   "args": [
+    {
+     "name": "amount",
+     "type": "u64"
+    }
+   ]
+  }
+ ],
+ "accounts": [
+  {
+   "name": "Vault",
+   "discriminator": [
+    211,
+    8,
+    232,
+    43,
+    2,
+    152,
+    117,
+    119
+   ]
+  }
+ ],
+ "types": [
+  {
+   "name": "Vault",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "owner",
+      "type": "pubkey"
+     },
+     {
+      "name": "mint",
+      "type": "pubkey"
+     },
+     {
+      "name": "deposited",
+      "type": "u64"
+     },
+     {
+      "name": "bump",
+      "type": "u8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Moved",
+   "type": {
+    "fields": [
+     {
+      "name": "vault",
+      "type": "pubkey"
+     },
+     {
+      "name": "amount",
+      "type": "u64"
+     },
+     {
+      "name": "deposited",
+      "type": "u64"
+     }
+    ],
+    "kind": "struct"
+   }
+  }
+ ],
+ "events": [
+  {
+   "discriminator": [
+    114,
+    50,
+    71,
+    164,
+    81,
+    115,
+    48,
+    128
+   ],
+   "name": "Moved"
+  }
+ ],
+ "errors": [
+  {
+   "code": 6000,
+   "name": "Overflow",
+   "msg": "the deposit total would overflow"
+  },
+  {
+   "code": 6001,
+   "name": "TooMuch",
+   "msg": "the vault does not hold that much"
+  }
+ ]
+}

@@ -10,6 +10,7 @@ mod cfg;
 mod known;
 mod link;
 mod model;
+mod origins;
 mod v014;
 mod v12;
 
@@ -197,6 +198,21 @@ fn main() -> anyhow::Result<()> {
     m.missing_optionals = if m.accounts.values().any(|a| a.fields.iter().any(|f| f.optional)) { is_on("allow-missing-optionals") } else { Some(false) };
     m.overflow_checks = overflow_checks(&dir);
     m.logs = msg_formats(&dir.join("src"));
+    if parser != "0.14" {
+        // 0.14 logs an error's message alone
+        let origins = origins::of(&dir, workspace_root(&std::fs::canonicalize(&dir)?), &m.features)?;
+        (m.files, m.program_origin) = (origins.files, origins.program);
+        for (name, at) in origins.accounts {
+            if let Some(a) = m.accounts.get_mut(&name) {
+                a.origin = Some(at);
+            }
+        }
+        for (name, throws) in origins.fns {
+            if let Some(f) = m.fns.get_mut(&name) {
+                f.throws = throws;
+            }
+        }
+    }
     let json = serde_json::to_string_pretty(&m)?;
     match opt("-o") {
         Some(o) => std::fs::write(o, json)?,

@@ -10,12 +10,12 @@ a hole instead: a function to write by hand in `Holes.lean`, which returns `fals
 ## Constructs
 
 Each has a small program in `gen/cases`, built with Anchor and translated. `scripts/gen-cases.sh` sends both the same
-transactions and compares the results, the accounts, the events and the return data: 68 programs, 4,062 transactions,
+transactions and compares the results, the accounts, the events, the return data and the lines logged of an error: 69 programs, 4,075 transactions,
 no difference. 6 other programs hold what the generator must refuse.
 
 It then changes a transaction that Anchor accepts, for each instruction and each set of accounts, without knowing the program:
 each account (not signing, read-only, another one, elsewhere, another owner, less rent, fewer bytes) and each byte of the
-accounts and of the arguments. That makes 100,932 more transactions, with one known difference: where a length is so large
+accounts and of the arguments. That makes 101,634 more transactions, with one known difference: where a length is so large
 that Rust runs out of heap, the port says that the data is not valid (`rust-heap`, in the [phase-2 report](phase2/REPORT.md)).
 
 | Construct | Translated | Refused |

@@ -80,6 +80,10 @@
           "ty": "u16"
         }
       ],
+      "origin": {
+        "file": "programs/token-swap/src/instructions/create_amm.rs",
+        "line": 14
+      },
       "fields": [
         {
           "name": "amm",
@@ -163,6 +167,10 @@
     },
     "CreatePool": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/token-swap/src/instructions/create_pool.rs",
+        "line": 21
+      },
       "fields": [
         {
           "name": "amm",
@@ -421,6 +429,10 @@
     },
     "DepositLiquidity": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/token-swap/src/instructions/deposit_liquidity.rs",
+        "line": 135
+      },
       "fields": [
         {
           "name": "pool",
@@ -671,6 +683,10 @@
     },
     "SwapExactTokensForTokens": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/token-swap/src/instructions/swap_exact_tokens_for_tokens.rs",
+        "line": 143
+      },
       "fields": [
         {
           "name": "amm",
@@ -910,6 +926,10 @@
     },
     "WithdrawLiquidity": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/token-swap/src/instructions/withdraw_liquidity.rs",
+        "line": 78
+      },
       "fields": [
         {
           "name": "amm",
@@ -1408,6 +1428,18 @@
     "swap_example",
     "withdraw_liquidity"
   ],
+  "files": [
+    "programs/token-swap/src/instructions/create_amm.rs",
+    "programs/token-swap/src/instructions/create_pool.rs",
+    "programs/token-swap/src/instructions/deposit_liquidity.rs",
+    "programs/token-swap/src/instructions/swap_exact_tokens_for_tokens.rs",
+    "programs/token-swap/src/instructions/withdraw_liquidity.rs",
+    "programs/token-swap/src/lib.rs"
+  ],
+  "program_origin": {
+    "file": "programs/token-swap/src/lib.rs",
+    "line": 11
+  },
   "logs": [
     "Traded {} tokens ({} after fees) for {}"
   ]

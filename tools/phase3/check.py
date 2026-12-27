@@ -66,13 +66,17 @@ def differential(t0):
     return replay(t0) if CFG["oracle"] == "replay" else scenario(t0)
 
 
+# the lines a failure logs (workspaces made before the ports wrote them do not ask for it)
+ERRORS = ["--errors", CFG["errors"]] if "errors" in CFG else []
+
+
 def scenario(t0):
     name = CFG["oracle"].split(":")[1]
     bad, report = 0, []
     for rent in ("default", "mainnet"):
         out = os.path.join(WS, f"run-{rent}.json")
         d = sh([os.path.join(WS, "bin", "s2l-diff"), name, CFG["original"], ELF, "--rent", rent, "--variants-all", "--json", out]
-               + (["--strict-logs"] if CFG.get("strict_logs") else []), WS)
+               + (["--strict-logs"] if CFG.get("strict_logs") else []) + ERRORS, WS)
         if not os.path.exists(out):
             print(d.stdout[-2000:], d.stderr[-2000:])
             return log("differential", False, "the harness did not run", t0)
@@ -120,7 +124,7 @@ def show_gaps(explained, what, n=10):
 
 def replay(t0):
     out = os.path.join(WS, "run-replay.json")
-    d = sh([os.path.join(WS, "bin", "s2l-replay")] + CFG["replay_args"] + ["--b", ELF, "--variants-all", "--json", out], WS)
+    d = sh([os.path.join(WS, "bin", "s2l-replay")] + CFG["replay_args"] + ["--b", ELF, "--variants-all", "--json", out] + ERRORS, WS)
     if not os.path.exists(out):
         print(d.stdout[-2000:], d.stderr[-2000:])
         return log("differential", False, "the harness did not run", t0)

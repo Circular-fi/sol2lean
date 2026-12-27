@@ -58,6 +58,73 @@ abbrev errBallotTalliesNotMaxLength : UInt32 := 6014
 abbrev errInvalidProposal : UInt32 := 6015
 abbrev errSnapshotSlotNotReached : UInt32 := 6016
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+  (6000, "OperatorNotWhitelisted", "Operator not whitelisted"),
+  (6001, "OperatorHasVoted", "Operator has voted"),
+  (6002, "OperatorHasNotVoted", "Operator has not voted"),
+  (6003, "VotingExpired", "Voting has expired"),
+  (6004, "VotingNotExpired", "Voting not expired"),
+  (6005, "ConsensusReached", "Consensus has reached"),
+  (6006, "ConsensusNotReached", "Consensus not reached"),
+  (6007, "InvalidBallot", "Invalid ballot"),
+  (6008, "InvalidMerkleInputs", "Invalid merkle inputs"),
+  (6009, "InvalidMerkleProof", "Invalid merkle proof"),
+  (6010, "VecFull", "Vector size exceeded"),
+  (6011, "OverlappingWhitelistEntries", "Overlapping operators in add and remove lists"),
+  (6012, "InvalidBallotIndex", "Invalid ballot index"),
+  (6013, "InvalidSnapshotSlot", "Snapshot slot must be greater than current slot"),
+  (6014, "BallotTalliesNotMaxLength", "Ballot tallies not at max length"),
+  (6015, "InvalidProposal", "Invalid proposal"),
+  (6016, "SnapshotSlotNotReached", "Current slot must be greater than snapshot slot")]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "payer",
+  "authority",
+  "program_config",
+  "system_program",
+  "proposal",
+  "ballot_box",
+  "operator",
+  "tie_breaker_admin",
+  "consensus_result",
+  "merkle_proof",
+  "meta_merkle_proof",
+  "from",
+  "to",
+  "base",
+  "program",
+  "buffer",
+  "idl",
+  "account",
+  "sol_destination"]
+abbrev Acct.payer : UInt64 := 0
+abbrev Acct.authority : UInt64 := 1
+abbrev Acct.program_config : UInt64 := 2
+abbrev Acct.system_program : UInt64 := 3
+abbrev Acct.proposal : UInt64 := 4
+abbrev Acct.ballot_box : UInt64 := 5
+abbrev Acct.operator : UInt64 := 6
+abbrev Acct.tie_breaker_admin : UInt64 := 7
+abbrev Acct.consensus_result : UInt64 := 8
+abbrev Acct.merkle_proof : UInt64 := 9
+abbrev Acct.meta_merkle_proof : UInt64 := 10
+abbrev Acct.from : UInt64 := 11
+abbrev Acct.to : UInt64 := 12
+abbrev Acct.base : UInt64 := 13
+abbrev Acct.program : UInt64 := 14
+abbrev Acct.buffer : UInt64 := 15
+abbrev Acct.idl : UInt64 := 16
+abbrev Acct.account : UInt64 := 17
+abbrev Acct.sol_destination : UInt64 := 18
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+]
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256
@@ -70,10 +137,12 @@ abbrev heapUser : Ptr := heapBase + 0x6000
 
 /-! ### Borsh layouts (decoded as cell records) -/
 
-/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. -/
+/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. A panic when the
+    area (8 KiB for the whole instruction) is full: Anchor's heap may still have room there. -/
 @[noinline] def detachCell (cell n : Ptr) : SolanaM Unit := do
   let top ← loadU64 heapDetachTop 0
   let dst := if top == 0 then heapDetach else top
+  if n > heapUser - dst then rustPanic
   memcpy dst (← loadU64 cell 0) n
   storeU64 cell 0 dst
   storeU64 heapDetachTop 0 (dst + ((n + 7) &&& 0xfffffffffffffff8))
@@ -148,7 +217,8 @@ abbrev BallotTally.cells : UInt64 := 32
 /-- Point every borrowed field of a `BallotTally` record at a private copy (Anchor works on a
     deserialized copy: call it before a CPI that may rewrite the account). -/
 @[noinline] def BallotTally.detach (rec : Ptr) : SolanaM Unit := do
-  pure ()
+  detachCell (rec + 8) 32
+  detachCell (rec + 16) 32
 
 /-- `BallotBox`: [0] bump, [8] epoch, [16] slot_created, [24] slot_consensus_reached, [32] min_consensus_threshold_bps, [40] winning_ballot, [56] operator_votes, [80] ballot_tallies, [104] vote_expiry_timestamp, [112] snapshot_slot, [120] voter_list, [144] tie_breaker_consensus (152 bytes). -/
 abbrev BallotBox.f_bump : UInt64 := 0
@@ -228,6 +298,8 @@ decreasing_by exact fuel_dec h
 /-- Point every borrowed field of a `BallotBox` record at a private copy (Anchor works on a
     deserialized copy: call it before a CPI that may rewrite the account). -/
 @[noinline] def BallotBox.detach (rec : Ptr) : SolanaM Unit := do
+  detachCell (rec + 40) 32
+  detachCell (rec + 48) 32
   detachCell (rec + 56) (← loadU64 rec 72)
   detachCell (rec + 80) (← loadU64 rec 96)
   detachCell (rec + 120) (← loadU64 rec 136)
@@ -327,7 +399,8 @@ decreasing_by exact fuel_dec h
 /-- Point every borrowed field of a `ConsensusResult` record at a private copy (Anchor works on a
     deserialized copy: call it before a CPI that may rewrite the account). -/
 @[noinline] def ConsensusResult.detach (rec : Ptr) : SolanaM Unit := do
-  pure ()
+  detachCell (rec + 8) 32
+  detachCell (rec + 16) 32
 
 /-- Decode the account's body (after the discriminator) into a `ConsensusResult` record. -/
 @[noinline] def ConsensusResult.loadAcc (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
@@ -434,6 +507,8 @@ decreasing_by exact fuel_dec h
     deserialized copy: call it before a CPI that may rewrite the account). -/
 @[noinline] def ProgramConfig.detach (rec : Ptr) : SolanaM Unit := do
   detachCell (rec + 0) 32
+  if (← loadU64 rec 8) == 1 then
+    detachCell (rec + 16) 32
   detachCell (rec + 24) (← loadU64 rec 40)
   detachCell (rec + 56) 32
   detachCell (rec + 72) 32
@@ -562,6 +637,9 @@ abbrev MetaMerkleProof.cells : UInt64 := 80
 @[noinline] def MetaMerkleProof.detach (rec : Ptr) : SolanaM Unit := do
   detachCell (rec + 0) 32
   detachCell (rec + 8) 32
+  detachCell (rec + 16) 32
+  detachCell (rec + 24) 32
+  detachCell (rec + 32) 32
   detachCell (rec + 48) (← loadU64 rec 64)
 
 /-- Decode the account's body (after the discriminator) into a `MetaMerkleProof` record. -/

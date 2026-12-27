@@ -18,14 +18,14 @@ namespace Gen.TokenSwap
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 72 bump.toUInt64
   -- check CreateAmm.amm.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 32) (aerr AErr.constraintSeeds)
   storeU8 (sd + 72) 0 bump
   seedAt sd 1 (sd + 72) 1
   let signer ← stackAlloc 16
   signerAt signer sd 2
   let space := (((8 + 32) + 32) + 2)
   -- check CreateAmm.amm.init
-  anchorInitAccountV1 a3 a2 a0 space progId signer
+  onSource Src.instructions_create_amm 14 (anchorInitAccountV1 a3 a2 a0 space progId signer)
   chkProgramAccount a0 progId acctAmm 0 false
   Amm.loadAcc a0 (ctx + 32)
   -- check CreateAmm.amm.mut
@@ -54,25 +54,31 @@ namespace Gen.TokenSwap
   let a0 ← nextAcc w
   storeU64 ctx 0 a0
   -- admin: AccountInfo
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
+  let a1 ← onAccount Acct.admin do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
   -- payer: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check CreateAmm.payer.signer-type
-  chkSigner a2
+  let a2 ← onAccount Acct.payer do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check CreateAmm.payer.signer-type
+    chkSigner a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check CreateAmm.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conCreateAmm_amm ctx progId
-  conCreateAmm_payer ctx progId
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check CreateAmm.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
+  onAccount Acct.amm (conCreateAmm_amm ctx progId)
+  onAccount Acct.payer (conCreateAmm_payer ctx progId)
 
 /-- `CreateAmm::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateAmm (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then Amm.exit a0 (ctx + 32)
+  if !(← anchorIsClosed a0) then onAccount Acct.amm (Amm.exit a0 (ctx + 32))
 
 /-- `pool`: its constraints, in codegen order. -/
 @[noinline] def conCreatePool_pool (ctx progId : Ptr) : SolanaM Unit := do
@@ -89,14 +95,14 @@ namespace Gen.TokenSwap
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 152 bump.toUInt64
   -- check CreatePool.pool.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 64) (aerr AErr.constraintSeeds)
   storeU8 (sd + 104) 0 bump
   seedAt sd 3 (sd + 104) 1
   let signer ← stackAlloc 16
   signerAt signer sd 4
   let space := (((8 + 32) + 32) + 32)
   -- check CreatePool.pool.init
-  anchorInitAccountV1 a11 a8 a1 space progId signer
+  onSource Src.instructions_create_pool 21 (anchorInitAccountV1 a11 a8 a1 space progId signer)
   chkProgramAccount a1 progId acctPool 0 false
   Pool.loadAcc a1 (ctx + 120)
   -- check CreatePool.pool.mut
@@ -125,13 +131,13 @@ namespace Gen.TokenSwap
   let bump ← findPda sd 4 progId (sd + 80)
   storeU64 ctx 168 bump.toUInt64
   -- check CreatePool.mint_liquidity.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a3) (sd + 80)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a3) (sd + 80) (aerr AErr.constraintSeeds)
   storeU8 (sd + 120) 0 bump
   seedAt sd 4 (sd + 120) 1
   let signer ← stackAlloc 16
   signerAt signer sd 5
   -- check CreatePool.mint_liquidity.init
-  anchorInitAccountV1 a11 a8 a3 82 (AccountView.keyPtr a9) signer
+  onSource Src.instructions_create_pool 21 (anchorInitAccountV1 a11 a8 a3 82 (AccountView.keyPtr a9) signer)
   tokInitializeMint2 a9 a3 (6).toUInt8 (AccountView.keyPtr a2) 0
   chkSplMint a3
   -- check CreatePool.mint_liquidity.mut
@@ -181,7 +187,7 @@ namespace Gen.TokenSwap
   seedAt sd 0 (← loadU64 ctx (96 + 0)) 32
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 144 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `pool_authority`: its constraints, in codegen order. -/
 @[noinline] def conCreatePool_pool_authority (ctx progId : Ptr) : SolanaM Unit := do
@@ -200,7 +206,7 @@ namespace Gen.TokenSwap
   seedAt sd 3 lit0 9
   let bump ← findPda sd 4 progId (sd + 80)
   storeU64 ctx 160 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 80)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 80) (aerr AErr.constraintSeeds)
 
 /-- `payer`: its constraints, in codegen order. -/
 @[noinline] def conCreatePool_payer (ctx progId : Ptr) : SolanaM Unit := do
@@ -213,30 +219,38 @@ namespace Gen.TokenSwap
   let w := heapWalker
   walkInitCap w input walkCap
   -- amm: Account<Amm>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check CreatePool.amm.account
-  chkProgramAccount a0 progId acctAmm 0 true
-  Amm.loadAcc a0 (ctx + 96)
+  let a0 ← onAccount Acct.amm do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check CreatePool.amm.account
+    chkProgramAccount a0 progId acctAmm 0 true
+    Amm.loadAcc a0 (ctx + 96)
+    return a0
   -- pool: Account<Pool>
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
   -- pool_authority: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
+  let a2 ← onAccount Acct.pool_authority do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
   -- mint_liquidity: Account<Mint>
   let a3 ← nextAcc w
   storeU64 ctx 24 a3
   -- mint_a: Account<Mint>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check CreatePool.mint_a.spl-mint
-  chkSplMint a4
+  let a4 ← onAccount Acct.mint_a do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check CreatePool.mint_a.spl-mint
+    chkSplMint a4
+    return a4
   -- mint_b: Account<Mint>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check CreatePool.mint_b.spl-mint
-  chkSplMint a5
+  let a5 ← onAccount Acct.mint_b do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check CreatePool.mint_b.spl-mint
+    chkSplMint a5
+    return a5
   -- pool_account_a: Account<TokenAccount>
   let a6 ← nextAcc w
   storeU64 ctx 48 a6
@@ -244,37 +258,45 @@ namespace Gen.TokenSwap
   let a7 ← nextAcc w
   storeU64 ctx 56 a7
   -- payer: Signer
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check CreatePool.payer.signer-type
-  chkSigner a8
+  let a8 ← onAccount Acct.payer do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check CreatePool.payer.signer-type
+    chkSigner a8
+    return a8
   -- token_program: Program<Token>
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
-  -- check CreatePool.token_program.program
-  chkProgram a9 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+  let a9 ← onAccount Acct.token_program do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    -- check CreatePool.token_program.program
+    chkProgram a9 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a9
   -- associated_token_program: Program<AssociatedToken>
-  let a10 ← nextAcc w
-  storeU64 ctx 80 a10
-  -- check CreatePool.associated_token_program.program
-  chkProgram a10 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+  let a10 ← onAccount Acct.associated_token_program do
+    let a10 ← nextAcc w
+    storeU64 ctx 80 a10
+    -- check CreatePool.associated_token_program.program
+    chkProgram a10 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+    return a10
   -- system_program: Program<System>
-  let a11 ← nextAcc w
-  storeU64 ctx 88 a11
-  -- check CreatePool.system_program.program
-  chkProgram a11 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conCreatePool_pool ctx progId
-  conCreatePool_mint_liquidity ctx progId
-  conCreatePool_pool_account_a ctx progId
-  conCreatePool_pool_account_b ctx progId
-  conCreatePool_amm ctx progId
-  conCreatePool_pool_authority ctx progId
-  conCreatePool_payer ctx progId
+  let a11 ← onAccount Acct.system_program do
+    let a11 ← nextAcc w
+    storeU64 ctx 88 a11
+    -- check CreatePool.system_program.program
+    chkProgram a11 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a11
+  onAccount Acct.pool (conCreatePool_pool ctx progId)
+  onAccount Acct.mint_liquidity (conCreatePool_mint_liquidity ctx progId)
+  onAccount Acct.pool_account_a (conCreatePool_pool_account_a ctx progId)
+  onAccount Acct.pool_account_b (conCreatePool_pool_account_b ctx progId)
+  onAccount Acct.amm (conCreatePool_amm ctx progId)
+  onAccount Acct.pool_authority (conCreatePool_pool_authority ctx progId)
+  onAccount Acct.payer (conCreatePool_payer ctx progId)
 
 /-- `CreatePool::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreatePool (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Pool.exit a0 (ctx + 120)
+  if !(← anchorIsClosed a0) then onAccount Acct.pool (Pool.exit a0 (ctx + 120))
 
 /-- `depositor_account_liquidity`: its constraints, in codegen order. -/
 @[noinline] def conDepositLiquidity_depositor_account_liquidity (ctx progId : Ptr) : SolanaM Unit := do
@@ -308,7 +330,7 @@ namespace Gen.TokenSwap
   seedAt sd 2 (← loadU64 ctx (120 + 16)) 32
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 160 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 64) (aerr AErr.constraintSeeds)
   -- check DepositLiquidity.pool.has_one:mint_a
   chkHasOne (← loadU64 ctx (120 + 8)) a4
   -- check DepositLiquidity.pool.has_one:mint_b
@@ -330,7 +352,7 @@ namespace Gen.TokenSwap
   seedAt sd 3 lit0 9
   let bump ← findPda sd 4 progId (sd + 80)
   storeU64 ctx 168 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 80)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 80) (aerr AErr.constraintSeeds)
 
 /-- `mint_liquidity`: its constraints, in codegen order. -/
 @[noinline] def conDepositLiquidity_mint_liquidity (ctx progId : Ptr) : SolanaM Unit := do
@@ -348,7 +370,7 @@ namespace Gen.TokenSwap
   seedAt sd 3 lit0 9
   let bump ← findPda sd 4 progId (sd + 80)
   storeU64 ctx 176 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a3) (sd + 80)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a3) (sd + 80) (aerr AErr.constraintSeeds)
   -- check DepositLiquidity.mint_liquidity.mut
   chkMut a3
 
@@ -408,78 +430,106 @@ namespace Gen.TokenSwap
   let w := heapWalker
   walkInitCap w input walkCap
   -- pool: Account<Pool>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check DepositLiquidity.pool.account
-  chkProgramAccount a0 progId acctPool 0 true
-  Pool.loadAcc a0 (ctx + 120)
+  let a0 ← onAccount Acct.pool do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check DepositLiquidity.pool.account
+    chkProgramAccount a0 progId acctPool 0 true
+    Pool.loadAcc a0 (ctx + 120)
+    return a0
   -- pool_authority: AccountInfo
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
+  let a1 ← onAccount Acct.pool_authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
   -- depositor: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check DepositLiquidity.depositor.signer-type
-  chkSigner a2
+  let a2 ← onAccount Acct.depositor do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check DepositLiquidity.depositor.signer-type
+    chkSigner a2
+    return a2
   -- mint_liquidity: Account<Mint>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check DepositLiquidity.mint_liquidity.spl-mint
-  chkSplMint a3
+  let a3 ← onAccount Acct.mint_liquidity do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check DepositLiquidity.mint_liquidity.spl-mint
+    chkSplMint a3
+    return a3
   -- mint_a: Account<Mint>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check DepositLiquidity.mint_a.spl-mint
-  chkSplMint a4
+  let a4 ← onAccount Acct.mint_a do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check DepositLiquidity.mint_a.spl-mint
+    chkSplMint a4
+    return a4
   -- mint_b: Account<Mint>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check DepositLiquidity.mint_b.spl-mint
-  chkSplMint a5
+  let a5 ← onAccount Acct.mint_b do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check DepositLiquidity.mint_b.spl-mint
+    chkSplMint a5
+    return a5
   -- pool_account_a: Account<TokenAccount>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check DepositLiquidity.pool_account_a.spl-token-account
-  chkSplTokenAccount a6
+  let a6 ← onAccount Acct.pool_account_a do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check DepositLiquidity.pool_account_a.spl-token-account
+    chkSplTokenAccount a6
+    return a6
   -- pool_account_b: Account<TokenAccount>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check DepositLiquidity.pool_account_b.spl-token-account
-  chkSplTokenAccount a7
+  let a7 ← onAccount Acct.pool_account_b do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check DepositLiquidity.pool_account_b.spl-token-account
+    chkSplTokenAccount a7
+    return a7
   -- depositor_account_liquidity: Account<TokenAccount>
   let a8 ← nextAcc w
   storeU64 ctx 64 a8
   -- depositor_account_a: Account<TokenAccount>
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
-  -- check DepositLiquidity.depositor_account_a.spl-token-account
-  chkSplTokenAccount a9
+  let a9 ← onAccount Acct.depositor_account_a do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    -- check DepositLiquidity.depositor_account_a.spl-token-account
+    chkSplTokenAccount a9
+    return a9
   -- depositor_account_b: Account<TokenAccount>
-  let a10 ← nextAcc w
-  storeU64 ctx 80 a10
-  -- check DepositLiquidity.depositor_account_b.spl-token-account
-  chkSplTokenAccount a10
+  let a10 ← onAccount Acct.depositor_account_b do
+    let a10 ← nextAcc w
+    storeU64 ctx 80 a10
+    -- check DepositLiquidity.depositor_account_b.spl-token-account
+    chkSplTokenAccount a10
+    return a10
   -- payer: Signer
-  let a11 ← nextAcc w
-  storeU64 ctx 88 a11
-  -- check DepositLiquidity.payer.signer-type
-  chkSigner a11
+  let a11 ← onAccount Acct.payer do
+    let a11 ← nextAcc w
+    storeU64 ctx 88 a11
+    -- check DepositLiquidity.payer.signer-type
+    chkSigner a11
+    return a11
   -- token_program: Program<Token>
-  let a12 ← nextAcc w
-  storeU64 ctx 96 a12
-  -- check DepositLiquidity.token_program.program
-  chkProgram a12 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+  let a12 ← onAccount Acct.token_program do
+    let a12 ← nextAcc w
+    storeU64 ctx 96 a12
+    -- check DepositLiquidity.token_program.program
+    chkProgram a12 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a12
   -- associated_token_program: Program<AssociatedToken>
-  let a13 ← nextAcc w
-  storeU64 ctx 104 a13
-  -- check DepositLiquidity.associated_token_program.program
-  chkProgram a13 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+  let a13 ← onAccount Acct.associated_token_program do
+    let a13 ← nextAcc w
+    storeU64 ctx 104 a13
+    -- check DepositLiquidity.associated_token_program.program
+    chkProgram a13 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+    return a13
   -- system_program: Program<System>
-  let a14 ← nextAcc w
-  storeU64 ctx 112 a14
-  -- check DepositLiquidity.system_program.program
-  chkProgram a14 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conDepositLiquidity_depositor_account_liquidity ctx progId
+  let a14 ← onAccount Acct.system_program do
+    let a14 ← nextAcc w
+    storeU64 ctx 112 a14
+    -- check DepositLiquidity.system_program.program
+    chkProgram a14 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a14
+  onAccount Acct.depositor_account_liquidity (conDepositLiquidity_depositor_account_liquidity ctx progId)
   let dups ← stackAlloc 48
   storeU64 dups 0 a3
   storeU64 dups 8 a6
@@ -488,15 +538,15 @@ namespace Gen.TokenSwap
   storeU64 dups 32 a9
   storeU64 dups 40 a10
   -- check DepositLiquidity.*.dup-mut
-  chkNoDupMutArr dups 6
-  conDepositLiquidity_pool ctx progId
-  conDepositLiquidity_pool_authority ctx progId
-  conDepositLiquidity_mint_liquidity ctx progId
-  conDepositLiquidity_pool_account_a ctx progId
-  conDepositLiquidity_pool_account_b ctx progId
-  conDepositLiquidity_depositor_account_a ctx progId
-  conDepositLiquidity_depositor_account_b ctx progId
-  conDepositLiquidity_payer ctx progId
+  onDuplicate (fun j => if j == 1 then Acct.pool_account_a else if j == 2 then Acct.pool_account_b else if j == 3 then Acct.depositor_account_liquidity else if j == 4 then Acct.depositor_account_a else Acct.depositor_account_b) (chkNoDupMutArr dups 6)
+  onAccount Acct.pool (conDepositLiquidity_pool ctx progId)
+  onAccount Acct.pool_authority (conDepositLiquidity_pool_authority ctx progId)
+  onAccount Acct.mint_liquidity (conDepositLiquidity_mint_liquidity ctx progId)
+  onAccount Acct.pool_account_a (conDepositLiquidity_pool_account_a ctx progId)
+  onAccount Acct.pool_account_b (conDepositLiquidity_pool_account_b ctx progId)
+  onAccount Acct.depositor_account_a (conDepositLiquidity_depositor_account_a ctx progId)
+  onAccount Acct.depositor_account_b (conDepositLiquidity_depositor_account_b ctx progId)
+  onAccount Acct.payer (conDepositLiquidity_payer ctx progId)
 
 /-- `DepositLiquidity::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitDepositLiquidity (ctx : Ptr) : SolanaM Unit := do
@@ -550,7 +600,7 @@ namespace Gen.TokenSwap
   seedAt sd 0 (← loadU64 ctx (128 + 0)) 32
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 184 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `pool`: its constraints, in codegen order. -/
 @[noinline] def conWithdrawLiquidity_pool (ctx progId : Ptr) : SolanaM Unit := do
@@ -564,7 +614,7 @@ namespace Gen.TokenSwap
   seedAt sd 2 (← loadU64 ctx (152 + 16)) 32
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 192 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 64) (aerr AErr.constraintSeeds)
   -- check WithdrawLiquidity.pool.has_one:mint_a
   chkHasOne (← loadU64 ctx (152 + 8)) a5
   -- check WithdrawLiquidity.pool.has_one:mint_b
@@ -586,7 +636,7 @@ namespace Gen.TokenSwap
   seedAt sd 3 lit0 9
   let bump ← findPda sd 4 progId (sd + 80)
   storeU64 ctx 200 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 80)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 80) (aerr AErr.constraintSeeds)
 
 /-- `mint_liquidity`: its constraints, in codegen order. -/
 @[noinline] def conWithdrawLiquidity_mint_liquidity (ctx progId : Ptr) : SolanaM Unit := do
@@ -604,7 +654,7 @@ namespace Gen.TokenSwap
   seedAt sd 3 lit0 9
   let bump ← findPda sd 4 progId (sd + 80)
   storeU64 ctx 208 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a4) (sd + 80)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a4) (sd + 80) (aerr AErr.constraintSeeds)
   -- check WithdrawLiquidity.mint_liquidity.mut
   chkMut a4
 
@@ -665,55 +715,75 @@ namespace Gen.TokenSwap
   let w := heapWalker
   walkInitCap w input walkCap
   -- amm: Account<Amm>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check WithdrawLiquidity.amm.account
-  chkProgramAccount a0 progId acctAmm 0 true
-  Amm.loadAcc a0 (ctx + 128)
+  let a0 ← onAccount Acct.amm do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check WithdrawLiquidity.amm.account
+    chkProgramAccount a0 progId acctAmm 0 true
+    Amm.loadAcc a0 (ctx + 128)
+    return a0
   -- pool: Account<Pool>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check WithdrawLiquidity.pool.account
-  chkProgramAccount a1 progId acctPool 0 true
-  Pool.loadAcc a1 (ctx + 152)
+  let a1 ← onAccount Acct.pool do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check WithdrawLiquidity.pool.account
+    chkProgramAccount a1 progId acctPool 0 true
+    Pool.loadAcc a1 (ctx + 152)
+    return a1
   -- pool_authority: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
+  let a2 ← onAccount Acct.pool_authority do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
   -- depositor: Signer
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check WithdrawLiquidity.depositor.signer-type
-  chkSigner a3
+  let a3 ← onAccount Acct.depositor do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check WithdrawLiquidity.depositor.signer-type
+    chkSigner a3
+    return a3
   -- mint_liquidity: Account<Mint>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check WithdrawLiquidity.mint_liquidity.spl-mint
-  chkSplMint a4
+  let a4 ← onAccount Acct.mint_liquidity do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check WithdrawLiquidity.mint_liquidity.spl-mint
+    chkSplMint a4
+    return a4
   -- mint_a: Account<Mint>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check WithdrawLiquidity.mint_a.spl-mint
-  chkSplMint a5
+  let a5 ← onAccount Acct.mint_a do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check WithdrawLiquidity.mint_a.spl-mint
+    chkSplMint a5
+    return a5
   -- mint_b: Account<Mint>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check WithdrawLiquidity.mint_b.spl-mint
-  chkSplMint a6
+  let a6 ← onAccount Acct.mint_b do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check WithdrawLiquidity.mint_b.spl-mint
+    chkSplMint a6
+    return a6
   -- pool_account_a: Account<TokenAccount>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check WithdrawLiquidity.pool_account_a.spl-token-account
-  chkSplTokenAccount a7
+  let a7 ← onAccount Acct.pool_account_a do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check WithdrawLiquidity.pool_account_a.spl-token-account
+    chkSplTokenAccount a7
+    return a7
   -- pool_account_b: Account<TokenAccount>
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check WithdrawLiquidity.pool_account_b.spl-token-account
-  chkSplTokenAccount a8
+  let a8 ← onAccount Acct.pool_account_b do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check WithdrawLiquidity.pool_account_b.spl-token-account
+    chkSplTokenAccount a8
+    return a8
   -- depositor_account_liquidity: Account<TokenAccount>
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
-  -- check WithdrawLiquidity.depositor_account_liquidity.spl-token-account
-  chkSplTokenAccount a9
+  let a9 ← onAccount Acct.depositor_account_liquidity do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    -- check WithdrawLiquidity.depositor_account_liquidity.spl-token-account
+    chkSplTokenAccount a9
+    return a9
   -- depositor_account_a: Account<TokenAccount>
   let a10 ← nextAcc w
   storeU64 ctx 80 a10
@@ -721,27 +791,35 @@ namespace Gen.TokenSwap
   let a11 ← nextAcc w
   storeU64 ctx 88 a11
   -- payer: Signer
-  let a12 ← nextAcc w
-  storeU64 ctx 96 a12
-  -- check WithdrawLiquidity.payer.signer-type
-  chkSigner a12
+  let a12 ← onAccount Acct.payer do
+    let a12 ← nextAcc w
+    storeU64 ctx 96 a12
+    -- check WithdrawLiquidity.payer.signer-type
+    chkSigner a12
+    return a12
   -- token_program: Program<Token>
-  let a13 ← nextAcc w
-  storeU64 ctx 104 a13
-  -- check WithdrawLiquidity.token_program.program
-  chkProgram a13 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+  let a13 ← onAccount Acct.token_program do
+    let a13 ← nextAcc w
+    storeU64 ctx 104 a13
+    -- check WithdrawLiquidity.token_program.program
+    chkProgram a13 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a13
   -- associated_token_program: Program<AssociatedToken>
-  let a14 ← nextAcc w
-  storeU64 ctx 112 a14
-  -- check WithdrawLiquidity.associated_token_program.program
-  chkProgram a14 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+  let a14 ← onAccount Acct.associated_token_program do
+    let a14 ← nextAcc w
+    storeU64 ctx 112 a14
+    -- check WithdrawLiquidity.associated_token_program.program
+    chkProgram a14 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+    return a14
   -- system_program: Program<System>
-  let a15 ← nextAcc w
-  storeU64 ctx 120 a15
-  -- check WithdrawLiquidity.system_program.program
-  chkProgram a15 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conWithdrawLiquidity_depositor_account_a ctx progId
-  conWithdrawLiquidity_depositor_account_b ctx progId
+  let a15 ← onAccount Acct.system_program do
+    let a15 ← nextAcc w
+    storeU64 ctx 120 a15
+    -- check WithdrawLiquidity.system_program.program
+    chkProgram a15 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a15
+  onAccount Acct.depositor_account_a (conWithdrawLiquidity_depositor_account_a ctx progId)
+  onAccount Acct.depositor_account_b (conWithdrawLiquidity_depositor_account_b ctx progId)
   let dups ← stackAlloc 64
   storeU64 dups 0 a4
   storeU64 dups 8 a5
@@ -752,17 +830,17 @@ namespace Gen.TokenSwap
   storeU64 dups 48 a10
   storeU64 dups 56 a11
   -- check WithdrawLiquidity.*.dup-mut
-  chkNoDupMutArr dups 8
-  conWithdrawLiquidity_amm ctx progId
-  conWithdrawLiquidity_pool ctx progId
-  conWithdrawLiquidity_pool_authority ctx progId
-  conWithdrawLiquidity_mint_liquidity ctx progId
-  conWithdrawLiquidity_mint_a ctx progId
-  conWithdrawLiquidity_mint_b ctx progId
-  conWithdrawLiquidity_pool_account_a ctx progId
-  conWithdrawLiquidity_pool_account_b ctx progId
-  conWithdrawLiquidity_depositor_account_liquidity ctx progId
-  conWithdrawLiquidity_payer ctx progId
+  onDuplicate (fun j => if j == 1 then Acct.mint_a else if j == 2 then Acct.mint_b else if j == 3 then Acct.pool_account_a else if j == 4 then Acct.pool_account_b else if j == 5 then Acct.depositor_account_liquidity else if j == 6 then Acct.depositor_account_a else Acct.depositor_account_b) (chkNoDupMutArr dups 8)
+  onAccount Acct.amm (conWithdrawLiquidity_amm ctx progId)
+  onAccount Acct.pool (conWithdrawLiquidity_pool ctx progId)
+  onAccount Acct.pool_authority (conWithdrawLiquidity_pool_authority ctx progId)
+  onAccount Acct.mint_liquidity (conWithdrawLiquidity_mint_liquidity ctx progId)
+  onAccount Acct.mint_a (conWithdrawLiquidity_mint_a ctx progId)
+  onAccount Acct.mint_b (conWithdrawLiquidity_mint_b ctx progId)
+  onAccount Acct.pool_account_a (conWithdrawLiquidity_pool_account_a ctx progId)
+  onAccount Acct.pool_account_b (conWithdrawLiquidity_pool_account_b ctx progId)
+  onAccount Acct.depositor_account_liquidity (conWithdrawLiquidity_depositor_account_liquidity ctx progId)
+  onAccount Acct.payer (conWithdrawLiquidity_payer ctx progId)
 
 /-- `WithdrawLiquidity::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitWithdrawLiquidity (ctx : Ptr) : SolanaM Unit := do
@@ -816,7 +894,7 @@ namespace Gen.TokenSwap
   seedAt sd 0 (← loadU64 ctx (112 + 0)) 32
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 184 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `pool`: its constraints, in codegen order. -/
 @[noinline] def conSwapExactTokensForTokens_pool (ctx progId : Ptr) : SolanaM Unit := do
@@ -831,7 +909,7 @@ namespace Gen.TokenSwap
   seedAt sd 2 (← loadU64 ctx (136 + 16)) 32
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 192 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 64) (aerr AErr.constraintSeeds)
   -- check SwapExactTokensForTokens.pool.has_one:amm
   chkHasOne (← loadU64 ctx (136 + 0)) a0
   -- check SwapExactTokensForTokens.pool.has_one:mint_a
@@ -855,7 +933,7 @@ namespace Gen.TokenSwap
   seedAt sd 3 lit0 9
   let bump ← findPda sd 4 progId (sd + 80)
   storeU64 ctx 200 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 80)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 80) (aerr AErr.constraintSeeds)
 
 /-- `pool_account_a`: its constraints, in codegen order. -/
 @[noinline] def conSwapExactTokensForTokens_pool_account_a (ctx progId : Ptr) : SolanaM Unit := do
@@ -894,45 +972,61 @@ namespace Gen.TokenSwap
   let w := heapWalker
   walkInitCap w input walkCap
   -- amm: Account<Amm>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check SwapExactTokensForTokens.amm.account
-  chkProgramAccount a0 progId acctAmm 0 true
-  Amm.loadAcc a0 (ctx + 112)
+  let a0 ← onAccount Acct.amm do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check SwapExactTokensForTokens.amm.account
+    chkProgramAccount a0 progId acctAmm 0 true
+    Amm.loadAcc a0 (ctx + 112)
+    return a0
   -- pool: Account<Pool>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check SwapExactTokensForTokens.pool.account
-  chkProgramAccount a1 progId acctPool 0 true
-  Pool.loadAcc a1 (ctx + 136)
+  let a1 ← onAccount Acct.pool do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check SwapExactTokensForTokens.pool.account
+    chkProgramAccount a1 progId acctPool 0 true
+    Pool.loadAcc a1 (ctx + 136)
+    return a1
   -- pool_authority: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
+  let a2 ← onAccount Acct.pool_authority do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
   -- trader: Signer
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check SwapExactTokensForTokens.trader.signer-type
-  chkSigner a3
+  let a3 ← onAccount Acct.trader do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check SwapExactTokensForTokens.trader.signer-type
+    chkSigner a3
+    return a3
   -- mint_a: Account<Mint>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check SwapExactTokensForTokens.mint_a.spl-mint
-  chkSplMint a4
+  let a4 ← onAccount Acct.mint_a do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check SwapExactTokensForTokens.mint_a.spl-mint
+    chkSplMint a4
+    return a4
   -- mint_b: Account<Mint>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check SwapExactTokensForTokens.mint_b.spl-mint
-  chkSplMint a5
+  let a5 ← onAccount Acct.mint_b do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check SwapExactTokensForTokens.mint_b.spl-mint
+    chkSplMint a5
+    return a5
   -- pool_account_a: Account<TokenAccount>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check SwapExactTokensForTokens.pool_account_a.spl-token-account
-  chkSplTokenAccount a6
+  let a6 ← onAccount Acct.pool_account_a do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check SwapExactTokensForTokens.pool_account_a.spl-token-account
+    chkSplTokenAccount a6
+    return a6
   -- pool_account_b: Account<TokenAccount>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check SwapExactTokensForTokens.pool_account_b.spl-token-account
-  chkSplTokenAccount a7
+  let a7 ← onAccount Acct.pool_account_b do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check SwapExactTokensForTokens.pool_account_b.spl-token-account
+    chkSplTokenAccount a7
+    return a7
   -- trader_account_a: Account<TokenAccount>
   let a8 ← nextAcc w
   storeU64 ctx 64 a8
@@ -940,40 +1034,48 @@ namespace Gen.TokenSwap
   let a9 ← nextAcc w
   storeU64 ctx 72 a9
   -- payer: Signer
-  let a10 ← nextAcc w
-  storeU64 ctx 80 a10
-  -- check SwapExactTokensForTokens.payer.signer-type
-  chkSigner a10
+  let a10 ← onAccount Acct.payer do
+    let a10 ← nextAcc w
+    storeU64 ctx 80 a10
+    -- check SwapExactTokensForTokens.payer.signer-type
+    chkSigner a10
+    return a10
   -- token_program: Program<Token>
-  let a11 ← nextAcc w
-  storeU64 ctx 88 a11
-  -- check SwapExactTokensForTokens.token_program.program
-  chkProgram a11 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+  let a11 ← onAccount Acct.token_program do
+    let a11 ← nextAcc w
+    storeU64 ctx 88 a11
+    -- check SwapExactTokensForTokens.token_program.program
+    chkProgram a11 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a11
   -- associated_token_program: Program<AssociatedToken>
-  let a12 ← nextAcc w
-  storeU64 ctx 96 a12
-  -- check SwapExactTokensForTokens.associated_token_program.program
-  chkProgram a12 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+  let a12 ← onAccount Acct.associated_token_program do
+    let a12 ← nextAcc w
+    storeU64 ctx 96 a12
+    -- check SwapExactTokensForTokens.associated_token_program.program
+    chkProgram a12 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+    return a12
   -- system_program: Program<System>
-  let a13 ← nextAcc w
-  storeU64 ctx 104 a13
-  -- check SwapExactTokensForTokens.system_program.program
-  chkProgram a13 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conSwapExactTokensForTokens_trader_account_a ctx progId
-  conSwapExactTokensForTokens_trader_account_b ctx progId
+  let a13 ← onAccount Acct.system_program do
+    let a13 ← nextAcc w
+    storeU64 ctx 104 a13
+    -- check SwapExactTokensForTokens.system_program.program
+    chkProgram a13 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a13
+  onAccount Acct.trader_account_a (conSwapExactTokensForTokens_trader_account_a ctx progId)
+  onAccount Acct.trader_account_b (conSwapExactTokensForTokens_trader_account_b ctx progId)
   let dups ← stackAlloc 32
   storeU64 dups 0 a6
   storeU64 dups 8 a7
   storeU64 dups 16 a8
   storeU64 dups 24 a9
   -- check SwapExactTokensForTokens.*.dup-mut
-  chkNoDupMutArr dups 4
-  conSwapExactTokensForTokens_amm ctx progId
-  conSwapExactTokensForTokens_pool ctx progId
-  conSwapExactTokensForTokens_pool_authority ctx progId
-  conSwapExactTokensForTokens_pool_account_a ctx progId
-  conSwapExactTokensForTokens_pool_account_b ctx progId
-  conSwapExactTokensForTokens_payer ctx progId
+  onDuplicate (fun j => if j == 1 then Acct.pool_account_b else if j == 2 then Acct.trader_account_a else Acct.trader_account_b) (chkNoDupMutArr dups 4)
+  onAccount Acct.amm (conSwapExactTokensForTokens_amm ctx progId)
+  onAccount Acct.pool (conSwapExactTokensForTokens_pool ctx progId)
+  onAccount Acct.pool_authority (conSwapExactTokensForTokens_pool_authority ctx progId)
+  onAccount Acct.pool_account_a (conSwapExactTokensForTokens_pool_account_a ctx progId)
+  onAccount Acct.pool_account_b (conSwapExactTokensForTokens_pool_account_b ctx progId)
+  onAccount Acct.payer (conSwapExactTokensForTokens_payer ctx progId)
 
 /-- `SwapExactTokensForTokens::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSwapExactTokensForTokens (ctx : Ptr) : SolanaM Unit := do

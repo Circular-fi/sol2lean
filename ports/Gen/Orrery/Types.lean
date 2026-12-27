@@ -66,6 +66,86 @@ abbrev errBadVoucher : UInt32 := 6015
 abbrev errNothingToRedeem : UInt32 := 6016
 abbrev errOverflow : UInt32 := 6017
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+  (6000, "NotUpgradeAuthority", "only the program's upgrade authority can initialize"),
+  (6001, "NotAdmin", "only the admin can do this"),
+  (6002, "BadParams", "parameter out of bounds"),
+  (6003, "BondMintSet", "the bond mint is already set"),
+  (6004, "BadEndpoint", "endpoint must be an http(s) URL of at most 120 printable characters"),
+  (6005, "NotProvider", "only the provider's wallet or node key can do this"),
+  (6006, "NotPayer", "only the channel's user can do this"),
+  (6007, "BadAttestation", "attestation claim is malformed or expired"),
+  (6008, "ZeroAmount", "amount must be more than zero"),
+  (6009, "InsufficientBond", "not enough bonded"),
+  (6010, "TooEarly", "too early"),
+  (6011, "ProviderInactive", "provider is not taking new channels"),
+  (6012, "DepositTooSmall", "deposit is below the minimum"),
+  (6013, "WrongMint", "wrong mint"),
+  (6014, "ChannelClosing", "channel is closing"),
+  (6015, "BadVoucher", "no signed voucher for this channel, total and usage in this transaction"),
+  (6016, "NothingToRedeem", "nothing new to redeem"),
+  (6017, "Overflow", "arithmetic overflow")]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "admin",
+  "program",
+  "program_data",
+  "config",
+  "settle_mint",
+  "system_program",
+  "bond_mint",
+  "pending_admin",
+  "authority",
+  "provider",
+  "signer",
+  "authority_tokens",
+  "bond_vault",
+  "token_program",
+  "associated_token_program",
+  "payer",
+  "channel",
+  "mint",
+  "payer_tokens",
+  "vault",
+  "caller",
+  "provider_authority",
+  "payout",
+  "instructions",
+  "closer"]
+abbrev Acct.admin : UInt64 := 0
+abbrev Acct.program : UInt64 := 1
+abbrev Acct.program_data : UInt64 := 2
+abbrev Acct.config : UInt64 := 3
+abbrev Acct.settle_mint : UInt64 := 4
+abbrev Acct.system_program : UInt64 := 5
+abbrev Acct.bond_mint : UInt64 := 6
+abbrev Acct.pending_admin : UInt64 := 7
+abbrev Acct.authority : UInt64 := 8
+abbrev Acct.provider : UInt64 := 9
+abbrev Acct.signer : UInt64 := 10
+abbrev Acct.authority_tokens : UInt64 := 11
+abbrev Acct.bond_vault : UInt64 := 12
+abbrev Acct.token_program : UInt64 := 13
+abbrev Acct.associated_token_program : UInt64 := 14
+abbrev Acct.payer : UInt64 := 15
+abbrev Acct.channel : UInt64 := 16
+abbrev Acct.mint : UInt64 := 17
+abbrev Acct.payer_tokens : UInt64 := 18
+abbrev Acct.vault : UInt64 := 19
+abbrev Acct.caller : UInt64 := 20
+abbrev Acct.provider_authority : UInt64 := 21
+abbrev Acct.payout : UInt64 := 22
+abbrev Acct.instructions : UInt64 := 23
+abbrev Acct.closer : UInt64 := 24
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+]
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256
@@ -78,10 +158,12 @@ abbrev heapUser : Ptr := heapBase + 0x6000
 
 /-! ### Borsh layouts (decoded as cell records) -/
 
-/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. -/
+/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. A panic when the
+    area (8 KiB for the whole instruction) is full: Anchor's heap may still have room there. -/
 @[noinline] def detachCell (cell n : Ptr) : SolanaM Unit := do
   let top ← loadU64 heapDetachTop 0
   let dst := if top == 0 then heapDetach else top
+  if n > heapUser - dst then rustPanic
   memcpy dst (← loadU64 cell 0) n
   storeU64 cell 0 dst
   storeU64 heapDetachTop 0 (dst + ((n + 7) &&& 0xfffffffffffffff8))
@@ -551,7 +633,12 @@ decreasing_by exact fuel_dec h
 /-- Point every borrowed field of a `UpdateProviderArgs` record at a private copy (Anchor works on a
     deserialized copy: call it before a CPI that may rewrite the account). -/
 @[noinline] def UpdateProviderArgs.detach (rec : Ptr) : SolanaM Unit := do
-  pure ()
+  if (← loadU64 rec 0) == 1 then
+    detachCell (rec + 8) 32
+  if (← loadU64 rec 16) == 1 then
+    detachCell (rec + 24) (← loadU64 rec 40)
+  if (← loadU64 rec 48) == 1 then
+    detachCell (rec + 56) 32
 
 /-- `AttestArgs`: [0] kind, [8] measurement, [16] report_hash, [24] tee_key, [32] expires_at (40 bytes). -/
 abbrev AttestArgs.f_kind : UInt64 := 0

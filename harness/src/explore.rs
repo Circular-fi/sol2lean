@@ -41,6 +41,7 @@ use {
     crate::{
         anchor::disc,
         diff_account,
+        errors::{ErrorLines, Judge},
         replay::{sync_to_a, Skeleton, TxRec},
         variants::{self, Registry, Variant, VariantRun},
         AccountDiff,
@@ -892,6 +893,8 @@ pub struct Explorer<'a> {
     now: i64,
     /// B is a skeleton: judged by its rule
     pub skeleton: Option<&'a Skeleton>,
+    /// `--errors`
+    pub errors: ErrorLines,
     pub report: ExploreReport,
 }
 
@@ -934,6 +937,7 @@ impl<'a> Explorer<'a> {
             token_info: BTreeMap::new(),
             now: 0,
             skeleton: None,
+            errors: ErrorLines::Ignore,
             report,
         }
     }
@@ -1324,7 +1328,8 @@ impl<'a> Explorer<'a> {
         let old = Self::set_clock(a, b, clock.0, clock.1);
         let (program, programdata) = (self.program, self.programdata());
         let ignored = |k: &Address| *k == program || *k == programdata;
-        let r = variants::run_with(a, b, var, self.payer, seed, &ignored, self.skeleton, &ignored, None);
+        let judge = Judge { skeleton: self.skeleton, errors: self.errors };
+        let r = variants::run_with(a, b, var, self.payer, seed, &ignored, judge, &ignored, None);
         if let Some(c) = old {
             a.set_sysvar(&c);
             b.set_sysvar(&c);

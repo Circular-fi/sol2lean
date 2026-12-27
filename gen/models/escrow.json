@@ -43,6 +43,10 @@
           "ty": "u64"
         }
       ],
+      "origin": {
+        "file": "programs/escrow/src/instructions/make_offer.rs",
+        "line": 13
+      },
       "fields": [
         {
           "name": "maker",
@@ -212,6 +216,10 @@
     },
     "RefundOffer": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/escrow/src/instructions/refund_offer.rs",
+        "line": 10
+      },
       "fields": [
         {
           "name": "maker",
@@ -323,6 +331,10 @@
     },
     "TakeOffer": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/escrow/src/instructions/take_offer.rs",
+        "line": 15
+      },
       "fields": [
         {
           "name": "taker",
@@ -707,5 +719,15 @@
     "state",
     "take_offer"
   ],
+  "files": [
+    "programs/escrow/src/instructions/make_offer.rs",
+    "programs/escrow/src/instructions/refund_offer.rs",
+    "programs/escrow/src/instructions/take_offer.rs",
+    "programs/escrow/src/lib.rs"
+  ],
+  "program_origin": {
+    "file": "programs/escrow/src/lib.rs",
+    "line": 14
+  },
   "logs": []
 }

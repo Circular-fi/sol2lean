@@ -36,7 +36,7 @@ which a generator can emit from the expansion (phase 2). Handlers are short.
 | `AccountInfo` / `UncheckedAccount` | `nextAcc` only | 3005 | |
 | `Account<T>` (`#[account]`) | `chkProgramAccount … true` | `AccountNotInitialized` 3012 (System-owned with 0 lamports), `AccountOwnedByWrongProgram` 3007, `AccountDiscriminatorNotFound` 3001, `…Mismatch` 3002, `AccountDidNotDeserialize` 3003 | `try_from_unchecked` after `init`: same minus the discriminator (`… false`) |
 | `Account<Mint>` / `Account<TokenAccount>` (anchor_spl::token) | `chkSplMint` / `chkSplTokenAccount` | 3012, 3007, then **builtin** `InvalidAccountData` (length ≠ 82/165, bad `COption` tag, bad bool/state), `UninitializedAccount` | errors come from `Pack::unpack`, not from Anchor's table |
-| `InterfaceAccount<Mint/TokenAccount>` | `chkIfaceMint` / `chkIfaceTokenAccount` | 3012, 3007, builtin errors | token-2022 `StateWithExtensions` length rules; **TLV entries not walked** (approximation) |
+| `InterfaceAccount<Mint/TokenAccount>` | `chkIfaceMint` / `chkIfaceTokenAccount` | 3012, 3007, builtin errors | token-2022 `StateWithExtensions::unpack`: length (166 bytes: from 9.0 only), base, account type, a mint's padding. Like `unpack`, it does not walk the TLV entries |
 | `mut` | `chkMut` | `ConstraintMut` 2000 | |
 | `has_one = x` | `chkHasOne` | `ConstraintHasOne` 2001 | |
 | `seeds = […], bump` | `findPda` + compare | `ConstraintSeeds` 2006 | `sol_try_find_program_address` (patched syscall) |
@@ -112,7 +112,8 @@ which a generator can emit from the expansion (phase 2). Handlers are short.
 `vendor/patches/0001-sol2lean-extra-syscalls.patch` (every lean-svm proof still builds):
 `sol_log_data`, `sol_log_` over a runtime buffer, `sol_create_program_address`,
 `sol_try_find_program_address`, `abort`, and `sol_keccak256` (added for the blind trial;
-`Sol2Lean.keccakHash`, checked against Rust by `harness/tests/keccak_probe.rs`). It had
+`Sol2Lean.keccakHash`, checked against Rust by `harness/tests/keccak_probe.rs`). For the errors' log lines,
+`sol_log_pubkey` and `copyStr`, a text constant copied to a buffer. It had
 `sol_get_rent_sysvar` too, until lean-svm added it upstream (`a49cc65`).
 lean-svm has no `Float`. Rust's `f64` (soft-float in sBPF, IEEE 754 round-to-nearest-even) is
 `Sol2Lean.Float` on bit patterns: casts, `+ - * /`, comparisons and `{:.prec$}`. It is checked
@@ -127,10 +128,10 @@ that a proof fixes as hypotheses.
 
 | Item | Status |
 |---|---|
-| `AnchorError …` / `ProgramError …` log lines, `Left:`/`Right:` pubkeys | not reproduced (needs literal tables + a base58 encoder); compared as soft differences |
+| `AnchorError …` / `ProgramError …` log lines, `Left:`/`Right:` pubkeys | not in the hand ports. The generated ones write them ([phase 2](../phase2/REPORT.md#what-a-failure-logs)) |
 | IDL management instructions (0.32) | not ported (`IdlInstructionStub`) |
 | IDL management instructions (0.14) | ported (`Sol2Lean.Anchor014.idlDispatch`), exercised by mainnet traffic (phase 1) |
-| Token-2022 TLV validation | length and account-type byte only |
+| Token-2022 TLV entries | walked for the size of a new token account only (`tokAccountSpace`), as Anchor does |
 | Rent exemption thresholds other than 1.0 / 2.0 | fail with `UnsupportedSysvar` |
 | Rust panics | reproduced with `abort` (`rustPanic`), used for `realloc` on an under-funded account |
 | Dynamic Borsh (`String`, `Vec<String>`), variable account sizes, `realloc` | covered by the gate (`GATE-DYNAMIC.md`): zero-copy, no redesign |

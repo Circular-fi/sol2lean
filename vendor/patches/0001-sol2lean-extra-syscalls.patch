@@ -35,23 +35,24 @@ index e65b001..4d2409c 100644
  theorem _root_.LeanSVM.SvmState.ofMemMeta_toMeta (s : SvmState) :
      SvmState.ofMemMeta s.mem s.toMeta = s := by
 diff --git a/LeanSVM/Compiler/Lower.lean b/LeanSVM/Compiler/Lower.lean
-index c7295b9..a43ad91 100644
+index c7295b9..da22e44 100644
 --- a/LeanSVM/Compiler/Lower.lean
 +++ b/LeanSVM/Compiler/Lower.lean
-@@ -799,8 +799,59 @@ def hardwareIntrinsicRuntimeArity? : Name → Option Nat
+@@ -799,8 +799,74 @@ def hardwareIntrinsicRuntimeArity? : Name → Option Nat
    | ``LeanSVM.sysMemcpy | ``LeanSVM.sysMemset | ``LeanSVM.sysSha256 => some 3
    | ``LeanSVM.sysMemcmp => some 4
    | ``LeanSVM.sysLog64 | ``LeanSVM.sysInvokeSignedC => some 5
 +  -- Anchor-compatibility syscalls
 +  | ``LeanSVM.sysAbort => some 0
-+  | ``LeanSVM.sysLogData | ``LeanSVM.sysLogBuf => some 2
++  | ``LeanSVM.sysLogPubkey => some 1
++  | ``LeanSVM.sysLogData | ``LeanSVM.sysLogBuf | ``LeanSVM.sysCopyStr => some 2
 +  | ``LeanSVM.sysKeccak256 => some 3
 +  | ``LeanSVM.sysCreateProgramAddress => some 4
 +  | ``LeanSVM.sysTryFindProgramAddress => some 5
    | _ => none
  
 +/-- Lower the syscalls Anchor-compatible programs use beyond the core set (`sol_log_data`,
-+    `sol_log_` over a runtime buffer, `sol_keccak256`, `sol_create_program_address`,
++    `sol_log_` over a runtime buffer, `sol_memcpy_` of a string literal, `sol_log_pubkey`, `sol_keccak256`, `sol_create_program_address`,
 +    `sol_try_find_program_address`, `abort`). Reached from the default arm of
 +    `tryLowerPrimitiveBody`'s match, for names it does not know. -/
 +def tryLowerAnchorSyscall (baseName : Name) (vals : Array Val) : LowerM (Option Val) := do
@@ -65,6 +66,20 @@ index c7295b9..a43ad91 100644
 +    let r0 ← valToReg (vals.getD 0 .erased)
 +    let r1 ← valToReg (vals.getD 1 .erased)
 +    emit (.syscall none "sol_log_" #[r0, r1])
++    return some (.ctorVal 0 #[.erased, .erased])
++  | ``LeanSVM.sysCopyStr =>
++    match vals.getD 1 .erased with
++    | .strLit off len =>
++      let dst ← valToReg (vals.getD 0 .erased)
++      let src ← freshVReg; emit (.constRodata src off)
++      let n ← emitConst len
++      emit (.syscall none "sol_memcpy_" #[dst, src, n])
++      let stop ← freshVReg; emit (.binOp .add64 stop dst n)
++      return some (.ctorVal 0 #[.reg stop, .erased])
++    | _ => throw "LeanSVM.copyStr requires a compile-time String literal (zero heap allocation)"
++  | ``LeanSVM.sysLogPubkey =>
++    let r0 ← valToReg (vals.getD 0 .erased)
++    emit (.syscall none "sol_log_pubkey" #[r0])
 +    return some (.ctorVal 0 #[.erased, .erased])
 +  | ``LeanSVM.sysKeccak256 =>
 +    let r0 ← valToReg (vals.getD 0 .erased)
@@ -98,7 +113,7 @@ index c7295b9..a43ad91 100644
  /-- Lower saturating unsigned narrowing (`UInt{32,16,8}.ofNatTruncate`):
      `if v > maxVal then maxVal else v` (clamping instead of modular wraparound!). -/
  def lowerClampScalar (v : Val) (maxVal : UInt64) : LowerM Val := do
-@@ -1188,7 +1239,7 @@ private def tryLowerPrimitiveBody (baseName : Name) (isRedArg : Bool) (vals nonE
+@@ -1188,7 +1254,7 @@ private def tryLowerPrimitiveBody (baseName : Name) (isRedArg : Bool) (vals nonE
    | ``Unit.unit | ``PUnit.unit => return some .erased
    | ``LeanSVM.SvmState.mk => return some .erased
  
@@ -107,7 +122,7 @@ index c7295b9..a43ad91 100644
  
  /-- Lower a `LetValue.const` call if it is a recognized Lean primitive or LeanSVM hardware intrinsic.
      Handles Lean LCNF `._redArg` arity-reduced variants safely (only lowering when all runtime
-@@ -1344,7 +1395,11 @@ private partial def containsSyscall (c : Code .pure) : Bool :=
+@@ -1344,7 +1410,11 @@ private partial def containsSyscall (c : Code .pure) : Bool :=
      let hit := match d.value with
        | .const n _ _ _ =>
          let (baseName, _) := stripRedArg n
@@ -115,13 +130,13 @@ index c7295b9..a43ad91 100644
 +        baseName == ``LeanSVM.sysGetClock || baseName == ``LeanSVM.sysSha256 || baseName == ``LeanSVM.sysInvokeSignedC ||
 +        -- Anchor-compatibility syscalls
 +        baseName == ``LeanSVM.sysCreateProgramAddress || baseName == ``LeanSVM.sysTryFindProgramAddress ||
-+        baseName == ``LeanSVM.sysLogData || baseName == ``LeanSVM.sysLogBuf ||
++        baseName == ``LeanSVM.sysLogData || baseName == ``LeanSVM.sysLogBuf || baseName == ``LeanSVM.sysLogPubkey ||
 +        baseName == ``LeanSVM.sysAbort || baseName == ``LeanSVM.sysKeccak256
        | _ => false
      hit || containsSyscall k
    | .jp d k => containsSyscall d.value || containsSyscall k
 diff --git a/LeanSVM/Compiler/LowerProofs.lean b/LeanSVM/Compiler/LowerProofs.lean
-index eca2562..701d40f 100644
+index eca2562..6638980 100644
 --- a/LeanSVM/Compiler/LowerProofs.lean
 +++ b/LeanSVM/Compiler/LowerProofs.lean
 @@ -757,9 +757,10 @@ theorem valToReg_rejects_tagged_payload (st : LowerState) :
@@ -129,15 +144,15 @@ index eca2562..701d40f 100644
  
  /-- **THEOREM (`hardwareIntrinsicRuntimeArity_complete`)**:
 -    Exact arity certification covering ALL 20 `LeanSVM` `@[noinline]` hardware intrinsics
-+    Exact arity certification covering ALL 26 `LeanSVM` `@[noinline]` hardware intrinsics
++    Exact arity certification covering ALL 28 `LeanSVM` `@[noinline]` hardware intrinsics
      (memory loads/stores, stack allocation, logging, memcpy/memset/memcmp, sha256, clock, rent,
 -    return data, CPI). -/
 +    return data, CPI, and the Anchor-compatibility syscalls: abort, log data, log buffer,
-+    keccak256, create / try-find program address). -/
++    copy string, log pubkey, keccak256, create / try-find program address). -/
  theorem hardwareIntrinsicRuntimeArity_complete :
      hardwareIntrinsicRuntimeArity? ``LeanSVM.rawLoadU8 = some 1 ∧
      hardwareIntrinsicRuntimeArity? ``LeanSVM.rawLoadU16 = some 1 ∧
-@@ -780,8 +781,15 @@ theorem hardwareIntrinsicRuntimeArity_complete :
+@@ -780,8 +781,17 @@ theorem hardwareIntrinsicRuntimeArity_complete :
      hardwareIntrinsicRuntimeArity? ``LeanSVM.sysGetClock = some 1 ∧
      hardwareIntrinsicRuntimeArity? ``LeanSVM.sysGetRent = some 1 ∧
      hardwareIntrinsicRuntimeArity? ``LeanSVM.sysSetReturnData = some 2 ∧
@@ -147,16 +162,18 @@ index eca2562..701d40f 100644
 +    hardwareIntrinsicRuntimeArity? ``LeanSVM.sysAbort = some 0 ∧
 +    hardwareIntrinsicRuntimeArity? ``LeanSVM.sysLogData = some 2 ∧
 +    hardwareIntrinsicRuntimeArity? ``LeanSVM.sysLogBuf = some 2 ∧
++    hardwareIntrinsicRuntimeArity? ``LeanSVM.sysCopyStr = some 2 ∧
++    hardwareIntrinsicRuntimeArity? ``LeanSVM.sysLogPubkey = some 1 ∧
 +    hardwareIntrinsicRuntimeArity? ``LeanSVM.sysKeccak256 = some 3 ∧
 +    hardwareIntrinsicRuntimeArity? ``LeanSVM.sysCreateProgramAddress = some 4 ∧
 +    hardwareIntrinsicRuntimeArity? ``LeanSVM.sysTryFindProgramAddress = some 5 := by
 +  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
++    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
  
  /-- **THEOREM (`stripRedArg_sound`)**:
      Exact characterization of `Lower.stripRedArg` on both `._redArg` and non-`_redArg` names. -/
 diff --git a/LeanSVM/Runtime.lean b/LeanSVM/Runtime.lean
-index 5c8da33..ca75d6b 100644
+index 5c8da33..a6f6441 100644
 --- a/LeanSVM/Runtime.lean
 +++ b/LeanSVM/Runtime.lean
 @@ -709,6 +709,15 @@ structure SvmState where
@@ -175,7 +192,7 @@ index 5c8da33..ca75d6b 100644
  
  namespace SvmState
  
-@@ -1654,6 +1663,48 @@ theorem sysSetReturnData_spec (bytesPtr len : UInt64) (s : SvmState) :
+@@ -1654,6 +1663,58 @@ theorem sysSetReturnData_spec (bytesPtr len : UInt64) (s : SvmState) :
        · simp [beq_false_of_ne hNe]
      simp [hF1, hF2]
  
@@ -192,6 +209,16 @@ index 5c8da33..ca75d6b 100644
 +@[noinline] def sysLogBuf (ptr len : UInt64) (s : SvmState) : SvmStep Unit :=
 +  .ok () { s with logs := s.logs ++
 +    [String.ofList ((s.readBytes ptr len.toNat).map (fun b => Char.ofNat b.toNat))] }
++
++/-- `sol_memcpy_` of a string literal (in `.rodata`) to `dst`: its UTF-8 bytes; returns the address
++    after them. -/
++@[noinline] def sysCopyStr (dst : UInt64) (msg : String) (s : SvmState) : SvmStep UInt64 :=
++  .ok (dst + msg.utf8ByteSize.toUInt64) (s.writeBytes dst msg.toUTF8.toList)
++
++/-- `sol_log_pubkey(ptr)`: logs the 32 bytes at `ptr` in base58 (`Program log: …`). Model: appends a
++    marker line with the bytes; memory unchanged. -/
++@[noinline] def sysLogPubkey (ptr : UInt64) (s : SvmState) : SvmStep Unit :=
++  .ok () { s with logs := s.logs ++ [s!"Pubkey {(s.readBytes ptr 32).map UInt8.toNat}"] }
 +
 +/-- `sol_create_program_address(seedsPtr, nSeeds, programIdPtr, outPtr)`: `0` and the 32-byte
 +    address written at `outPtr`, or `1` with memory unchanged. -/
@@ -224,13 +251,15 @@ index 5c8da33..ca75d6b 100644
  /-- Cross-program invocation via `sol_invoke_signed_c`.
      Decodes `SolInstruction` and all `infosLen` `SolAccountInfo` structs from `s.mem`,
      enforces Agave's CPI privilege-escalation guard (`cpiPrivilegesValid`),
-@@ -2468,5 +2519,16 @@ theorem sysInvokeSignedC_pda_seeds_and_privilege_escalation :
+@@ -2468,5 +2529,18 @@ theorem sysInvokeSignedC_pda_seeds_and_privilege_escalation :
  @[inline] def getClock (outPtr : UInt64) : SolanaM UInt64 := sysGetClock outPtr
  @[inline] def getRent (outPtr : Ptr) : SolanaM UInt64 := sysGetRent outPtr
  @[inline] def setReturnData (bytesPtr len : UInt64) : SolanaM Unit := sysSetReturnData bytesPtr len
 +-- extra syscalls
 +@[inline] def logData (slicesPtr nSlices : UInt64) : SolanaM Unit := sysLogData slicesPtr nSlices
 +@[inline] def logBuf (ptr len : UInt64) : SolanaM Unit := sysLogBuf ptr len
++@[inline] def logPubkey (ptr : UInt64) : SolanaM Unit := sysLogPubkey ptr
++@[inline] def copyStr (dst : UInt64) (msg : String) : SolanaM UInt64 := sysCopyStr dst msg
 +@[inline] def createProgramAddress (seedsPtr nSeeds progIdPtr outPtr : UInt64) : SolanaM UInt64 :=
 +  sysCreateProgramAddress seedsPtr nSeeds progIdPtr outPtr
 +@[inline] def tryFindProgramAddress (seedsPtr nSeeds progIdPtr outPtr bumpPtr : UInt64) :

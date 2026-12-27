@@ -59,6 +59,11 @@ For each program, as `./sol2lean port <program id>` does:
 3. Every [variant family](REPORT.md#variants-harnesssrcvariantsrs) runs on every one of these transactions.
 4. The [explorer](../explore/REPORT.md#against-a-generated-skeleton) builds calls to every instruction.
 
+The generated programs have since learned to [log their errors as Anchor does](REPORT.md#what-a-failure-logs). The 40 were
+generated and compared again with these lines (`--errors exact`), on the same transactions, variants and invented calls:
+the same lines everywhere, 0 divergence. The table is that of the first comparison. One transaction of `shorthusk_vesting`
+went from `cu-budget` to equal: writing its line, the port runs out of units too.
+
 | Program | Anchor | Transactions | Equal | Past the validation | `cu-budget` | Variants | Invented calls | Instructions past the validation | Divergences |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `6qCMTDJW` devsale | 1.2.2 | 1 | 1 | 0 |  | 1 | 1,098 | 8 / 8 | 0 |

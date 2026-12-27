@@ -43,7 +43,7 @@ if os.path.isdir(_blind):
             _c = json.load(open(os.path.join(_blind, _f)))
             PROGRAMS[_c["name"]] = (_c["crate"], _c["workspace"], _c["module"], _c["elf"], _c["oracle"], _c.get("gen_args", []))
 
-LIB_FILES = ["Core", "Num", "Float", "Accounts", "Svm", "Constraints", "U128", "U256", "Borsh", "Anchor014"]
+LIB_FILES = ["Core", "Errors", "Num", "Float", "Accounts", "Svm", "Constraints", "U128", "U256", "Borsh", "Anchor014"]
 
 
 def api_reference():
@@ -129,7 +129,7 @@ def main(name, root, strict_logs=False, label=None):
     shutil.copy(DIFF, bins)
     shutil.copy(REPLAY, bins)
     cfg = {"name": name, "module": mod, "oracle": "replay" if oracle.startswith("replay:") else oracle, "original": os.path.join(ROOT, "programs", "elf", "v0", orig + ".so"),
-           "profile": json.load(open(os.path.join(ports, "Gen", mod, "Report.json")))["profile"], "strict_logs": strict_logs}
+           "profile": json.load(open(os.path.join(ports, "Gen", mod, "Report.json")))["profile"], "strict_logs": strict_logs, "errors": "exact"}
     if oracle.startswith("replay:"):
         _, corpus, pid = oracle.split(":")
         c = os.path.join(ROOT, "phase1", "corpus", corpus)
@@ -182,7 +182,7 @@ def main(name, root, strict_logs=False, label=None):
     if strict_logs:
         brief = brief.replace("Logs are compared loosely: a\nmissing `msg!` line does not fail.", "**In this workspace logs are compared strictly:**\nevery `msg!` line must be reproduced byte for byte.")
         brief = brief.replace("  Logs are compared loosely, but a strict comparison exists, so write them when you can.",
-                              "  Logs are compared strictly here (Anchor's own `AnchorError …` lines excepted).")
+                              "  Logs are compared strictly here.")
     open(os.path.join(ws, "BRIEF.md"), "w").write(brief)
     open(os.path.join(ws, "attempts.jsonl"), "w").close()
     os.makedirs(os.path.join(ws, "tmp"))  # the agent's scratch files (BRIEF: never a shared directory)

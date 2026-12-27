@@ -80,6 +80,9 @@ jobs:
       - name: The agents' ports of the blind trials (whole history, variants, explorer)
         run: scripts/blind-ports.sh
 
+      - name: Programs upgraded in place, from the original to the port
+        run: scripts/upgrade.sh
+
       - name: The explorer finds the bugs put into three of them
         run: scripts/explore-mutants.sh
 

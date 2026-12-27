@@ -1295,7 +1295,7 @@
    },
    {
     "function": "conClaimReward_fee_receiver",
-    "first_statement": "requireA (\u2190 keyIs (AccountView.keyPtr a5) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66) AErr.constraintAddress"
+    "first_statement": "requireKeyConst (AccountView.keyPtr a5) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66 (aerr AErr.constraintAddress)"
    },
    {
     "function": "conDrainUnclaimedReward_question",
@@ -1307,7 +1307,7 @@
    },
    {
     "function": "conDrainUnclaimedReward_fee_receiver",
-    "first_statement": "requireA (\u2190 keyIs (AccountView.keyPtr a2) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66) AErr.constraintAddress"
+    "first_statement": "requireKeyConst (AccountView.keyPtr a2) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66 (aerr AErr.constraintAddress)"
    },
    {
     "function": "conReclaimCommitOrLoserRent_voter_record",

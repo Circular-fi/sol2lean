@@ -23,14 +23,14 @@ namespace Gen.AnchorVault
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 88 bump.toUInt64
   -- check Initialize.vault.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 64) (aerr AErr.constraintSeeds)
   storeU8 (sd + 104) 0 bump
   seedAt sd 3 (sd + 104) 1
   let signer ← stackAlloc 16
   signerAt signer sd 4
   let space := (8 + 73)
   -- check Initialize.vault.init
-  anchorInitAccount a6 a0 a2 space progId signer
+  onSource Src.lib 73 (anchorInitAccount a6 a0 a2 space progId signer)
   chkProgramAccount a2 progId acctVault 0 false
   Vault.loadAcc a2 (ctx + 56)
   -- check Initialize.vault.mut
@@ -66,15 +66,19 @@ namespace Gen.AnchorVault
   let w := heapWalker
   walkInitCap w input walkCap
   -- owner: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check Initialize.owner.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.owner do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check Initialize.owner.signer-type
+    chkSigner a0
+    return a0
   -- mint: Account<Mint>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check Initialize.mint.spl-mint
-  chkSplMint a1
+  let a1 ← onAccount Acct.mint do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check Initialize.mint.spl-mint
+    chkSplMint a1
+    return a1
   -- vault: Account<Vault>
   let a2 ← nextAcc w
   storeU64 ctx 16 a2
@@ -82,28 +86,34 @@ namespace Gen.AnchorVault
   let a3 ← nextAcc w
   storeU64 ctx 24 a3
   -- token_program: Program<Token>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check Initialize.token_program.program
-  chkProgram a4 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+  let a4 ← onAccount Acct.token_program do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check Initialize.token_program.program
+    chkProgram a4 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a4
   -- associated_token_program: Program<AssociatedToken>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check Initialize.associated_token_program.program
-  chkProgram a5 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+  let a5 ← onAccount Acct.associated_token_program do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check Initialize.associated_token_program.program
+    chkProgram a5 0xf189244e8f25978c 0x830d8e1429103dbb 0x8410ffda99135a0b 0x59f8e9dbd87b8e04
+    return a5
   -- system_program: Program<System>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check Initialize.system_program.program
-  chkProgram a6 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conInitialize_vault ctx progId
-  conInitialize_vault_tokens ctx progId
-  conInitialize_owner ctx progId
+  let a6 ← onAccount Acct.system_program do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check Initialize.system_program.program
+    chkProgram a6 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a6
+  onAccount Acct.vault (conInitialize_vault ctx progId)
+  onAccount Acct.vault_tokens (conInitialize_vault_tokens ctx progId)
+  onAccount Acct.owner (conInitialize_owner ctx progId)
 
 /-- `Initialize::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitialize (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then Vault.exit a0 (ctx + 56)
+  if !(← anchorIsClosed a0) then onAccount Acct.vault (Vault.exit a0 (ctx + 56))
 
 /-- `vault`: its constraints, in codegen order. -/
 @[noinline] def conDeposit_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -120,7 +130,7 @@ namespace Gen.AnchorVault
   storeU8 (sd + 104) 0 ((← loadU64 ctx (48 + 24))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 64) (aerr AErr.constraintSeeds)
   -- check Deposit.vault.mut
   chkMut a2
   -- check Deposit.vault.has_one:owner
@@ -136,7 +146,7 @@ namespace Gen.AnchorVault
   -- check Deposit.vault_tokens.mut
   chkMut a3
   -- check Deposit.vault_tokens.token_account
-  chkTokenMintAuthority a3 a1 a2
+  unnamed (chkTokenMintAuthority a3 a1 a2)
 
 /-- `owner_tokens`: its constraints, in codegen order. -/
 @[noinline] def conDeposit_owner_tokens (ctx progId : Ptr) : SolanaM Unit := do
@@ -146,7 +156,7 @@ namespace Gen.AnchorVault
   -- check Deposit.owner_tokens.mut
   chkMut a4
   -- check Deposit.owner_tokens.token_account
-  chkTokenMintAuthority a4 a1 a0
+  unnamed (chkTokenMintAuthority a4 a1 a0)
 
 /-- `deposit`: arguments, then `Move::try_accounts`. -/
 @[noinline] def validateDeposit (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -157,44 +167,56 @@ namespace Gen.AnchorVault
   let w := heapWalker
   walkInitCap w input walkCap
   -- owner: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check Deposit.owner.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.owner do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check Deposit.owner.signer-type
+    chkSigner a0
+    return a0
   -- mint: Account<Mint>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check Deposit.mint.spl-mint
-  chkSplMint a1
+  let a1 ← onAccount Acct.mint do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check Deposit.mint.spl-mint
+    chkSplMint a1
+    return a1
   -- vault: Account<Vault>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check Deposit.vault.account
-  chkProgramAccount a2 progId acctVault 0 true
-  Vault.loadAcc a2 (ctx + 48)
+  let a2 ← onAccount Acct.vault do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check Deposit.vault.account
+    chkProgramAccount a2 progId acctVault 0 true
+    Vault.loadAcc a2 (ctx + 48)
+    return a2
   -- vault_tokens: Account<TokenAccount>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check Deposit.vault_tokens.spl-token-account
-  chkSplTokenAccount a3
+  let a3 ← onAccount Acct.vault_tokens do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check Deposit.vault_tokens.spl-token-account
+    chkSplTokenAccount a3
+    return a3
   -- owner_tokens: Account<TokenAccount>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check Deposit.owner_tokens.spl-token-account
-  chkSplTokenAccount a4
+  let a4 ← onAccount Acct.owner_tokens do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check Deposit.owner_tokens.spl-token-account
+    chkSplTokenAccount a4
+    return a4
   -- token_program: Program<Token>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check Deposit.token_program.program
-  chkProgram a5 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
-  conDeposit_vault ctx progId
-  conDeposit_vault_tokens ctx progId
-  conDeposit_owner_tokens ctx progId
+  let a5 ← onAccount Acct.token_program do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check Deposit.token_program.program
+    chkProgram a5 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a5
+  onAccount Acct.vault (conDeposit_vault ctx progId)
+  onAccount Acct.vault_tokens (conDeposit_vault_tokens ctx progId)
+  onAccount Acct.owner_tokens (conDeposit_owner_tokens ctx progId)
 
 /-- `Move::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitDeposit (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then Vault.exit a0 (ctx + 48)
+  if !(← anchorIsClosed a0) then onAccount Acct.vault (Vault.exit a0 (ctx + 48))
 
 /-- `vault`: its constraints, in codegen order. -/
 @[noinline] def conWithdraw_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -211,7 +233,7 @@ namespace Gen.AnchorVault
   storeU8 (sd + 104) 0 ((← loadU64 ctx (48 + 24))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 64) (aerr AErr.constraintSeeds)
   -- check Withdraw.vault.mut
   chkMut a2
   -- check Withdraw.vault.has_one:owner
@@ -227,7 +249,7 @@ namespace Gen.AnchorVault
   -- check Withdraw.vault_tokens.mut
   chkMut a3
   -- check Withdraw.vault_tokens.token_account
-  chkTokenMintAuthority a3 a1 a2
+  unnamed (chkTokenMintAuthority a3 a1 a2)
 
 /-- `owner_tokens`: its constraints, in codegen order. -/
 @[noinline] def conWithdraw_owner_tokens (ctx progId : Ptr) : SolanaM Unit := do
@@ -237,7 +259,7 @@ namespace Gen.AnchorVault
   -- check Withdraw.owner_tokens.mut
   chkMut a4
   -- check Withdraw.owner_tokens.token_account
-  chkTokenMintAuthority a4 a1 a0
+  unnamed (chkTokenMintAuthority a4 a1 a0)
 
 /-- `withdraw`: arguments, then `Move::try_accounts`. -/
 @[noinline] def validateWithdraw (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -248,44 +270,56 @@ namespace Gen.AnchorVault
   let w := heapWalker
   walkInitCap w input walkCap
   -- owner: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check Withdraw.owner.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.owner do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check Withdraw.owner.signer-type
+    chkSigner a0
+    return a0
   -- mint: Account<Mint>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check Withdraw.mint.spl-mint
-  chkSplMint a1
+  let a1 ← onAccount Acct.mint do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check Withdraw.mint.spl-mint
+    chkSplMint a1
+    return a1
   -- vault: Account<Vault>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check Withdraw.vault.account
-  chkProgramAccount a2 progId acctVault 0 true
-  Vault.loadAcc a2 (ctx + 48)
+  let a2 ← onAccount Acct.vault do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check Withdraw.vault.account
+    chkProgramAccount a2 progId acctVault 0 true
+    Vault.loadAcc a2 (ctx + 48)
+    return a2
   -- vault_tokens: Account<TokenAccount>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check Withdraw.vault_tokens.spl-token-account
-  chkSplTokenAccount a3
+  let a3 ← onAccount Acct.vault_tokens do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check Withdraw.vault_tokens.spl-token-account
+    chkSplTokenAccount a3
+    return a3
   -- owner_tokens: Account<TokenAccount>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check Withdraw.owner_tokens.spl-token-account
-  chkSplTokenAccount a4
+  let a4 ← onAccount Acct.owner_tokens do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check Withdraw.owner_tokens.spl-token-account
+    chkSplTokenAccount a4
+    return a4
   -- token_program: Program<Token>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check Withdraw.token_program.program
-  chkProgram a5 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
-  conWithdraw_vault ctx progId
-  conWithdraw_vault_tokens ctx progId
-  conWithdraw_owner_tokens ctx progId
+  let a5 ← onAccount Acct.token_program do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check Withdraw.token_program.program
+    chkProgram a5 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a5
+  onAccount Acct.vault (conWithdraw_vault ctx progId)
+  onAccount Acct.vault_tokens (conWithdraw_vault_tokens ctx progId)
+  onAccount Acct.owner_tokens (conWithdraw_owner_tokens ctx progId)
 
 /-- `Move::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitWithdraw (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then Vault.exit a0 (ctx + 48)
+  if !(← anchorIsClosed a0) then onAccount Acct.vault (Vault.exit a0 (ctx + 48))
 
 /-- `from`: its constraints, in codegen order. -/
 @[noinline] def conIdlCreateAccount_from (ctx progId : Ptr) : SolanaM Unit := do
@@ -306,7 +340,7 @@ namespace Gen.AnchorVault
   let sd ← stackAlloc 64
   let bump ← findPda sd 0 progId (sd + 16)
   storeU64 ctx 48 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 16)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 16) (aerr AErr.constraintSeeds)
 
 /-- `program`: its constraints, in codegen order. -/
 @[noinline] def conIdlCreateAccount_program (ctx progId : Ptr) : SolanaM Unit := do
@@ -323,26 +357,36 @@ namespace Gen.AnchorVault
   let w := heapWalker
   walkInitCap w input walkCap
   -- from: AccountInfo
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
+  let a0 ← onAccount Acct.from do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    return a0
   -- to: AccountInfo
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
+  let a1 ← onAccount Acct.to do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
   -- base: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
+  let a2 ← onAccount Acct.base do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check IdlCreateAccount.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check IdlCreateAccount.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
   -- program: AccountInfo
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  conIdlCreateAccount_from ctx progId
-  conIdlCreateAccount_to ctx progId
-  conIdlCreateAccount_base ctx progId
-  conIdlCreateAccount_program ctx progId
+  let a4 ← onAccount Acct.program do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    return a4
+  onAccount Acct.from (conIdlCreateAccount_from ctx progId)
+  onAccount Acct.to (conIdlCreateAccount_to ctx progId)
+  onAccount Acct.base (conIdlCreateAccount_base ctx progId)
+  onAccount Acct.program (conIdlCreateAccount_program ctx progId)
 
 /-- `IdlCreateAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateAccount (ctx : Ptr) : SolanaM Unit := do
@@ -379,17 +423,19 @@ namespace Gen.AnchorVault
   let a0 ← nextAcc w
   storeU64 ctx 0 a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlCreateBuffer.authority.signer-type
-  chkSigner a1
-  conIdlCreateBuffer_buffer ctx progId
-  conIdlCreateBuffer_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlCreateBuffer.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.buffer (conIdlCreateBuffer_buffer ctx progId)
+  onAccount Acct.authority (conIdlCreateBuffer_authority ctx progId)
 
 /-- `IdlCreateBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateBuffer (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.buffer (IdlAccount.exit a0 (ctx + 16))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlWrite_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -424,23 +470,27 @@ namespace Gen.AnchorVault
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlWrite.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlWrite.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 16)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlWrite.authority.signer-type
-  chkSigner a1
-  conIdlWrite_idl ctx progId
-  conIdlWrite_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlWrite.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.idl (conIdlWrite_idl ctx progId)
+  onAccount Acct.authority (conIdlWrite_authority ctx progId)
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlWrite (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 16))
 
 /-- `buffer`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetBuffer_buffer (ctx progId : Ptr) : SolanaM Unit := do
@@ -475,32 +525,38 @@ namespace Gen.AnchorVault
   let w := heapWalker
   walkInitCap w input walkCap
   -- buffer: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlSetBuffer.buffer.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.buffer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlSetBuffer.buffer.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- idl: Account<IdlAccount>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlSetBuffer.idl.account
-  chkProgramAccount a1 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a1 (ctx + 40)
+  let a1 ← onAccount Acct.idl do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlSetBuffer.idl.account
+    chkProgramAccount a1 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a1 (ctx + 40)
+    return a1
   -- authority: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check IdlSetBuffer.authority.signer-type
-  chkSigner a2
-  conIdlSetBuffer_buffer ctx progId
-  conIdlSetBuffer_idl ctx progId
-  conIdlSetBuffer_authority ctx progId
+  let a2 ← onAccount Acct.authority do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check IdlSetBuffer.authority.signer-type
+    chkSigner a2
+    return a2
+  onAccount Acct.buffer (conIdlSetBuffer_buffer ctx progId)
+  onAccount Acct.idl (conIdlSetBuffer_idl ctx progId)
+  onAccount Acct.authority (conIdlSetBuffer_authority ctx progId)
 
 /-- `IdlSetBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetBuffer (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.buffer (IdlAccount.exit a0 (ctx + 24))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then IdlAccount.exit a2 (ctx + 40)
+  if !(← anchorIsClosed a2) then onAccount Acct.idl (IdlAccount.exit a2 (ctx + 40))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetAuthority_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -531,23 +587,27 @@ namespace Gen.AnchorVault
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlSetAuthority.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlSetAuthority.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 16)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlSetAuthority.authority.signer-type
-  chkSigner a1
-  conIdlSetAuthority_idl ctx progId
-  conIdlSetAuthority_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlSetAuthority.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.idl (conIdlSetAuthority_idl ctx progId)
+  onAccount Acct.authority (conIdlSetAuthority_authority ctx progId)
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetAuthority (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 16))
 
 /-- `account`: its constraints, in codegen order. -/
 @[noinline] def conIdlCloseAccount_account (ctx progId : Ptr) : SolanaM Unit := do
@@ -583,26 +643,32 @@ namespace Gen.AnchorVault
   let w := heapWalker
   walkInitCap w input walkCap
   -- account: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlCloseAccount.account.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.account do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlCloseAccount.account.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlCloseAccount.authority.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlCloseAccount.authority.signer-type
+    chkSigner a1
+    return a1
   -- sol_destination: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  conIdlCloseAccount_account ctx progId
-  conIdlCloseAccount_authority ctx progId
-  conIdlCloseAccount_sol_destination ctx progId
+  let a2 ← onAccount Acct.sol_destination do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
+  onAccount Acct.account (conIdlCloseAccount_account ctx progId)
+  onAccount Acct.authority (conIdlCloseAccount_authority ctx progId)
+  onAccount Acct.sol_destination (conIdlCloseAccount_sol_destination ctx progId)
 
 /-- `IdlCloseAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCloseAccount (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16)
+  onAccount Acct.account (anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlResizeAccount_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -635,27 +701,33 @@ namespace Gen.AnchorVault
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlResizeAccount.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlResizeAccount.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlResizeAccount.authority.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlResizeAccount.authority.signer-type
+    chkSigner a1
+    return a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check IdlResizeAccount.system_program.program
-  chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conIdlResizeAccount_idl ctx progId
-  conIdlResizeAccount_authority ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check IdlResizeAccount.system_program.program
+    chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a2
+  onAccount Acct.idl (conIdlResizeAccount_idl ctx progId)
+  onAccount Acct.authority (conIdlResizeAccount_authority ctx progId)
 
 /-- `IdlResizeAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlResizeAccount (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 24))
 
 end Gen.AnchorVault

@@ -22,6 +22,7 @@ members = [
     "double_realloc",
     "empty_elements",
     "error_enums",
+    "error_lines",
     "error_offset",
     "error_zero",
     "event_cpi",

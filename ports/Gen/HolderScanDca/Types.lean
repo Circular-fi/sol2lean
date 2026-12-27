@@ -49,6 +49,84 @@ abbrev errTotalAmountBelowMinimum : UInt32 := 6016
 abbrev errMinTotalBelowNumCycles : UInt32 := 6017
 abbrev errCycleOverRefund : UInt32 := 6018
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+  (6000, "ProgramPaused", "Program is paused"),
+  (6001, "InvalidAmount", "Amount must be greater than zero"),
+  (6002, "InvalidInputMint", "Input mint must be Wrapped SOL"),
+  (6003, "FrequencyTooLow", "Cycle frequency must be at least 60 seconds"),
+  (6004, "FrequencyTooHigh", "Cycle frequency exceeds MAX_CYCLE_FREQUENCY cap"),
+  (6005, "NumCyclesTooHigh", "Number of cycles exceeds MAX_NUM_CYCLES cap"),
+  (6006, "InvalidCreatedAt", "created_at is outside the allowed tolerance window"),
+  (6007, "CycleTooEarly", "Cycle is not due yet"),
+  (6008, "OrderInactive", "Order is no longer active"),
+  (6009, "OrderComplete", "Order has no remaining cycles"),
+  (6010, "UnauthorizedKeeper", "Unauthorized keeper"),
+  (6011, "FeeTooHigh", "Fee parameters exceed their configured cap"),
+  (6012, "UnauthorizedAdmin", "Unauthorized admin"),
+  (6013, "NoPendingAdmin", "No pending admin transfer"),
+  (6014, "PendingAdminMismatch", "Signer does not match pending admin"),
+  (6015, "MathOverflow", "Arithmetic overflow"),
+  (6016, "TotalAmountBelowMinimum", "Total DCA amount is below the configured minimum"),
+  (6017, "MinTotalBelowNumCycles", "min_total_in_amount must be greater than or equal to default_num_cycles"),
+  (6018, "CycleOverRefund", "refund would push cycles_remaining above initial_num_cycles")]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "admin",
+  "config",
+  "system_program",
+  "new_admin",
+  "owner",
+  "input_mint",
+  "output_mint",
+  "order",
+  "escrow_token_account",
+  "escrow_authority",
+  "user_input_ata",
+  "fee_vault",
+  "token_program",
+  "keeper",
+  "keeper_input_ata"]
+abbrev Acct.admin : UInt64 := 0
+abbrev Acct.config : UInt64 := 1
+abbrev Acct.system_program : UInt64 := 2
+abbrev Acct.new_admin : UInt64 := 3
+abbrev Acct.owner : UInt64 := 4
+abbrev Acct.input_mint : UInt64 := 5
+abbrev Acct.output_mint : UInt64 := 6
+abbrev Acct.order : UInt64 := 7
+abbrev Acct.escrow_token_account : UInt64 := 8
+abbrev Acct.escrow_authority : UInt64 := 9
+abbrev Acct.user_input_ata : UInt64 := 10
+abbrev Acct.fee_vault : UInt64 := 11
+abbrev Acct.token_program : UInt64 := 12
+abbrev Acct.keeper : UInt64 := 13
+abbrev Acct.keeper_input_ata : UInt64 := 14
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+  "programs/holderscan-dca/src/instructions/accept_admin.rs",
+  "programs/holderscan-dca/src/instructions/cancel_order.rs",
+  "programs/holderscan-dca/src/instructions/create_order.rs",
+  "programs/holderscan-dca/src/instructions/execute_cycle.rs",
+  "programs/holderscan-dca/src/instructions/initialize_config.rs",
+  "programs/holderscan-dca/src/instructions/propose_admin.rs",
+  "programs/holderscan-dca/src/instructions/refund_cycle.rs",
+  "programs/holderscan-dca/src/instructions/update_config.rs",
+  "programs/holderscan-dca/src/lib.rs"]
+abbrev Src.instructions_accept_admin : UInt64 := 0
+abbrev Src.instructions_cancel_order : UInt64 := 1
+abbrev Src.instructions_create_order : UInt64 := 2
+abbrev Src.instructions_execute_cycle : UInt64 := 3
+abbrev Src.instructions_initialize_config : UInt64 := 4
+abbrev Src.instructions_propose_admin : UInt64 := 5
+abbrev Src.instructions_refund_cycle : UInt64 := 6
+abbrev Src.instructions_update_config : UInt64 := 7
+abbrev Src.lib : UInt64 := 8
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256

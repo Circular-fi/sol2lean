@@ -155,7 +155,7 @@ class Refusals(unittest.TestCase):
         go(a(resize), ("p", "Signer", None)).validate_lean()
         self.refused("realloc of a with the optional account p", go(a(resize), ("p?", "Signer", None)).validate_lean)
         # the feature that lets them be left out
-        next_b = lambda **k: next(x.strip() for x in go(a(), b, **k).validate_lean().split("\n") if "let a1" in x)
+        next_b = lambda **k: next(x.strip() for x in go(a(), b, **k).validate_lean().split("\n") if "← nextAcc" in x and "a1" in x)
         self.assertEqual(next_b(), "let a1 ← nextAccOpt w progId")
         self.assertEqual(next_b(missing_optionals=True), "let a1 ← nextAccOptMissing w progId")
         self.refused("--missing-optionals", next_b, missing_optionals=None)
@@ -270,11 +270,11 @@ class Refusals(unittest.TestCase):
 
     def test_mint_init_bump(self):
         g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")
-        env = {"accounts": {"m": "a0", "payer": "a1"}, "records": {}, "args": {"x": (8, ("prim", "u8"))}, "bumps": {"m": 16}, "fields": [], "system": "a2", "token_program": "a3", "optional": set()}
+        env = {"accounts": {"m": "a0", "payer": "a1"}, "records": {}, "args": {"x": (8, ("prim", "u8"))}, "bumps": {"m": 16}, "fields": [], "system": "a2", "token_program": "a3", "optional": set(), "origin": None}
         for bump, checks in ((None, 0), ("x", 1)):
             c = {"if_needed": False, "payer": "payer", "space": None, "args": {"decimals": "6", "authority": "payer"}, "seeds": {"list": ['b"m"'], "bump": bump}}
             lines = g.init_mint("Go", {"name": "m", "kind": "Account", "inner": "Mint", "constraints": []}, c, "a0", env)
-            self.assertEqual(sum("requireA (bump.toUInt64 == ((← loadU64 ctx 8)))" in x for x in lines), checks)
+            self.assertEqual(sum("requireValues (bump.toUInt64 == ((← loadU64 ctx 8)))" in x for x in lines), checks)
 
     def test_key_literals(self):
         g = Gen({"anchor": "1.2.2", "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": None, "consts": {}, "fns": {}, "types": []}, "T")
@@ -516,12 +516,93 @@ class Refusals(unittest.TestCase):
         self.refused("over: twice", lower, "a :: over (s.n)", ambiguous={"over": "twice"}, **k)
         lower("S :: over (s.n)", ambiguous={"over": "twice"}, **k)
 
+    def test_error_origins(self):
+        """What the log says of an error (its text and lines: gen/cases, against Anchor's)."""
+        raw = {"kind": "raw", "expr": "p.key() == ID", "error": None}
+        init = {"kind": "init", "if_needed": False, "init_kind": "program", "payer": "p", "space": "8", "args": {}, "seeds": None}
+        fields = [("p", "Signer", None, raw), ("a", "UncheckedAccount", None, init), ("system_program", "Program", "System")]
+        files = ["programs/t/src/ix/mod.rs", "programs/t/src/ix.rs", "programs/t/src/lib.rs"]
+        g = program(fields, files=files)
+        lean = g.validate_lean()
+        self.assertIn("  onAccount Acct.p (conGo_p ctx progId)", lean)
+        self.assertRegex(lean, r"let a0 ← onAccount Acct\.p do\n(    .*\n)*    chkSigner a0\n(    .*\n)*    return a0\n")
+        self.assertIn("  let a1 ← nextAcc w\n", lean)  # `init`: a missing account is not named
+        self.assertRegex(lean, r"  unnamed \(anchorInitAccount")  # a model that does not say the line
+        types = g.types_lean()
+        self.assertIn("abbrev Acct.a : UInt64 := 1\n", types)
+        self.assertEqual(re.findall(r"abbrev (Src\.\w+)", types), ["Src.ix", "Src.ix_", "Src.lib"])
+        g.m["accounts"]["Go"]["origin"] = {"file": files[2], "line": 12}
+        self.assertRegex(g.validate_lean(), r"  onSource Src\.lib 12 \(anchorInitAccount")
+        many = program(fields, files=[f"src/f{i}.rs" for i in range(130)])  # the origin has 7 bits for the file
+        many.m["accounts"]["Go"]["origin"] = {"file": "src/f129.rs", "line": 1}
+        self.assertRegex(many.validate_lean(), r"  unnamed \(anchorInitAccount")
+        self.assertIn("abbrev Src.f127 : UInt64 := 127\n", many.types_lean() + "\n")
+        self.assertEqual([x[:16] for x in many.notes], ["130 source files"])
+        # 0.14 logs numbers alone
+        old = program([("p", "Signer", None, raw)], "0.14.0")
+        self.assertNotIn("onAccount", old.validate_lean())
+        self.assertNotIn("errorTexts", old.types_lean())
+        # `#[msg]` is a format string, or left out; before 0.31 Anchor had other words
+        code = lambda n, name, msg=None: {"code": n, "name": name, "msg": msg}
+        errors = {"name": "E", "codes": [code(6000, "A", "100% {{x}} \"y\""), code(6001, "B")]}
+        g = program([], more_errors=[{"name": "F", "codes": [code(6000, "C", "c")]}])
+        g.m["errors"] = errors
+        self.assertEqual(g.error_texts(), [(6000, "A", '100% {x} "y"'), (6001, "B", "B"), (6000, "C", "c")])
+        self.assertIn("error 6000 has several names (A, C): the log says the first", g.notes)
+        self.assertIn('  (6000, "A", "100% {x} \\"y\\""),', g.types_lean())
+        words = lambda anchor: dict((n, m) for n, _, m in program([], anchor).error_texts()).get(100)
+        self.assertEqual((words("0.30.1"), words("0.31.1")), ("8 byte instruction identifier not provided", None))
+        # `token::` without `init` names no account before 1.2
+        token = {"kind": "token_account", "mint": None, "authority": "p", "token_program": None}
+        for anchor, named in (("1.1.2", False), ("1.2.2", True)):
+            lean = program([("p", "Signer", None), ("t", "InterfaceAccount", "TokenAccount", token), ("token_program", "Interface", "TokenInterface")], anchor, anchor_lock=anchor).validate_lean()
+            self.assertEqual("  unnamed (chkTokenAuthority a1 a0)" not in lean, named, anchor)
+
+    def test_lines_of_macros(self):
+        """`require!` and the like in a function: their file and line, and the two values (gen/cases/error_lines)."""
+        errors = {"name": "E", "codes": [{"code": 6000, "name": "A", "msg": None}]}
+        at = lambda *lines: [{"file": "src/a/mod.rs", "line": n} for n in lines]
+
+        def of(body, throws, anchor="1.2.2", fields="n: u64, i: i64, k: Pubkey, big: u128, o: Option < u64 >"):
+            fs, pre = [dict(zip(("name", "ty"), x.split(": "))) for x in fields.split(", ")], []
+            g = Gen({"anchor": anchor, "name": "t", "program_id": PID, "instructions": [], "accounts": {}, "errors": errors, "consts": {}, "files": ["src/a/mod.rs"],
+                     "types": [{"name": "S", "attr": "account", "init_space": True, "fields": fs, "variants": None}],
+                     "fns": {"f": {"params": ["s"], "types": ["& S"], "ret": "Result < bool >", "body": body, "throws": throws}}}, "T")
+            env = {"accounts": {"s": "a0"}, "records": {"s": ("S", 8)}, "args": {}, "fields": [], "optional": set(), "opened": set()}
+            g.lower(Parser("f(&s)?").parse(), env, pre, want="bool")
+            return "\n".join(pre), g.notes
+        two = "{ require ! (s.n > 1 , E :: A) ; if s.n == 9 { return Err (error ! (E :: A)) ; } Ok (s.n != 5) }"
+        lean, notes = of(two, at(3, 7))
+        self.assertEqual((re.findall(r"errAt 6000 Src\.a (\d+)", lean), notes), (["3", "7"], []))
+        for throws in ([], at(3)):  # not all of them are known: none is told
+            lean, notes = of(two, throws)
+            self.assertEqual((lean.count("bareErr 6000"), "errAt" in lean, len(notes)), (2, False, 1))
+        self.assertIn("bareErr", of(two, at(3, 7), "0.14.0")[0])
+        self.assertIn("(errAt 6000 Src.a 4)", of("{ let n = s.o.ok_or(error ! (E :: A)) ? ; Ok (n == 1) }", at(4))[0])
+        self.assertIn("(bareErr 6000)", of("{ let n = s.o.ok_or(E :: A) ? ; Ok (n == 1) }", [])[0])
+        for macro, a, b, said in (("eq", "s.n", "3", "requireValues ("), ("gt", "s.i", "-3", "requireValuesI64 ("), ("keys_eq", "s.k", "ID", "failKeys "), ("keys_neq", "s.k", "ID", "failKeys ")):
+            self.assertRegex(of(f"{{ require_{macro} ! ({a} , {b} , E :: A) ; Ok (true) }}", at(2))[0], rf"{re.escape(said)}.*\(errAt 6000 Src\.a 2\)$")
+        lean, notes = of("{ require_eq ! (s.big , 3 , E :: A) ; Ok (true) }", at(2))
+        self.assertRegex(lean, r"SolanaM\.require .*errAt")
+        self.assertRegex(notes[0], "the values that a `require_eq!` compares")
+
+    def test_interface_accounts(self):
+        """The version of Token-2022's crate counts for an account of 166 bytes."""
+        of = lambda crate, anchor="1.2.2": program([("m", "InterfaceAccount", "Mint")], anchor, token_2022=crate)
+        for crate, anchor, v in ((None, "1.2.2", 1201), (None, "0.31.1", 600), ("spl-token-2022 10.0.0", "0.32.1", 1000), ("spl-token-2022 6.0.0, spl-token-2022 8.0.1", "0.31.1", 600)):
+            g = of(crate, anchor)
+            self.assertIn(f"chkIfaceMint a0 {v}\n", g.validate_lean())
+            self.assertEqual(g.notes, [])
+        g = of("spl-token-2022 6.0.0, spl-token-2022-interface 2.1.0", "0.31.1")
+        self.assertIn("chkIfaceMint a0 600\n", g.validate_lean())
+        self.assertEqual(len(g.notes), 1)
+
     def test_keys_the_accounts_hold(self):
         s = {"name": "S", "attr": "account", "init_space": True, "fields": [{"name": "p", "ty": "Pubkey"}, {"name": "n", "ty": "u64"}], "variants": None}
-        for kind, ptr in (("address", "keyPtr"), ("owner", "ownerPtr")):
+        for kind, ptr, e in (("address", "keyPtr", "constraintAddress"), ("owner", "ownerPtr", "constraintOwner")):
             of = lambda expr: program([("s", "Account", "S"), ("a", "UncheckedAccount", None, {"kind": kind, kind: expr, "error": None})], types=[s]).validate_lean()
-            self.assertIn(f"pubkeyEq (AccountView.{ptr} a1)", of("s . p"))
-            self.assertIn(f"keyIs (AccountView.{ptr} a1)", of("ID"))
+            self.assertRegex(of("s . p"), rf"requireSameKey \(AccountView.{ptr} a1\) .* \(aerr AErr.{e}\)")
+            self.assertRegex(of("ID"), rf"requireKeyConst \(AccountView.{ptr} a1\) .* \(aerr AErr.{e}\)")
             for expr in ("s . n", "s . none", "b . p"):
                 with self.assertRaises(Unsupported, msg=expr):
                     of(expr)
@@ -631,7 +712,7 @@ class Refusals(unittest.TestCase):
         of = lambda *cs, anchor="1.2.2", types=None, kind="AccountLoader", inner="Z", **m: program([("z", kind, inner, *cs)], anchor, types=types or [part, z()], overflow_checks=True, **m)
         raw = lambda expr, **k: of({"kind": "raw", "expr": expr, "error": None}, **k)
         self.assertEqual(of().memory_fields("Part"), {"x": ("u64", 0), "on": ("bool", 8), "k": ("u16", 10)})
-        for expr, lean in (("z . load () ? . parts [1] . x == 1", "(← loadU64 at0 56) == 1"), ("z . load () ? . parts [1] . on", "(← loadU8 at0 64).toUInt64 != 0"), ("z . load_mut () ? . n == 1", "← Z.loadMut a0"),
+        for expr, lean in (("z . load () ? . parts [1] . x == 1", "(← loadU64 at0 56) == 1"), ("z . load () ? . parts [1] . on", "(← loadU8 at0 64).toUInt64 != 0"), ("z . load_mut () ? . n == 1", "← unnamed (Z.loadMut a0)"),
                            ("(& z . load () ?) . p == ID", "pubkeyEq (at0 + 8)")):
             self.assertIn(lean, raw(expr).validate_lean(), expr)
         for expr, why in (("z . load () ? . parts [2] . x == 1", "element"), ("z . load () ? . none == 1", "field none"), ("z . load () ? . f == z . load () ? . f", "f64"), ("z . load () ? . w [0] == 1", None),
@@ -693,7 +774,7 @@ class Refusals(unittest.TestCase):
         self.assertRegex(lean("t", "TokenAccount", init("token", **token), first=two), r"anchorInitTokenAccountV1 a6 a0 a7 a2 a4 ")
         for anchor, fn, number in (("1.2.1", "anchorInitTokenAccount", 1201), ("0.29.0", "anchorInitTokenAccount", 9), ("0.27.0", "anchorInitTokenAccount", 5)):
             text = lean("t", "TokenAccount", init("token", True, **token), anchor=anchor, anchor_lock=anchor)
-            self.assertRegex(text, rf"{fn} .* 0 {number}\n")
+            self.assertRegex(text, rf"{fn} .* 0 {number}\)\n")
             self.assertEqual("chkTokenTokenProgram" in text, anchor != "0.27.0")  # 0.27 does not compare it
             text = lean("t", "Mint", init("mint", True, decimals="6", authority="s . k"), anchor=anchor, anchor_lock=anchor)
             self.assertIn("anchorInitAccount a", text)
@@ -911,7 +992,7 @@ class Refusals(unittest.TestCase):
                 "Go": {"ix_args": of_outer, "fields": [f("pay", "Composite", type), *outer]}, "Pay": {"ix_args": of_inner, "fields": list(inner)}}, **more).validate_lean()
         # the accounts of the struct, then its constraints, then what follows it
         lean = of([f("last", "Signer")], [f("s", "Account", "S", raw("s.n > 1")), f("t", "UncheckedAccount")])
-        at = [lean.index(x) for x in ("storeU64 ctx 0 a0", "storeU64 ctx 8 a1", "  conGo_pay_s ctx progId", "chkSigner a2")]
+        at = [lean.index(x) for x in ("storeU64 ctx 0 a0", "storeU64 ctx 8 a1", "onAccount Acct.s (conGo_pay_s ctx progId)", "chkSigner a2")]
         self.assertEqual(at, sorted(at))
         self.assertIn("-- check Go.pay_s.raw", lean)
         self.assertIn("SolanaM.require ((← loadU64 ctx (16 + 0)) == 2)", of([f("last", "Signer", None, raw("pay.s.n == 2"))]))
@@ -934,6 +1015,14 @@ class Refusals(unittest.TestCase):
         self.assertIn("conGo", of([], test, (some, [], ["x: u64"]), type="crate::pay::Pay"))
         self.refused("(0.14)", of, [], anchor="0.14.0")
         self.refused("signer of the struct of accounts `more`", of, [f("more", "Composite", "Pay", {"kind": "signer", "error": None})])
+        # an error of `exit` names the struct, and that of an account given twice the key of one in the struct
+        mut, two = {"kind": "mut", "error": None}, lambda *own, **k: of([f(x, "Account", "S", mut) for x in own], [f("s", "Account", "S", mut), f("t", "Account", "S", mut)], **k)
+        self.assertRegex(two(), r"onAccount Acct\.pay \(S\.exit ")
+        self.assertNotRegex(two(), r"onAccount Acct\.s \(S\.exit ")
+        self.assertIn("onDuplicate (fun _ => Acct.t) (chkNoDupMutArr dups 2)", two())  # in the struct's own `try_accounts`
+        self.assertIn("onDuplicateIn dups (fun _ => byKey) (chkNoDupMutArr dups 2)", two())
+        self.assertIn("onDuplicateIn dups (fun j => if j == 1 then Acct.y else byKey) (chkNoDupMutArr dups 4)", two("x", "y"))
+        self.assertNotIn("onDuplicate", two("x", anchor="0.32.1"))
 
     def test_many_instructions(self):
         # past what Lean goes down by itself in one chain of `if`

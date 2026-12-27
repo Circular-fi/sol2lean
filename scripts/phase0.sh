@@ -17,7 +17,7 @@ if [ "$(git rev-parse HEAD)" != a49cc65f84682eca6c5ddaefc5c22a5a19a55b48 ]; then
 fi
 if git diff --quiet; then git apply "$ROOT/vendor/patches/0001-sol2lean-extra-syscalls.patch"; fi
 if ! git diff --quiet -- . && ! diff -q <(git diff) "$ROOT/vendor/patches/0001-sol2lean-extra-syscalls.patch" >/dev/null; then
-  echo "vendor/lean-svm has local changes that differ from vendor/patches" >&2; exit 1
+  echo "vendor/lean-svm has local changes that differ from vendor/patches: run scripts/setup.sh" >&2; exit 1
 fi
 
 cd "$ROOT/ports"

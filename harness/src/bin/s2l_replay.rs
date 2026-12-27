@@ -2,7 +2,7 @@
 //!
 //! s2l-replay --program <ID> --corpus <txs.jsonl> --signatures <sigs.json> --a <orig.so> --b <cand.so>
 //!            --stub <noop.so> [--names ix1,ix2,…] [--limit N] [--json out.json] [--final <current.json>] [--dump-final <out.json>]
-//!            [--variants | --variants-all] [--skeleton 0.14|0.29|0.32|1.2] [--external <external.json>] [--others <others.json>]
+//!            [--variants | --variants-all] [--skeleton 0.14|0.29|0.32|1.2] [--errors exact|text] [--external <external.json>] [--others <others.json>]
 //!            [--token-programs auto|real|stub] [--token-elf[-b] <program id>=<elf> …] [--clock <clock.json>]
 //!            [--explore <model.json> [--explore-budget N] [--explore-rounds N] [--explore-json <out.json>]]
 //!
@@ -26,6 +26,9 @@
 //! sides (e.g. the one deployed on mainnet); `--token-elf-b` on side B only, so that A = B
 //! compares it with LiteSVM's on every transaction.
 //!
+//! `--upgrade-at <n>`: B runs A's ELF for the first n transactions compared, then the upgradeable
+//! loader upgrades it in place to `--b` (`upgrade.rs`): the port goes on from the original's state.
+//!
 //! `--explore <model.json>` (`gen/models/<name>.json`), after everything else: calls to every
 //! instruction of the program built from its model, the history's values and the state the
 //! replay left, steered by the original's errors, compared A vs B (`explore.rs`).
@@ -40,6 +43,7 @@ use {
     base64::Engine,
     sol2lean_harness::{
         anchor::disc,
+        errors::ErrorLines,
         explore::{Explorer, Model},
         replay::*,
     },
@@ -65,14 +69,18 @@ fn main() -> ExitCode {
         recs.truncate(l.parse().unwrap());
     }
     let start = recs.iter().find(|r| !r.missing).map(|r| r.slot).unwrap_or(0);
-    let mut r = Replay::new(program, &std::fs::read(&pa).unwrap(), &std::fs::read(&pb).unwrap(), std::fs::read(need("--stub")).unwrap(), start);
+    let mut upgrade = arg(&args, "--upgrade-at").map(|n| (n.parse::<usize>().expect("--upgrade-at: a number"), std::fs::read(&pb).unwrap()));
+    // B's ELF at the start: A's until the upgrade
+    let first_b = if upgrade.is_some() { pa.clone() } else { pb.clone() };
+    let mut r = Replay::new(program, &std::fs::read(&pa).unwrap(), &std::fs::read(&first_b).unwrap(), std::fs::read(need("--stub")).unwrap(), start);
     r.variants = if args.iter().any(|a| a == "--variants-all") { 2 } else if args.iter().any(|a| a == "--variants") { 1 } else { 0 };
     // `--earlier <earlier.json>` (`capture.py earlier-elf`): the target's earlier versions (rule 29)
     if let Some(p) = arg(&args, "--earlier") {
         let v: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
         let versions = v.iter().map(|x| (x["until_slot"].as_u64().unwrap(), std::fs::read(x["file"].as_str().unwrap()).unwrap())).collect();
-        r.set_earlier(versions, std::fs::read(&pa).unwrap(), std::fs::read(&pb).unwrap());
+        r.set_earlier(versions, std::fs::read(&pa).unwrap(), std::fs::read(&first_b).unwrap());
     }
+    r.errors = ErrorLines::from_args(&args);
     if let Some(p) = arg(&args, "--skeleton") {
         r.skeleton = Some(Skeleton::for_profile(&p, 999999, &codes(&args)));
     }
@@ -161,6 +169,11 @@ fn main() -> ExitCode {
             }
             continue;
         }
+        if let Some((_, elf)) = upgrade.take_if(|(n, _)| *n == rep.transactions) {
+            sol2lean_harness::upgrade::upgrade(&mut r.b, &program, &elf).expect("the loader refused the upgrade");
+            (0..2).for_each(|_| sol2lean_harness::upgrade::next_slot(&mut r.a));
+            println!("upgraded in place after {} transactions", rep.transactions);
+        }
         let t = r.step(rec);
         rep.transactions += 1;
         let e = rep.by_kind.entry(t.kind.clone()).or_default();
@@ -220,6 +233,7 @@ fn main() -> ExitCode {
             rep.token_misses.push(t);
         }
     }
+    assert!(upgrade.is_none(), "--upgrade-at: only {} transactions are compared", rep.transactions);
     rep.stubs = r.stubs();
     println!("replay of {} ({} transactions; skipped: {} missing, {} deployments of the program) — A={} B={}", rep.program, rep.transactions, rep.skipped_missing, rep.skipped_deployment, rep.elf_a, rep.elf_b);
     if rep.earlier > 0 {
@@ -351,6 +365,7 @@ fn main() -> ExitCode {
         let mut owned = r.owned.clone();
         let mut x = Explorer::new(Model::load(&m), program, &recs, budget, rounds, &m);
         x.skeleton = r.skeleton.as_ref();
+        x.errors = r.errors;
         x.run(&mut r.a, &mut r.b, &mut owned, &r.registry);
         x.print();
         explore_ok = x.report.hard_divergences() == 0;

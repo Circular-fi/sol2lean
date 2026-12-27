@@ -35,6 +35,10 @@
   "accounts": {
     "Initialize": {
       "ix_args": null,
+      "origin": {
+        "file": "src/lib.rs",
+        "line": 73
+      },
       "fields": [
         {
           "name": "owner",
@@ -162,6 +166,10 @@
     },
     "Move": {
       "ix_args": null,
+      "origin": {
+        "file": "src/lib.rs",
+        "line": 98
+      },
       "fields": [
         {
           "name": "owner",
@@ -340,5 +348,12 @@
   "modules": [
     "anchor_vault"
   ],
+  "files": [
+    "src/lib.rs"
+  ],
+  "program_origin": {
+    "file": "src/lib.rs",
+    "line": 15
+  },
   "logs": []
 }

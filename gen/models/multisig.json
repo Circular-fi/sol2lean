@@ -76,6 +76,10 @@
   "accounts": {
     "Approve": {
       "ix_args": null,
+      "origin": {
+        "file": "src/lib.rs",
+        "line": 182
+      },
       "fields": [
         {
           "name": "multisig",
@@ -115,6 +119,10 @@
     },
     "Auth": {
       "ix_args": null,
+      "origin": {
+        "file": "src/lib.rs",
+        "line": 191
+      },
       "fields": [
         {
           "name": "multisig",
@@ -156,6 +164,10 @@
     },
     "CreateMultisig": {
       "ix_args": null,
+      "origin": {
+        "file": "src/lib.rs",
+        "line": 167
+      },
       "fields": [
         {
           "name": "multisig",
@@ -181,6 +193,10 @@
     },
     "CreateTransaction": {
       "ix_args": null,
+      "origin": {
+        "file": "src/lib.rs",
+        "line": 173
+      },
       "fields": [
         {
           "name": "multisig",
@@ -222,6 +238,10 @@
     },
     "ExecuteTransaction": {
       "ix_args": null,
+      "origin": {
+        "file": "src/lib.rs",
+        "line": 203
+      },
       "fields": [
         {
           "name": "multisig",
@@ -408,5 +428,12 @@
   "modules": [
     "multisig"
   ],
+  "files": [
+    "src/lib.rs"
+  ],
+  "program_origin": {
+    "file": "src/lib.rs",
+    "line": 27
+  },
   "logs": []
 }

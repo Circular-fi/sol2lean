@@ -65,9 +65,22 @@ pub struct Model {
     /// the types with an `Id` the sources give, for `Program<'info, T>`: the expression of the id
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub programs: BTreeMap<String, String>,
+    /// the source files where an error may be made (`require!`, `err!`, `error!`)
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub files: BTreeSet<String>,
+    /// `#[program]`, whose line the errors of the IDL instructions give
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program_origin: Option<Origin>,
     /// the format strings of the crate's `msg!` calls, in source order (comments skipped)
     #[serde(default)]
     pub logs: Vec<String>,
+}
+
+/// What `file!()` and `line!()` are there: the path is from the workspace's directory.
+#[derive(Serialize, Clone, PartialEq, Debug)]
+pub struct Origin {
+    pub file: String,
+    pub line: usize,
 }
 
 fn is_off(x: &Option<bool>) -> bool {
@@ -80,6 +93,9 @@ pub struct Fn {
     pub types: Vec<String>,
     pub ret: String,
     pub body: String,
+    /// where its `require!`, `err!` and `error!` are, in the order of `body`
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub throws: Vec<Origin>,
 }
 
 #[derive(Serialize)]
@@ -112,6 +128,9 @@ pub struct Arg {
 pub struct AccountsStruct {
     /// `#[instruction(...)]` arguments, deserialized again by `try_accounts`.
     pub ix_args: Option<Vec<Arg>>,
+    /// its `#[derive(Accounts)]`, whose line the errors of its `init` give
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
     pub fields: Vec<Field>,
 }
 

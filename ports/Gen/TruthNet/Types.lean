@@ -74,6 +74,92 @@ abbrev errAlreadyDrained : UInt32 := 6030
 abbrev errQuestionTooLong : UInt32 := 6031
 abbrev errRejoinedAfterCommit : UInt32 := 6032
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+  (6000, "VotingEnded", "Voting period has ended."),
+  (6001, "VotingStillActive", "Voting is still active."),
+  (6002, "AlreadyFinalized", "Voting has already been finalized."),
+  (6003, "AlreadyJoined", "You have already joined the network."),
+  (6004, "AlreadyInitialized", "Question counter already exists."),
+  (6005, "AlreadyVoted", "You have already voted on this question."),
+  (6006, "AlreadyRevealed", "You have already revealed your vote."),
+  (6007, "InvalidReveal", "Invalid voting reveal."),
+  (6008, "NotJoined", "You have already leaved the network."),
+  (6009, "RentNotExpiredOrVotesExist", "Rent period has not expired or votes have been committed."),
+  (6010, "InvalidTimeframe", "Invalid timeframe."),
+  (6011, "CommitPhaseEnded", "Commit phase ended."),
+  (6012, "RevealPhaseEnded", "Reveal phase ended."),
+  (6013, "NotEligible", "You're not eligible"),
+  (6014, "AlreadyClaimed", "Already claimed."),
+  (6015, "NoEligibleVoters", "No eligible voters."),
+  (6016, "InvalidVaultAccount", "Invalid vault account"),
+  (6017, "InsufficientFunds", "Insufficient funds."),
+  (6018, "Overflow", "Overflow"),
+  (6019, "InsufficientMajority", "Winning votes do not meet the required 51% majority."),
+  (6020, "QuestionIdMismatch", "Question ID mismatch."),
+  (6021, "NotPartOfVoterList", "Not a part of the voters list."),
+  (6022, "RemainingRewardExists", "Remaining reward exists, cannot delete."),
+  (6023, "QuestionTooShort", "Question must be at least 10 characters long."),
+  (6024, "RewardTooSmall", "Reward must be at least 0.05 SOL."),
+  (6025, "RevealPhaseNotOver", "Reveal phase is not yet over."),
+  (6026, "CannotDrainReward", "Cannot drain: commits or reveals exist or phases not ended."),
+  (6027, "CannotDeleteQuestion", "Cannot delete: question still has active or unclaimed participation."),
+  (6028, "RentNotExpired", "Rent has not yet expired."),
+  (6029, "AlreadyEligibleOrWinner", "You were a winner or already eligible for reward."),
+  (6030, "AlreadyDrained", "Vault is already drained."),
+  (6031, "QuestionTooLong", "The question is too long."),
+  (6032, "RejoinedAfterCommit", "You rejoined after committing. You can't reveal this vote."),
+  (100, "InstructionMissing", "8 byte instruction identifier not provided"),
+  (3001, "AccountDiscriminatorNotFound", "No 8 byte discriminator was found on the account"),
+  (3002, "AccountDiscriminatorMismatch", "8 byte discriminator did not match what was expected")]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "user_record",
+  "vault",
+  "user",
+  "system_program",
+  "question_counter",
+  "question",
+  "asker",
+  "voter_record",
+  "voter",
+  "fee_receiver",
+  "from",
+  "to",
+  "base",
+  "program",
+  "buffer",
+  "authority",
+  "idl",
+  "account",
+  "sol_destination"]
+abbrev Acct.user_record : UInt64 := 0
+abbrev Acct.vault : UInt64 := 1
+abbrev Acct.user : UInt64 := 2
+abbrev Acct.system_program : UInt64 := 3
+abbrev Acct.question_counter : UInt64 := 4
+abbrev Acct.question : UInt64 := 5
+abbrev Acct.asker : UInt64 := 6
+abbrev Acct.voter_record : UInt64 := 7
+abbrev Acct.voter : UInt64 := 8
+abbrev Acct.fee_receiver : UInt64 := 9
+abbrev Acct.from : UInt64 := 10
+abbrev Acct.to : UInt64 := 11
+abbrev Acct.base : UInt64 := 12
+abbrev Acct.program : UInt64 := 13
+abbrev Acct.buffer : UInt64 := 14
+abbrev Acct.authority : UInt64 := 15
+abbrev Acct.idl : UInt64 := 16
+abbrev Acct.account : UInt64 := 17
+abbrev Acct.sol_destination : UInt64 := 18
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+]
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256
@@ -86,10 +172,12 @@ abbrev heapUser : Ptr := heapBase + 0x6000
 
 /-! ### Borsh layouts (decoded as cell records) -/
 
-/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. -/
+/-- Copy `n` bytes at the pointer in `cell` to the detach area and repoint the cell. A panic when the
+    area (8 KiB for the whole instruction) is full: Anchor's heap may still have room there. -/
 @[noinline] def detachCell (cell n : Ptr) : SolanaM Unit := do
   let top ← loadU64 heapDetachTop 0
   let dst := if top == 0 then heapDetach else top
+  if n > heapUser - dst then rustPanic
   memcpy dst (← loadU64 cell 0) n
   storeU64 cell 0 dst
   storeU64 heapDetachTop 0 (dst + ((n + 7) &&& 0xfffffffffffffff8))
@@ -207,6 +295,7 @@ abbrev Question.cells : UInt64 := 280
   storeU64 (rec + 160) 0 (← rdU64 r err)
   storeU64 (rec + 168) 0 (← rdU8 r err).toUInt64
   storeU64 (rec + 176) 0 (← rdU64 r err)
+  SolanaM.require ((← loadU64 (rec + 176) 0) &&& 0x7fffffffffffffff <= 0x7ff0000000000000) err
   storeU64 (rec + 184) 0 (if (← rdBool r err) then 1 else 0)
   storeU64 (rec + 192) 0 (← rdU64 r err)
   storeU64 (rec + 200) 0 (← rdU64 r err)
@@ -255,6 +344,7 @@ decreasing_by exact fuel_dec h
   wrU64 w (← loadU64 (rec + 152) 0)
   wrU64 w (← loadU64 (rec + 160) 0)
   wrU8 w (← loadU64 (rec + 168) 0)
+  if !((← loadU64 (rec + 176) 0) &&& 0x7fffffffffffffff <= 0x7ff0000000000000) then rustPanic
   wrU64 w (← loadU64 (rec + 176) 0)
   wrU8 w (← loadU64 (rec + 184) 0)
   wrU64 w (← loadU64 (rec + 192) 0)
@@ -368,6 +458,19 @@ abbrev WinnerResult.cells : UInt64 := 40
   storeU64 (rec + 16) 0 (← rdU64 r err)
   storeU64 (rec + 24) 0 (← rdU8 r err).toUInt64
   storeU64 (rec + 32) 0 (← rdU64 r err)
+  SolanaM.require ((← loadU64 (rec + 32) 0) &&& 0x7fffffffffffffff <= 0x7ff0000000000000) err
+
+@[noinline] def WinnerResult.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
+  let tmp ← stackAlloc 40
+  WinnerResult.load r tmp err
+
+def WinnerResult.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
+  if h : n = 0 then return ()
+  else
+    WinnerResult.skip r err
+    WinnerResult.skipN r err (n - 1)
+termination_by n.toNat
+decreasing_by exact fuel_dec h
 
 @[noinline] def WinnerResult.size (rec : Ptr) : SolanaM UInt64 := do
   return 33
@@ -377,6 +480,7 @@ abbrev WinnerResult.cells : UInt64 := 40
   wrU64 w (← loadU64 (rec + 8) 0)
   wrU64 w (← loadU64 (rec + 16) 0)
   wrU8 w (← loadU64 (rec + 24) 0)
+  if !((← loadU64 (rec + 32) 0) &&& 0x7fffffffffffffff <= 0x7ff0000000000000) then rustPanic
   wrU64 w (← loadU64 (rec + 32) 0)
 
 /-- Point every borrowed field of a `WinnerResult` record at a private copy (Anchor works on a

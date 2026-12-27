@@ -22,14 +22,14 @@ namespace Gen.HolderScanDca
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 176 bump.toUInt64
   -- check InitializeConfig.config.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   storeU8 (sd + 72) 0 bump
   seedAt sd 1 (sd + 72) 1
   let signer ← stackAlloc 16
   signerAt signer sd 2
   let space := (8 + 165)
   -- check InitializeConfig.config.init
-  anchorInitAccount sysv a0 a1 space progId signer
+  onSource Src.instructions_initialize_config 8 (anchorInitAccount sysv a0 a1 space progId signer)
   chkProgramAccount a1 progId acctDcaConfig 0 false
   DcaConfig.loadAcc a1 (ctx + 24)
   -- check InitializeConfig.config.mut
@@ -58,25 +58,29 @@ namespace Gen.HolderScanDca
   let w := heapWalker
   walkInitCap w input walkCap
   -- admin: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check InitializeConfig.admin.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.admin do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check InitializeConfig.admin.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<DcaConfig>
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check InitializeConfig.system_program.program
-  requireA (← AccountView.isExecutable a2) AErr.invalidProgramExecutable
-  conInitializeConfig_config ctx progId
-  conInitializeConfig_admin ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check InitializeConfig.system_program.program
+    requireA (← AccountView.isExecutable a2) AErr.invalidProgramExecutable
+    return a2
+  onAccount Acct.config (conInitializeConfig_config ctx progId)
+  onAccount Acct.admin (conInitializeConfig_admin ctx progId)
 
 /-- `InitializeConfig::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitializeConfig (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then DcaConfig.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (DcaConfig.exit a0 (ctx + 24))
 
 /-- `admin`: its constraints, in codegen order. -/
 @[noinline] def conUpdateConfig_admin (ctx progId : Ptr) : SolanaM Unit := do
@@ -96,7 +100,7 @@ namespace Gen.HolderScanDca
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 88))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check UpdateConfig.config.mut
   chkMut a1
 
@@ -148,23 +152,27 @@ namespace Gen.HolderScanDca
   let w := heapWalker
   walkInitCap w input walkCap
   -- admin: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check UpdateConfig.admin.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.admin do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check UpdateConfig.admin.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<DcaConfig>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check UpdateConfig.config.account
-  chkProgramAccount a1 progId acctDcaConfig 0 true
-  DcaConfig.loadAcc a1 (ctx + 16)
-  conUpdateConfig_admin ctx progId
-  conUpdateConfig_config ctx progId
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check UpdateConfig.config.account
+    chkProgramAccount a1 progId acctDcaConfig 0 true
+    DcaConfig.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.admin (conUpdateConfig_admin ctx progId)
+  onAccount Acct.config (conUpdateConfig_config ctx progId)
 
 /-- `UpdateConfig::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitUpdateConfig (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then DcaConfig.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (DcaConfig.exit a0 (ctx + 16))
 
 /-- `admin`: its constraints, in codegen order. -/
 @[noinline] def conProposeAdmin_admin (ctx progId : Ptr) : SolanaM Unit := do
@@ -184,7 +192,7 @@ namespace Gen.HolderScanDca
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 88))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check ProposeAdmin.config.mut
   chkMut a1
 
@@ -197,23 +205,27 @@ namespace Gen.HolderScanDca
   let w := heapWalker
   walkInitCap w input walkCap
   -- admin: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check ProposeAdmin.admin.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.admin do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check ProposeAdmin.admin.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<DcaConfig>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check ProposeAdmin.config.account
-  chkProgramAccount a1 progId acctDcaConfig 0 true
-  DcaConfig.loadAcc a1 (ctx + 16)
-  conProposeAdmin_admin ctx progId
-  conProposeAdmin_config ctx progId
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check ProposeAdmin.config.account
+    chkProgramAccount a1 progId acctDcaConfig 0 true
+    DcaConfig.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.admin (conProposeAdmin_admin ctx progId)
+  onAccount Acct.config (conProposeAdmin_config ctx progId)
 
 /-- `ProposeAdmin::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitProposeAdmin (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then DcaConfig.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (DcaConfig.exit a0 (ctx + 16))
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conAcceptAdmin_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -228,7 +240,7 @@ namespace Gen.HolderScanDca
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 88))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check AcceptAdmin.config.mut
   chkMut a1
   -- check AcceptAdmin.config.raw
@@ -242,22 +254,26 @@ namespace Gen.HolderScanDca
   let w := heapWalker
   walkInitCap w input walkCap
   -- new_admin: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check AcceptAdmin.new_admin.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.new_admin do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check AcceptAdmin.new_admin.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<DcaConfig>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check AcceptAdmin.config.account
-  chkProgramAccount a1 progId acctDcaConfig 0 true
-  DcaConfig.loadAcc a1 (ctx + 16)
-  conAcceptAdmin_config ctx progId
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check AcceptAdmin.config.account
+    chkProgramAccount a1 progId acctDcaConfig 0 true
+    DcaConfig.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.config (conAcceptAdmin_config ctx progId)
 
 /-- `AcceptAdmin::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitAcceptAdmin (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then DcaConfig.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (DcaConfig.exit a0 (ctx + 16))
 
 /-- `order`: its constraints, in codegen order. -/
 @[noinline] def conCreateOrder_order (ctx progId : Ptr) : SolanaM Unit := do
@@ -281,14 +297,14 @@ namespace Gen.HolderScanDca
   let bump ← findPda sd 5 progId (sd + 96)
   storeU64 ctx 296 bump.toUInt64
   -- check CreateOrder.order.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a4) (sd + 96)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a4) (sd + 96) (aerr AErr.constraintSeeds)
   storeU8 (sd + 136) 0 bump
   seedAt sd 5 (sd + 136) 1
   let signer ← stackAlloc 16
   signerAt signer sd 6
   let space := (8 + 139)
   -- check CreateOrder.order.init
-  anchorInitAccount sysv a0 a4 space progId signer
+  onSource Src.instructions_create_order 8 (anchorInitAccount sysv a0 a4 space progId signer)
   chkProgramAccount a4 progId acctDcaOrder 0 false
   DcaOrder.loadAcc a4 (ctx + 184)
   -- check CreateOrder.order.mut
@@ -314,13 +330,13 @@ namespace Gen.HolderScanDca
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 304 bump.toUInt64
   -- check CreateOrder.escrow_token_account.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a5) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a5) (sd + 48) (aerr AErr.constraintSeeds)
   storeU8 (sd + 88) 0 bump
   seedAt sd 2 (sd + 88) 1
   let signer ← stackAlloc 16
   signerAt signer sd 3
   -- check CreateOrder.escrow_token_account.init
-  anchorInitTokenAccount sysv a0 a5 a2 a9 (AccountView.keyPtr a6) signer 1201
+  onSource Src.instructions_create_order 8 (anchorInitTokenAccount sysv a0 a5 a2 a9 (AccountView.keyPtr a6) signer 1201)
   chkSplTokenAccount a5
   -- check CreateOrder.escrow_token_account.mut
   chkMut a5
@@ -345,7 +361,7 @@ namespace Gen.HolderScanDca
   storeU8 (sd + 72) 0 ((← loadU64 ctx (88 + 88))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check CreateOrder.config.raw
   SolanaM.require (!((← loadU64 ctx (88 + 80)) != 0)) (aerr 6000)
 
@@ -373,7 +389,7 @@ namespace Gen.HolderScanDca
   seedAt sd 1 (AccountView.keyPtr a4) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 312 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a6) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a6) (sd + 48) (aerr AErr.constraintSeeds)
 
 /-- `user_input_ata`: its constraints, in codegen order. -/
 @[noinline] def conCreateOrder_user_input_ata (ctx progId : Ptr) : SolanaM Unit := do
@@ -408,26 +424,34 @@ namespace Gen.HolderScanDca
   let w := heapWalker
   walkInitCap w input walkCap
   -- owner: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check CreateOrder.owner.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.owner do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check CreateOrder.owner.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<DcaConfig>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check CreateOrder.config.account
-  chkProgramAccount a1 progId acctDcaConfig 0 true
-  DcaConfig.loadAcc a1 (ctx + 88)
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check CreateOrder.config.account
+    chkProgramAccount a1 progId acctDcaConfig 0 true
+    DcaConfig.loadAcc a1 (ctx + 88)
+    return a1
   -- input_mint: Account<Mint>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check CreateOrder.input_mint.spl-mint
-  chkSplMint a2
+  let a2 ← onAccount Acct.input_mint do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check CreateOrder.input_mint.spl-mint
+    chkSplMint a2
+    return a2
   -- output_mint: InterfaceAccount<Mint>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check CreateOrder.output_mint.interface-account
-  chkIfaceMint a3
+  let a3 ← onAccount Acct.output_mint do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check CreateOrder.output_mint.interface-account
+    chkIfaceMint a3 1201
+    return a3
   -- order: Account<DcaOrder>
   let a4 ← nextAcc w
   storeU64 ctx 32 a4
@@ -435,46 +459,56 @@ namespace Gen.HolderScanDca
   let a5 ← nextAcc w
   storeU64 ctx 40 a5
   -- escrow_authority: UncheckedAccount
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
+  let a6 ← onAccount Acct.escrow_authority do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    return a6
   -- user_input_ata: Account<TokenAccount>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check CreateOrder.user_input_ata.spl-token-account
-  chkSplTokenAccount a7
+  let a7 ← onAccount Acct.user_input_ata do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check CreateOrder.user_input_ata.spl-token-account
+    chkSplTokenAccount a7
+    return a7
   -- fee_vault: Account<TokenAccount>
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check CreateOrder.fee_vault.spl-token-account
-  chkSplTokenAccount a8
+  let a8 ← onAccount Acct.fee_vault do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check CreateOrder.fee_vault.spl-token-account
+    chkSplTokenAccount a8
+    return a8
   -- token_program: Program<Token>
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
-  -- check CreateOrder.token_program.program
-  chkProgram a9 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+  let a9 ← onAccount Acct.token_program do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    -- check CreateOrder.token_program.program
+    chkProgram a9 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a9
   -- system_program: Program<System>
-  let a10 ← nextAcc w
-  storeU64 ctx 80 a10
-  -- check CreateOrder.system_program.program
-  requireA (← AccountView.isExecutable a10) AErr.invalidProgramExecutable
-  conCreateOrder_order ctx progId
-  conCreateOrder_escrow_token_account ctx progId
+  let a10 ← onAccount Acct.system_program do
+    let a10 ← nextAcc w
+    storeU64 ctx 80 a10
+    -- check CreateOrder.system_program.program
+    requireA (← AccountView.isExecutable a10) AErr.invalidProgramExecutable
+    return a10
+  onAccount Acct.order (conCreateOrder_order ctx progId)
+  onAccount Acct.escrow_token_account (conCreateOrder_escrow_token_account ctx progId)
   let dups ← stackAlloc 16
   storeU64 dups 0 a7
   storeU64 dups 8 a8
   -- check CreateOrder.*.dup-mut
-  chkNoDupMutArr dups 2
-  conCreateOrder_owner ctx progId
-  conCreateOrder_config ctx progId
-  conCreateOrder_input_mint ctx progId
-  conCreateOrder_escrow_authority ctx progId
-  conCreateOrder_user_input_ata ctx progId
-  conCreateOrder_fee_vault ctx progId
+  onDuplicate (fun _ => Acct.fee_vault) (chkNoDupMutArr dups 2)
+  onAccount Acct.owner (conCreateOrder_owner ctx progId)
+  onAccount Acct.config (conCreateOrder_config ctx progId)
+  onAccount Acct.input_mint (conCreateOrder_input_mint ctx progId)
+  onAccount Acct.escrow_authority (conCreateOrder_escrow_authority ctx progId)
+  onAccount Acct.user_input_ata (conCreateOrder_user_input_ata ctx progId)
+  onAccount Acct.fee_vault (conCreateOrder_fee_vault ctx progId)
 
 /-- `CreateOrder::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateOrder (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 32
-  if !(← anchorIsClosed a0) then DcaOrder.exit a0 (ctx + 184)
+  if !(← anchorIsClosed a0) then onAccount Acct.order (DcaOrder.exit a0 (ctx + 184))
 
 /-- `keeper`: its constraints, in codegen order. -/
 @[noinline] def conExecuteCycle_keeper (ctx progId : Ptr) : SolanaM Unit := do
@@ -494,7 +528,7 @@ namespace Gen.HolderScanDca
   storeU8 (sd + 72) 0 ((← loadU64 ctx (72 + 88))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check ExecuteCycle.config.raw
   SolanaM.require (!((← loadU64 ctx (72 + 80)) != 0)) (aerr 6000)
 
@@ -528,7 +562,7 @@ namespace Gen.HolderScanDca
   storeU8 (sd + 88) 0 ((← loadU64 ctx (168 + 80))).toUInt8
   seedAt sd 2 (sd + 88) 1
   requireA (← createPda sd 3 progId (sd + 48)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a4) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a4) (sd + 48) (aerr AErr.constraintSeeds)
   -- check ExecuteCycle.escrow_token_account.mut
   chkMut a4
   -- check ExecuteCycle.escrow_token_account.raw
@@ -547,7 +581,7 @@ namespace Gen.HolderScanDca
   seedAt sd 1 (AccountView.keyPtr a2) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 272 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a5) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a5) (sd + 48) (aerr AErr.constraintSeeds)
 
 /-- `user_input_ata`: its constraints, in codegen order. -/
 @[noinline] def conExecuteCycle_user_input_ata (ctx progId : Ptr) : SolanaM Unit := do
@@ -575,68 +609,86 @@ namespace Gen.HolderScanDca
   let w := heapWalker
   walkInitCap w input walkCap
   -- keeper: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check ExecuteCycle.keeper.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.keeper do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check ExecuteCycle.keeper.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<DcaConfig>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check ExecuteCycle.config.account
-  chkProgramAccount a1 progId acctDcaConfig 0 true
-  DcaConfig.loadAcc a1 (ctx + 72)
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check ExecuteCycle.config.account
+    chkProgramAccount a1 progId acctDcaConfig 0 true
+    DcaConfig.loadAcc a1 (ctx + 72)
+    return a1
   -- order: Account<DcaOrder>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check ExecuteCycle.order.account
-  chkProgramAccount a2 progId acctDcaOrder 0 true
-  DcaOrder.loadAcc a2 (ctx + 168)
+  let a2 ← onAccount Acct.order do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check ExecuteCycle.order.account
+    chkProgramAccount a2 progId acctDcaOrder 0 true
+    DcaOrder.loadAcc a2 (ctx + 168)
+    return a2
   -- owner: UncheckedAccount
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
+  let a3 ← onAccount Acct.owner do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    return a3
   -- escrow_token_account: Account<TokenAccount>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check ExecuteCycle.escrow_token_account.spl-token-account
-  chkSplTokenAccount a4
+  let a4 ← onAccount Acct.escrow_token_account do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check ExecuteCycle.escrow_token_account.spl-token-account
+    chkSplTokenAccount a4
+    return a4
   -- escrow_authority: UncheckedAccount
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
+  let a5 ← onAccount Acct.escrow_authority do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    return a5
   -- user_input_ata: Account<TokenAccount>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check ExecuteCycle.user_input_ata.spl-token-account
-  chkSplTokenAccount a6
+  let a6 ← onAccount Acct.user_input_ata do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check ExecuteCycle.user_input_ata.spl-token-account
+    chkSplTokenAccount a6
+    return a6
   -- keeper_input_ata: Account<TokenAccount>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check ExecuteCycle.keeper_input_ata.spl-token-account
-  chkSplTokenAccount a7
+  let a7 ← onAccount Acct.keeper_input_ata do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check ExecuteCycle.keeper_input_ata.spl-token-account
+    chkSplTokenAccount a7
+    return a7
   -- token_program: Program<Token>
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check ExecuteCycle.token_program.program
-  chkProgram a8 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+  let a8 ← onAccount Acct.token_program do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check ExecuteCycle.token_program.program
+    chkProgram a8 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a8
   let dups ← stackAlloc 32
   storeU64 dups 0 a2
   storeU64 dups 8 a4
   storeU64 dups 16 a6
   storeU64 dups 24 a7
   -- check ExecuteCycle.*.dup-mut
-  chkNoDupMutArr dups 4
-  conExecuteCycle_keeper ctx progId
-  conExecuteCycle_config ctx progId
-  conExecuteCycle_order ctx progId
-  conExecuteCycle_owner ctx progId
-  conExecuteCycle_escrow_token_account ctx progId
-  conExecuteCycle_escrow_authority ctx progId
-  conExecuteCycle_user_input_ata ctx progId
-  conExecuteCycle_keeper_input_ata ctx progId
+  onDuplicate (fun j => if j == 1 then Acct.escrow_token_account else if j == 2 then Acct.user_input_ata else Acct.keeper_input_ata) (chkNoDupMutArr dups 4)
+  onAccount Acct.keeper (conExecuteCycle_keeper ctx progId)
+  onAccount Acct.config (conExecuteCycle_config ctx progId)
+  onAccount Acct.order (conExecuteCycle_order ctx progId)
+  onAccount Acct.owner (conExecuteCycle_owner ctx progId)
+  onAccount Acct.escrow_token_account (conExecuteCycle_escrow_token_account ctx progId)
+  onAccount Acct.escrow_authority (conExecuteCycle_escrow_authority ctx progId)
+  onAccount Acct.user_input_ata (conExecuteCycle_user_input_ata ctx progId)
+  onAccount Acct.keeper_input_ata (conExecuteCycle_keeper_input_ata ctx progId)
 
 /-- `ExecuteCycle::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitExecuteCycle (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then DcaOrder.exit a0 (ctx + 168)
+  if !(← anchorIsClosed a0) then onAccount Acct.order (DcaOrder.exit a0 (ctx + 168))
 
 /-- `keeper`: its constraints, in codegen order. -/
 @[noinline] def conRefundCycle_keeper (ctx progId : Ptr) : SolanaM Unit := do
@@ -658,7 +710,7 @@ namespace Gen.HolderScanDca
   storeU8 (sd + 72) 0 ((← loadU64 ctx (56 + 88))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `order`: its constraints, in codegen order. -/
 @[noinline] def conRefundCycle_order (ctx progId : Ptr) : SolanaM Unit := do
@@ -695,7 +747,7 @@ namespace Gen.HolderScanDca
   storeU8 (sd + 88) 0 ((← loadU64 ctx (152 + 80))).toUInt8
   seedAt sd 2 (sd + 88) 1
   requireA (← createPda sd 3 progId (sd + 48)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a5) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a5) (sd + 48) (aerr AErr.constraintSeeds)
   -- check RefundCycle.escrow_token_account.mut
   chkMut a5
   -- check RefundCycle.escrow_token_account.raw
@@ -706,56 +758,70 @@ namespace Gen.HolderScanDca
   let w := heapWalker
   walkInitCap w input walkCap
   -- keeper: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check RefundCycle.keeper.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.keeper do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check RefundCycle.keeper.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<DcaConfig>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check RefundCycle.config.account
-  chkProgramAccount a1 progId acctDcaConfig 0 true
-  DcaConfig.loadAcc a1 (ctx + 56)
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check RefundCycle.config.account
+    chkProgramAccount a1 progId acctDcaConfig 0 true
+    DcaConfig.loadAcc a1 (ctx + 56)
+    return a1
   -- order: Account<DcaOrder>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check RefundCycle.order.account
-  chkProgramAccount a2 progId acctDcaOrder 0 true
-  DcaOrder.loadAcc a2 (ctx + 152)
+  let a2 ← onAccount Acct.order do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check RefundCycle.order.account
+    chkProgramAccount a2 progId acctDcaOrder 0 true
+    DcaOrder.loadAcc a2 (ctx + 152)
+    return a2
   -- owner: UncheckedAccount
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
+  let a3 ← onAccount Acct.owner do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    return a3
   -- keeper_input_ata: Account<TokenAccount>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check RefundCycle.keeper_input_ata.spl-token-account
-  chkSplTokenAccount a4
+  let a4 ← onAccount Acct.keeper_input_ata do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check RefundCycle.keeper_input_ata.spl-token-account
+    chkSplTokenAccount a4
+    return a4
   -- escrow_token_account: Account<TokenAccount>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check RefundCycle.escrow_token_account.spl-token-account
-  chkSplTokenAccount a5
+  let a5 ← onAccount Acct.escrow_token_account do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check RefundCycle.escrow_token_account.spl-token-account
+    chkSplTokenAccount a5
+    return a5
   -- token_program: Program<Token>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check RefundCycle.token_program.program
-  chkProgram a6 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+  let a6 ← onAccount Acct.token_program do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check RefundCycle.token_program.program
+    chkProgram a6 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a6
   let dups ← stackAlloc 24
   storeU64 dups 0 a2
   storeU64 dups 8 a4
   storeU64 dups 16 a5
   -- check RefundCycle.*.dup-mut
-  chkNoDupMutArr dups 3
-  conRefundCycle_keeper ctx progId
-  conRefundCycle_config ctx progId
-  conRefundCycle_order ctx progId
-  conRefundCycle_keeper_input_ata ctx progId
-  conRefundCycle_escrow_token_account ctx progId
+  onDuplicate (fun j => if j == 1 then Acct.keeper_input_ata else Acct.escrow_token_account) (chkNoDupMutArr dups 3)
+  onAccount Acct.keeper (conRefundCycle_keeper ctx progId)
+  onAccount Acct.config (conRefundCycle_config ctx progId)
+  onAccount Acct.order (conRefundCycle_order ctx progId)
+  onAccount Acct.keeper_input_ata (conRefundCycle_keeper_input_ata ctx progId)
+  onAccount Acct.escrow_token_account (conRefundCycle_escrow_token_account ctx progId)
 
 /-- `RefundCycle::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitRefundCycle (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then DcaOrder.exit a0 (ctx + 152)
+  if !(← anchorIsClosed a0) then onAccount Acct.order (DcaOrder.exit a0 (ctx + 152))
 
 /-- `owner`: its constraints, in codegen order. -/
 @[noinline] def conCancelOrder_owner (ctx progId : Ptr) : SolanaM Unit := do
@@ -789,7 +855,7 @@ namespace Gen.HolderScanDca
   storeU8 (sd + 88) 0 ((← loadU64 ctx (48 + 80))).toUInt8
   seedAt sd 2 (sd + 88) 1
   requireA (← createPda sd 3 progId (sd + 48)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 48) (aerr AErr.constraintSeeds)
   -- check CancelOrder.escrow_token_account.mut
   chkMut a2
 
@@ -806,7 +872,7 @@ namespace Gen.HolderScanDca
   seedAt sd 1 (AccountView.keyPtr a1) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 144 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a3) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a3) (sd + 48) (aerr AErr.constraintSeeds)
 
 /-- `user_input_ata`: its constraints, in codegen order. -/
 @[noinline] def conCancelOrder_user_input_ata (ctx progId : Ptr) : SolanaM Unit := do
@@ -824,48 +890,60 @@ namespace Gen.HolderScanDca
   let w := heapWalker
   walkInitCap w input walkCap
   -- owner: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check CancelOrder.owner.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.owner do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check CancelOrder.owner.signer-type
+    chkSigner a0
+    return a0
   -- order: Account<DcaOrder>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check CancelOrder.order.account
-  chkProgramAccount a1 progId acctDcaOrder 0 true
-  DcaOrder.loadAcc a1 (ctx + 48)
+  let a1 ← onAccount Acct.order do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check CancelOrder.order.account
+    chkProgramAccount a1 progId acctDcaOrder 0 true
+    DcaOrder.loadAcc a1 (ctx + 48)
+    return a1
   -- escrow_token_account: Account<TokenAccount>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check CancelOrder.escrow_token_account.spl-token-account
-  chkSplTokenAccount a2
+  let a2 ← onAccount Acct.escrow_token_account do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check CancelOrder.escrow_token_account.spl-token-account
+    chkSplTokenAccount a2
+    return a2
   -- escrow_authority: UncheckedAccount
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
+  let a3 ← onAccount Acct.escrow_authority do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    return a3
   -- user_input_ata: Account<TokenAccount>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check CancelOrder.user_input_ata.spl-token-account
-  chkSplTokenAccount a4
+  let a4 ← onAccount Acct.user_input_ata do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check CancelOrder.user_input_ata.spl-token-account
+    chkSplTokenAccount a4
+    return a4
   -- token_program: Program<Token>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check CancelOrder.token_program.program
-  chkProgram a5 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+  let a5 ← onAccount Acct.token_program do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check CancelOrder.token_program.program
+    chkProgram a5 0x93a165d7e1f6dd06 0xac79ebce46e1cbd9 0x91375b5fed85b41c 0xa900ff7e85f58c3a
+    return a5
   let dups ← stackAlloc 24
   storeU64 dups 0 a1
   storeU64 dups 8 a2
   storeU64 dups 16 a4
   -- check CancelOrder.*.dup-mut
-  chkNoDupMutArr dups 3
-  conCancelOrder_owner ctx progId
-  conCancelOrder_order ctx progId
-  conCancelOrder_escrow_token_account ctx progId
-  conCancelOrder_escrow_authority ctx progId
-  conCancelOrder_user_input_ata ctx progId
+  onDuplicate (fun j => if j == 1 then Acct.escrow_token_account else Acct.user_input_ata) (chkNoDupMutArr dups 3)
+  onAccount Acct.owner (conCancelOrder_owner ctx progId)
+  onAccount Acct.order (conCancelOrder_order ctx progId)
+  onAccount Acct.escrow_token_account (conCancelOrder_escrow_token_account ctx progId)
+  onAccount Acct.escrow_authority (conCancelOrder_escrow_authority ctx progId)
+  onAccount Acct.user_input_ata (conCancelOrder_user_input_ata ctx progId)
 
 /-- `CancelOrder::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCancelOrder (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 0)
+  onAccount Acct.order (anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 0))
 
 end Gen.HolderScanDca

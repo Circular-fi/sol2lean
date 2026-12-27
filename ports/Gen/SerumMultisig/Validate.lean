@@ -172,7 +172,7 @@ namespace Gen.SerumMultisig
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr014.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr014.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr014.constraintSeeds)
   -- check SetOwnersAndChangeThreshold.multisig_signer.signer
   A014.chkSigner a1
 
@@ -221,7 +221,7 @@ namespace Gen.SerumMultisig
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr014.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr014.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr014.constraintSeeds)
   -- check SetOwners.multisig_signer.signer
   A014.chkSigner a1
 
@@ -269,7 +269,7 @@ namespace Gen.SerumMultisig
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr014.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr014.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr014.constraintSeeds)
   -- check ChangeThreshold.multisig_signer.signer
   A014.chkSigner a1
 
@@ -312,7 +312,7 @@ namespace Gen.SerumMultisig
   storeU8 (sd + 72) 0 ((← loadU64 ctx (24 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr014.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr014.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr014.constraintSeeds)
 
 /-- `transaction`: its constraints, in codegen order. -/
 @[noinline] def conExecuteTransaction_transaction (ctx progId : Ptr) : SolanaM Unit := do

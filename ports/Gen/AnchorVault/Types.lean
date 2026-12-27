@@ -31,6 +31,55 @@ abbrev eventMoved : UInt64 := 0x80307351a4473272
 abbrev errOverflow : UInt32 := 6000
 abbrev errTooMuch : UInt32 := 6001
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+  (6000, "Overflow", "the deposit total would overflow"),
+  (6001, "TooMuch", "the vault does not hold that much")]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "owner",
+  "mint",
+  "vault",
+  "vault_tokens",
+  "token_program",
+  "associated_token_program",
+  "system_program",
+  "owner_tokens",
+  "from",
+  "to",
+  "base",
+  "program",
+  "buffer",
+  "authority",
+  "idl",
+  "account",
+  "sol_destination"]
+abbrev Acct.owner : UInt64 := 0
+abbrev Acct.mint : UInt64 := 1
+abbrev Acct.vault : UInt64 := 2
+abbrev Acct.vault_tokens : UInt64 := 3
+abbrev Acct.token_program : UInt64 := 4
+abbrev Acct.associated_token_program : UInt64 := 5
+abbrev Acct.system_program : UInt64 := 6
+abbrev Acct.owner_tokens : UInt64 := 7
+abbrev Acct.from : UInt64 := 8
+abbrev Acct.to : UInt64 := 9
+abbrev Acct.base : UInt64 := 10
+abbrev Acct.program : UInt64 := 11
+abbrev Acct.buffer : UInt64 := 12
+abbrev Acct.authority : UInt64 := 13
+abbrev Acct.idl : UInt64 := 14
+abbrev Acct.account : UInt64 := 15
+abbrev Acct.sol_destination : UInt64 := 16
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+  "src/lib.rs"]
+abbrev Src.lib : UInt64 := 0
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256

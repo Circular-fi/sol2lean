@@ -28,7 +28,7 @@
 //! | `cpi-*`      | an instruction the program made to itself through CPI, called directly | instructions reached only through CPI |
 
 use {
-    crate::{diff_account, is_hard_log, replay::Skeleton, AccountDiff},
+    crate::{diff_account, errors::Judge, is_hard_log, AccountDiff},
     litesvm::LiteSVM,
     serde::Serialize,
     solana_account::Account,
@@ -368,8 +368,8 @@ pub fn decompile(keys: &[Address], is_signer: &dyn Fn(usize) -> bool, is_writabl
 /// every account it referenced. `None` when the two sides already differ on those accounts.
 #[allow(clippy::too_many_arguments)]
 pub fn run(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address, seed_sig: [u8; 64],
-           skip: &dyn Fn(&Address) -> bool, skeleton: Option<&Skeleton>, budget: Option<v1::TransactionConfig>) -> Option<VariantRun> {
-    run_with(a, b, var, payer, seed_sig, skip, skeleton, &|_| false, budget)
+           skip: &dyn Fn(&Address) -> bool, judge: Judge, budget: Option<v1::TransactionConfig>) -> Option<VariantRun> {
+    run_with(a, b, var, payer, seed_sig, skip, judge, &|_| false, budget)
 }
 
 /// The message that runs `ixs`: legacy, or version 1 (SIMD-0385) for a transaction of that version,
@@ -385,7 +385,7 @@ pub fn message(ixs: &[Instruction], payer: &Address, svm: &LiteSVM, budget: Opti
 /// explorer: the program's ProgramData, whose bytes are each side's ELF).
 #[allow(clippy::too_many_arguments)]
 pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address, seed_sig: [u8; 64],
-                skip: &dyn Fn(&Address) -> bool, skeleton: Option<&Skeleton>, may_differ: &dyn Fn(&Address) -> bool,
+                skip: &dyn Fn(&Address) -> bool, judge: Judge, may_differ: &dyn Fn(&Address) -> bool,
                 budget: Option<v1::TransactionConfig>) -> Option<VariantRun> {
     let label = var.label.clone();
     let payer = var.payer.unwrap_or(payer);
@@ -426,7 +426,7 @@ pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address,
         let t = sign(m, 0x11);
         let (sa, la0) = exec(a, t.clone());
         let (sb, lb0) = exec(b, t);
-        setup_ok = match skeleton.and_then(|sk| sk.verdict(&sa, &sb, &la0, &lb0)) {
+        setup_ok = match judge.skeleton.and_then(|sk| sk.verdict(&sa, &sb, &la0, &lb0)) {
             // against a skeleton the setup stops at B's sentinel: B then takes A's state
             Some(ok) => {
                 for (k, _, _) in &snap {
@@ -458,6 +458,7 @@ pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address,
     if ev_a != ev_b {
         diffs.push(AccountDiff { key: "<events>".into(), field: "Program data".into(), a: format!("{ev_a:?}"), b: format!("{ev_b:?}") });
     }
+    diffs.extend(judge.errors.diff(&ra, &rb, &la, &lb));
     for (k, a0, b0) in snap {
         if a0.as_ref().is_some_and(|x| x.executable) {
             continue;
@@ -470,7 +471,7 @@ pub fn run_with(a: &mut LiteSVM, b: &mut LiteSVM, var: &Variant, payer: Address,
         }
     }
     let ab_match = setup_ok
-        && match skeleton.and_then(|sk| sk.verdict(&ra, &rb, &la, &lb)) {
+        && match judge.skeleton.and_then(|sk| sk.verdict(&ra, &rb, &la, &lb)) {
             Some(ok) => ok,
             None => ra == rb && diffs.is_empty(),
         };

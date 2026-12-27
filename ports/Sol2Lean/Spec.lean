@@ -43,6 +43,20 @@ theorem require_ok {c : Bool} {code : UInt64} {s s' : SvmState} {v : Unit}
 theorem requireA_ok {c : Bool} {code : UInt32} {s s' : SvmState} {v : Unit}
     (h : requireA c code s = .ok v s') : c = true ∧ s' = s := require_ok h
 
+theorem requireBare_ok {c : Bool} {code : UInt32} {s s' : SvmState} {v : Unit}
+    (h : requireBare c code s = .ok v s') : c = true ∧ s' = s := require_ok h
+
+/-- What gives an error its origin leaves success as it is. -/
+theorem unnamed_ok {α : Type} {m : SolanaM α} {s s' : SvmState} {v : α} (h : unnamed m s = .ok v s') :
+    m s = .ok v s' := by
+  unfold unnamed at h
+  cases hm : m s with
+  | ok a s1 => rw [hm] at h; exact h
+  | err e s1 => rw [hm] at h; cases h
+
+theorem fail_ok {α : Type} {e : UInt64} {s s' : SvmState} {v : α} (h : (SolanaM.fail e : SolanaM α) s = .ok v s') :
+    False := by cases h
+
 theorem loadU8_ok {p off : UInt64} {s s' : SvmState} {v : UInt8} (h : loadU8 p off s = .ok v s') :
     v = s.readU8 (p + off) ∧ s' = s := by
   cases h; exact ⟨rfl, rfl⟩
@@ -61,6 +75,35 @@ theorem pubkeyEq_ok {p q : Ptr} {s s' : SvmState} {b : Bool} (h : pubkeyEq p q s
   by_cases h3 : s.readU64 (p + 24) = s.readU64 (q + 24) <;>
   simp_all [keyEq, SolanaM.bind, rawLoadU64] <;>
   (cases h; subst_vars; simp_all)
+
+theorem failKeys_ok {a b : Ptr} {e : UInt64} {s s' : SvmState} {v : Unit} (h : failKeys a b e s = .ok v s') :
+    False := by
+  unfold failKeys at h
+  iterate 10 obtain ⟨_, _, _, h⟩ := bind_ok h
+  exact fail_ok h
+
+theorem failValues_ok {a b e : UInt64} {s s' : SvmState} {v : Unit} (h : failValues a b e s = .ok v s') : False := by
+  unfold failValues at h
+  iterate 2 obtain ⟨_, _, _, h⟩ := bind_ok h
+  exact fail_ok h
+
+/-- Two keys an error would show. -/
+theorem requireSameKey_ok {a b : Ptr} {e : UInt64} {s s' : SvmState} {v : Unit} (h : requireSameKey a b e s = .ok v s') :
+    s' = s ∧ keyEq s a b := by
+  unfold requireSameKey at h
+  obtain ⟨c, s1, h1, h2⟩ := bind_ok h
+  obtain ⟨rfl, hb⟩ := pubkeyEq_ok h1
+  cases c with
+  | false => exact (failKeys_ok h2).elim
+  | true => obtain ⟨_, rfl⟩ := pure_ok h2; exact ⟨rfl, hb.mp rfl⟩
+
+/-- Two numbers an error would show. -/
+theorem requireValues_ok {c : Bool} {a b e : UInt64} {s s' : SvmState} {v : Unit}
+    (h : requireValues c a b e s = .ok v s') : c = true ∧ s' = s := by
+  unfold requireValues at h
+  cases c with
+  | false => exact (failValues_ok h).elim
+  | true => obtain ⟨_, rfl⟩ := pure_ok h; exact ⟨rfl, rfl⟩
 
 theorem isWritable_ok {acc : AccountView} {s s' : SvmState} {b : Bool} (h : AccountView.isWritable acc s = .ok b s') :
     s' = s ∧ (b = true → isWritable s acc) := by
@@ -91,10 +134,7 @@ theorem chkMut_ok {acc : AccountView} {s s' : SvmState} {v : Unit} (h : chkMut a
 theorem chkHasOne_ok {p : Ptr} {acc : AccountView} {s s' : SvmState} {v : Unit} (h : chkHasOne p acc s = .ok v s') :
     s' = s ∧ keyEq s p (AccountView.keyPtr acc) := by
   unfold chkHasOne at h
-  obtain ⟨b, s1, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := pubkeyEq_ok h1
-  obtain ⟨hc, rfl⟩ := requireA_ok h2
-  exact ⟨rfl, hb.mp hc⟩
+  exact requireSameKey_ok h
 
 /-- `Signer<'info>` (`AccountNotSigner` 3010). -/
 theorem chkSigner_ok {acc : AccountView} {s s' : SvmState} {v : Unit} (h : chkSigner acc s = .ok v s') :
@@ -147,23 +187,16 @@ theorem chkTokenMintAuthority_ok {tok mint auth : AccountView} {s s' : SvmState}
     (h : chkTokenMintAuthority tok mint auth s = .ok v s') :
     s' = s ∧ keyEq s (tokOwnerPtr tok) (AccountView.keyPtr auth) ∧ keyEq s (tokMintPtr tok) (AccountView.keyPtr mint) := by
   unfold chkTokenMintAuthority at h
-  obtain ⟨b, s1, h1, k1⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := pubkeyEq_ok h1
-  obtain ⟨u, s2, h2, k2⟩ := bind_ok k1
-  obtain ⟨hc, rfl⟩ := requireA_ok h2
-  obtain ⟨b', s3, h3, h4⟩ := bind_ok k2
-  obtain ⟨rfl, hb'⟩ := pubkeyEq_ok h3
-  obtain ⟨hc', rfl⟩ := requireA_ok h4
-  exact ⟨rfl, hb.mp hc, hb'.mp hc'⟩
+  obtain ⟨_, _, h1, h2⟩ := bind_ok h
+  obtain ⟨rfl, ho⟩ := requireSameKey_ok h1
+  obtain ⟨rfl, hm⟩ := requireSameKey_ok h2
+  exact ⟨rfl, ho, hm⟩
 
 /-- `mint::token_program = tok` (`ConstraintMintTokenProgram` 2022): the mint is owned by `tok`. -/
 theorem chkMintTokenProgram_ok {mint tok : AccountView} {s s' : SvmState} {v : Unit}
     (h : chkMintTokenProgram mint tok s = .ok v s') : s' = s ∧ keyEq s (AccountView.ownerPtr mint) (AccountView.keyPtr tok) := by
   unfold chkMintTokenProgram at h
-  obtain ⟨b, s1, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := pubkeyEq_ok h1
-  obtain ⟨hc, rfl⟩ := requireA_ok h2
-  exact ⟨rfl, hb.mp hc⟩
+  exact requireSameKey_ok h
 
 /-- A raw constraint `x == y` on two decoded scalars. -/
 theorem requireA_beq_ok {x y : UInt64} {code : UInt32} {s s' : SvmState} {v : Unit}

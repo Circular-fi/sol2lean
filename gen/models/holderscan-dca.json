@@ -127,6 +127,10 @@
   "accounts": {
     "AcceptAdmin": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/holderscan-dca/src/instructions/accept_admin.rs",
+        "line": 5
+      },
       "fields": [
         {
           "name": "new_admin",
@@ -173,6 +177,10 @@
     },
     "CancelOrder": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/holderscan-dca/src/instructions/cancel_order.rs",
+        "line": 7
+      },
       "fields": [
         {
           "name": "owner",
@@ -302,6 +310,10 @@
           "ty": "i64"
         }
       ],
+      "origin": {
+        "file": "programs/holderscan-dca/src/instructions/create_order.rs",
+        "line": 8
+      },
       "fields": [
         {
           "name": "owner",
@@ -549,6 +561,10 @@
     },
     "ExecuteCycle": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/holderscan-dca/src/instructions/execute_cycle.rs",
+        "line": 17
+      },
       "fields": [
         {
           "name": "keeper",
@@ -731,6 +747,10 @@
     },
     "InitializeConfig": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/holderscan-dca/src/instructions/initialize_config.rs",
+        "line": 8
+      },
       "fields": [
         {
           "name": "admin",
@@ -801,6 +821,10 @@
     },
     "ProposeAdmin": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/holderscan-dca/src/instructions/propose_admin.rs",
+        "line": 5
+      },
       "fields": [
         {
           "name": "admin",
@@ -843,6 +867,10 @@
     },
     "RefundCycle": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/holderscan-dca/src/instructions/refund_cycle.rs",
+        "line": 17
+      },
       "fields": [
         {
           "name": "keeper",
@@ -976,6 +1004,10 @@
     },
     "UpdateConfig": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/holderscan-dca/src/instructions/update_config.rs",
+        "line": 8
+      },
       "fields": [
         {
           "name": "admin",
@@ -1060,7 +1092,8 @@
           "ty": "u64"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "CycleExecuted",
@@ -1084,7 +1117,8 @@
           "ty": "i64"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "OrderCancelled",
@@ -1104,7 +1138,8 @@
           "ty": "u64"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "CycleRefunded",
@@ -1128,7 +1163,8 @@
           "ty": "i64"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "DcaConfig",
@@ -1180,7 +1216,8 @@
           "ty": "u8"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "DcaOrder",
@@ -1232,7 +1269,8 @@
           "ty": "u8"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     }
   ],
   "errors": {
@@ -1363,16 +1401,34 @@
     }
   },
   "fns": {
+    "DcaConfig::compute_fee": {
+      "params": [
+        "total_in_amount"
+      ],
+      "types": [
+        "u64"
+      ],
+      "ret": "Option < u64 >",
+      "body": "{ let pct_fee = (total_in_amount as u128) . checked_mul (self . fee_bps as u128) ? . checked_div (10_000) ? as u64 ; Some (pct_fee . max (self . min_fee_lamports)) }"
+    },
     "accept_admin": {
       "params": [
         "ctx"
       ],
+      "types": [
+        "Context < AcceptAdmin >"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: accept_admin :: handler (ctx)"
     },
     "cancel_order": {
       "params": [
         "ctx"
       ],
+      "types": [
+        "Context < CancelOrder >"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: cancel_order :: handler (ctx)"
     },
     "create_order": {
@@ -1381,12 +1437,22 @@
         "total_in_amount",
         "created_at"
       ],
+      "types": [
+        "Context < CreateOrder >",
+        "u64",
+        "i64"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: create_order :: handler (ctx , total_in_amount , created_at)"
     },
     "execute_cycle": {
       "params": [
         "ctx"
       ],
+      "types": [
+        "Context < ExecuteCycle >"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: execute_cycle :: handler (ctx)"
     },
     "initialize_config": {
@@ -1400,6 +1466,17 @@
         "default_num_cycles",
         "min_total_in_amount"
       ],
+      "types": [
+        "Context < InitializeConfig >",
+        "Pubkey",
+        "Pubkey",
+        "u16",
+        "u64",
+        "i64",
+        "u64",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: initialize_config :: handler (ctx , fee_vault , keeper , fee_bps , min_fee_lamports , default_cycle_frequency , default_num_cycles , min_total_in_amount ,)"
     },
     "propose_admin": {
@@ -1407,12 +1484,21 @@
         "ctx",
         "new_admin"
       ],
+      "types": [
+        "Context < ProposeAdmin >",
+        "Pubkey"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: propose_admin :: handler (ctx , new_admin)"
     },
     "refund_cycle": {
       "params": [
         "ctx"
       ],
+      "types": [
+        "Context < RefundCycle >"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: refund_cycle :: handler (ctx)"
     },
     "update_config": {
@@ -1427,15 +1513,93 @@
         "new_min_total_in_amount",
         "paused"
       ],
+      "types": [
+        "Context < UpdateConfig >",
+        "Option < Pubkey >",
+        "Option < Pubkey >",
+        "Option < u16 >",
+        "Option < u64 >",
+        "Option < i64 >",
+        "Option < u64 >",
+        "Option < u64 >",
+        "Option < bool >"
+      ],
+      "ret": "Result < () >",
       "body": "instructions :: update_config :: handler (ctx , new_keeper , new_fee_vault , new_fee_bps , new_min_fee_lamports , new_default_cycle_frequency , new_default_num_cycles , new_min_total_in_amount , paused ,)"
+    },
+    "validate_cycle_frequency": {
+      "params": [
+        "frequency"
+      ],
+      "types": [
+        "i64"
+      ],
+      "ret": "Result < () >",
+      "body": "{ require ! (frequency >= MIN_CYCLE_FREQUENCY , DcaError :: FrequencyTooLow) ; require ! (frequency <= MAX_CYCLE_FREQUENCY , DcaError :: FrequencyTooHigh) ; Ok (()) }",
+      "throws": [
+        {
+          "file": "programs/holderscan-dca/src/instructions/initialize_config.rs",
+          "line": 67
+        },
+        {
+          "file": "programs/holderscan-dca/src/instructions/initialize_config.rs",
+          "line": 68
+        }
+      ]
+    },
+    "validate_fee_params": {
+      "params": [
+        "fee_bps",
+        "min_fee_lamports"
+      ],
+      "types": [
+        "u16",
+        "u64"
+      ],
+      "ret": "Result < () >",
+      "body": "{ require ! (fee_bps <= MAX_FEE_BPS , DcaError :: FeeTooHigh) ; require ! (min_fee_lamports <= MAX_MIN_FEE_LAMPORTS , DcaError :: FeeTooHigh) ; Ok (()) }",
+      "throws": [
+        {
+          "file": "programs/holderscan-dca/src/instructions/initialize_config.rs",
+          "line": 61
+        },
+        {
+          "file": "programs/holderscan-dca/src/instructions/initialize_config.rs",
+          "line": 62
+        }
+      ]
+    },
+    "validate_num_cycles": {
+      "params": [
+        "num_cycles"
+      ],
+      "types": [
+        "u64"
+      ],
+      "ret": "Result < () >",
+      "body": "{ require ! (num_cycles > 0 , DcaError :: InvalidAmount) ; require ! (num_cycles <= MAX_NUM_CYCLES , DcaError :: NumCyclesTooHigh) ; Ok (()) }",
+      "throws": [
+        {
+          "file": "programs/holderscan-dca/src/instructions/initialize_config.rs",
+          "line": 73
+        },
+        {
+          "file": "programs/holderscan-dca/src/instructions/initialize_config.rs",
+          "line": 74
+        }
+      ]
     }
   },
   "ambiguous": {
-    "DcaConfig::compute_fee": "a function whose body is not one expression",
     "handler": "a function whose body is not one expression",
-    "validate_cycle_frequency": "a function whose body is not one expression",
-    "validate_fee_params": "a function whose body is not one expression",
-    "validate_num_cycles": "a function whose body is not one expression"
+    "instructions::accept_admin::handler": "a function whose body is not one expression",
+    "instructions::cancel_order::handler": "a function whose body is not one expression",
+    "instructions::create_order::handler": "a function whose body is not one expression",
+    "instructions::execute_cycle::handler": "a function whose body is not one expression",
+    "instructions::initialize_config::handler": "a function whose body is not one expression",
+    "instructions::propose_admin::handler": "a function whose body is not one expression",
+    "instructions::refund_cycle::handler": "a function whose body is not one expression",
+    "instructions::update_config::handler": "a function whose body is not one expression"
   },
   "modules": [
     "accept_admin",
@@ -1454,5 +1618,20 @@
     "state",
     "update_config"
   ],
+  "files": [
+    "programs/holderscan-dca/src/instructions/accept_admin.rs",
+    "programs/holderscan-dca/src/instructions/cancel_order.rs",
+    "programs/holderscan-dca/src/instructions/create_order.rs",
+    "programs/holderscan-dca/src/instructions/execute_cycle.rs",
+    "programs/holderscan-dca/src/instructions/initialize_config.rs",
+    "programs/holderscan-dca/src/instructions/propose_admin.rs",
+    "programs/holderscan-dca/src/instructions/refund_cycle.rs",
+    "programs/holderscan-dca/src/instructions/update_config.rs",
+    "programs/holderscan-dca/src/lib.rs"
+  ],
+  "program_origin": {
+    "file": "programs/holderscan-dca/src/lib.rs",
+    "line": 25
+  },
   "logs": []
 }

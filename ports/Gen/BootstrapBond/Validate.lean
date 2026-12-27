@@ -20,14 +20,14 @@ namespace Gen.BootstrapBond
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 304 bump.toUInt64
   -- check InitializeConfig.config.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 32) (aerr AErr.constraintSeeds)
   storeU8 (sd + 72) 0 bump
   seedAt sd 1 (sd + 72) 1
   let signer ← stackAlloc 16
   signerAt signer sd 2
   let space := (8 + ((((((((((((((((((((((((32 + 32) + 32) + 1) + 1) + 32) + 32) + 32) + 8) + 2) + 2) + 2) + 2) + 2) + 2) + 8) + 16) + 8) + 16) + 8) + 8) + 8) + 16) + 1) + 1))
   -- check InitializeConfig.config.init
-  anchorInitAccount a8 a0 a2 space progId signer
+  onSource Src.instructions_initialize_config 14 (anchorInitAccount a8 a0 a2 space progId signer)
   chkProgramAccount a2 progId acctConfig 0 false
   Config.loadAcc a2 (ctx + 80)
   -- check InitializeConfig.config.mut
@@ -51,14 +51,14 @@ namespace Gen.BootstrapBond
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 320 bump.toUInt64
   -- check InitializeConfig.principal_vault.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a4) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a4) (sd + 32) (aerr AErr.constraintSeeds)
   storeU8 (sd + 72) 0 bump
   seedAt sd 1 (sd + 72) 1
   let signer ← stackAlloc 16
   signerAt signer sd 2
   -- check InitializeConfig.principal_vault.init
-  anchorInitTokenAccount a8 a0 a4 a1 a7 (AccountView.keyPtr a3) signer 600
-  chkIfaceTokenAccount a4
+  onSource Src.instructions_initialize_config 14 (anchorInitTokenAccount a8 a0 a4 a1 a7 (AccountView.keyPtr a3) signer 600)
+  chkIfaceTokenAccount a4 600
   -- check InitializeConfig.principal_vault.mut
   chkMut a4
   -- check InitializeConfig.principal_vault.rent_exempt
@@ -80,14 +80,14 @@ namespace Gen.BootstrapBond
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 328 bump.toUInt64
   -- check InitializeConfig.reward_vault.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a5) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a5) (sd + 32) (aerr AErr.constraintSeeds)
   storeU8 (sd + 72) 0 bump
   seedAt sd 1 (sd + 72) 1
   let signer ← stackAlloc 16
   signerAt signer sd 2
   -- check InitializeConfig.reward_vault.init
-  anchorInitTokenAccount a8 a0 a5 a1 a7 (AccountView.keyPtr a3) signer 600
-  chkIfaceTokenAccount a5
+  onSource Src.instructions_initialize_config 14 (anchorInitTokenAccount a8 a0 a5 a1 a7 (AccountView.keyPtr a3) signer 600)
+  chkIfaceTokenAccount a5 600
   -- check InitializeConfig.reward_vault.mut
   chkMut a5
   -- check InitializeConfig.reward_vault.rent_exempt
@@ -109,14 +109,14 @@ namespace Gen.BootstrapBond
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 336 bump.toUInt64
   -- check InitializeConfig.treasury_vault.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a6) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a6) (sd + 32) (aerr AErr.constraintSeeds)
   storeU8 (sd + 72) 0 bump
   seedAt sd 1 (sd + 72) 1
   let signer ← stackAlloc 16
   signerAt signer sd 2
   -- check InitializeConfig.treasury_vault.init
-  anchorInitTokenAccount a8 a0 a6 a1 a7 (AccountView.keyPtr a3) signer 600
-  chkIfaceTokenAccount a6
+  onSource Src.instructions_initialize_config 14 (anchorInitTokenAccount a8 a0 a6 a1 a7 (AccountView.keyPtr a3) signer 600)
+  chkIfaceTokenAccount a6 600
   -- check InitializeConfig.treasury_vault.mut
   chkMut a6
   -- check InitializeConfig.treasury_vault.rent_exempt
@@ -133,7 +133,7 @@ namespace Gen.BootstrapBond
   let a1 ← loadU64 ctx 8
   let a7 ← loadU64 ctx 56
   -- check InitializeConfig.bootstrap_token_mint.mint
-  chkMintTokenProgram a1 a7
+  unnamed (chkMintTokenProgram a1 a7)
 
 /-- `vault_authority`: its constraints, in codegen order. -/
 @[noinline] def conInitializeConfig_vault_authority (ctx progId : Ptr) : SolanaM Unit := do
@@ -146,28 +146,34 @@ namespace Gen.BootstrapBond
   seedAt sd 0 lit0 15
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 312 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a3) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a3) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `initialize_config`: arguments, then `InitializeConfig::try_accounts`. -/
 @[noinline] def validateInitializeConfig (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
   let w := heapWalker
   walkInitCap w input walkCap
   -- authority: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check InitializeConfig.authority.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.authority do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check InitializeConfig.authority.signer-type
+    chkSigner a0
+    return a0
   -- bootstrap_token_mint: InterfaceAccount<Mint>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check InitializeConfig.bootstrap_token_mint.interface-account
-  chkIfaceMint a1
+  let a1 ← onAccount Acct.bootstrap_token_mint do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check InitializeConfig.bootstrap_token_mint.interface-account
+    chkIfaceMint a1 600
+    return a1
   -- config: Account<Config>
   let a2 ← nextAcc w
   storeU64 ctx 16 a2
   -- vault_authority: UncheckedAccount
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
+  let a3 ← onAccount Acct.vault_authority do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    return a3
   -- principal_vault: InterfaceAccount<TokenAccount>
   let a4 ← nextAcc w
   storeU64 ctx 32 a4
@@ -178,32 +184,38 @@ namespace Gen.BootstrapBond
   let a6 ← nextAcc w
   storeU64 ctx 48 a6
   -- token_program: Interface<TokenInterface>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check InitializeConfig.token_program.interface
-  chkTokenInterface a7
+  let a7 ← onAccount Acct.token_program do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check InitializeConfig.token_program.interface
+    chkTokenInterface a7
+    return a7
   -- system_program: Program<System>
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check InitializeConfig.system_program.program
-  chkProgram a8 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+  let a8 ← onAccount Acct.system_program do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check InitializeConfig.system_program.program
+    chkProgram a8 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a8
   -- rent: Sysvar<Rent>
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
-  -- check InitializeConfig.rent.sysvar-rent
-  chkSysvarRent a9
-  conInitializeConfig_config ctx progId
-  conInitializeConfig_principal_vault ctx progId
-  conInitializeConfig_reward_vault ctx progId
-  conInitializeConfig_treasury_vault ctx progId
-  conInitializeConfig_authority ctx progId
-  conInitializeConfig_bootstrap_token_mint ctx progId
-  conInitializeConfig_vault_authority ctx progId
+  let a9 ← onAccount Acct.rent do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    -- check InitializeConfig.rent.sysvar-rent
+    chkSysvarRent a9
+    return a9
+  onAccount Acct.config (conInitializeConfig_config ctx progId)
+  onAccount Acct.principal_vault (conInitializeConfig_principal_vault ctx progId)
+  onAccount Acct.reward_vault (conInitializeConfig_reward_vault ctx progId)
+  onAccount Acct.treasury_vault (conInitializeConfig_treasury_vault ctx progId)
+  onAccount Acct.authority (conInitializeConfig_authority ctx progId)
+  onAccount Acct.bootstrap_token_mint (conInitializeConfig_bootstrap_token_mint ctx progId)
+  onAccount Acct.vault_authority (conInitializeConfig_vault_authority ctx progId)
 
 /-- `InitializeConfig::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitializeConfig (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 80)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (Config.exit a0 (ctx + 80))
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conSetPause_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -217,7 +229,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check SetPause.config.mut
   chkMut a1
   -- check SetPause.config.has_one:authority
@@ -232,22 +244,26 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- authority: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check SetPause.authority.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.authority do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check SetPause.authority.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<Config>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check SetPause.config.account
-  chkProgramAccount a1 progId acctConfig 0 true
-  Config.loadAcc a1 (ctx + 16)
-  conSetPause_config ctx progId
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check SetPause.config.account
+    chkProgramAccount a1 progId acctConfig 0 true
+    Config.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.config (conSetPause_config ctx progId)
 
 /-- `SetPause::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSetPause (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (Config.exit a0 (ctx + 16))
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conMigrateTreasuryDripRate_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -261,7 +277,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check MigrateTreasuryDripRate.config.mut
   chkMut a1
   -- check MigrateTreasuryDripRate.config.raw
@@ -272,22 +288,26 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- authority: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check MigrateTreasuryDripRate.authority.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.authority do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check MigrateTreasuryDripRate.authority.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<Config>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check MigrateTreasuryDripRate.config.account
-  chkProgramAccount a1 progId acctConfig 0 true
-  Config.loadAcc a1 (ctx + 16)
-  conMigrateTreasuryDripRate_config ctx progId
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check MigrateTreasuryDripRate.config.account
+    chkProgramAccount a1 progId acctConfig 0 true
+    Config.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.config (conMigrateTreasuryDripRate_config ctx progId)
 
 /-- `MigrateTreasuryDripRate::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitMigrateTreasuryDripRate (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (Config.exit a0 (ctx + 16))
 
 /-- `user_state`: its constraints, in codegen order. -/
 @[noinline] def conCreateBond_user_state (ctx progId : Ptr) : SolanaM Unit := do
@@ -303,7 +323,7 @@ namespace Gen.BootstrapBond
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 544 bump.toUInt64
   -- check CreateBond.user_state.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a4) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a4) (sd + 48) (aerr AErr.constraintSeeds)
   storeU8 (sd + 88) 0 bump
   seedAt sd 2 (sd + 88) 1
   let signer ← stackAlloc 16
@@ -311,15 +331,16 @@ namespace Gen.BootstrapBond
   let space := (8 + ((((32 + 2) + 8) + 8) + 1))
   -- check CreateBond.user_state.init
   if ← isSystemKey (AccountView.ownerPtr a4) then
-    anchorInitAccount a11 a0 a4 space progId signer
+    onSource Src.instructions_create_bond 12 (anchorInitAccount a11 a0 a4 space progId signer)
     chkProgramAccount a4 progId acctUserState 0 false
   else
     chkProgramAccount a4 progId acctUserState 0 true
   UserState.loadAcc a4 (ctx + 328)
   -- check CreateBond.user_state.init-space
-  requireA ((← AccountView.dataLen a4) == space) AErr.constraintSpace
+  let there ← AccountView.dataLen a4
+  requireValues (there == space) space there (aerr AErr.constraintSpace)
   -- check CreateBond.user_state.init-owner
-  requireA (← pubkeyEq (AccountView.ownerPtr a4) progId) AErr.constraintOwner
+  requireSameKey (AccountView.ownerPtr a4) progId (aerr AErr.constraintOwner)
   -- check CreateBond.user_state.init-rent
   requireA ((← AccountView.lamports a4) >= (← rentMinBalance space)) AErr.constraintRentExempt
   -- check CreateBond.user_state.mut
@@ -343,14 +364,14 @@ namespace Gen.BootstrapBond
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 552 bump.toUInt64
   -- check CreateBond.bond.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a5) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a5) (sd + 64) (aerr AErr.constraintSeeds)
   storeU8 (sd + 104) 0 bump
   seedAt sd 3 (sd + 104) 1
   let signer ← stackAlloc 16
   signerAt signer sd 4
   let space := (8 + (((((((((((((((32 + 8) + 8) + 8) + 8) + 8) + 2) + 2) + 2) + 1) + 16) + 16) + 8) + 1) + 1) + 1))
   -- check CreateBond.bond.init
-  anchorInitAccount a11 a0 a5 space progId signer
+  onSource Src.instructions_create_bond 12 (anchorInitAccount a11 a0 a5 space progId signer)
   chkProgramAccount a5 progId acctBond 0 false
   Bond.loadAcc a5 (ctx + 368)
   -- check CreateBond.bond.mut
@@ -377,7 +398,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (104 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check CreateBond.config.mut
   chkMut a1
   -- check CreateBond.config.has_one:bootstrap_token_mint
@@ -392,7 +413,7 @@ namespace Gen.BootstrapBond
   -- check CreateBond.bootstrap_token_mint.raw
   SolanaM.require (← pubkeyEq (AccountView.keyPtr a10) (← loadU64 ctx (104 + 16))) (aerr 6003)
   -- check CreateBond.bootstrap_token_mint.mint
-  chkMintTokenProgram a2 a10
+  unnamed (chkMintTokenProgram a2 a10)
 
 /-- `vault_authority`: its constraints, in codegen order. -/
 @[noinline] def conCreateBond_vault_authority (ctx progId : Ptr) : SolanaM Unit := do
@@ -406,7 +427,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (104 + 24))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a3) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a3) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `user_token_account`: its constraints, in codegen order. -/
 @[noinline] def conCreateBond_user_token_account (ctx progId : Ptr) : SolanaM Unit := do
@@ -434,7 +455,7 @@ namespace Gen.BootstrapBond
   -- check CreateBond.principal_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a7 + 32) (AccountView.keyPtr a3)) (aerr 6019)
   -- check CreateBond.principal_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a7) (← loadU64 ctx (104 + 40))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a7) (← loadU64 ctx (104 + 40)) (aerr 6019)
 
 /-- `activation_bucket`: its constraints, in codegen order. -/
 @[noinline] def conCreateBond_activation_bucket (ctx progId : Ptr) : SolanaM Unit := do
@@ -458,24 +479,32 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- owner: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check CreateBond.owner.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.owner do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check CreateBond.owner.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<Config>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check CreateBond.config.account
-  chkProgramAccount a1 progId acctConfig 0 true
-  Config.loadAcc a1 (ctx + 104)
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check CreateBond.config.account
+    chkProgramAccount a1 progId acctConfig 0 true
+    Config.loadAcc a1 (ctx + 104)
+    return a1
   -- bootstrap_token_mint: InterfaceAccount<Mint>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check CreateBond.bootstrap_token_mint.interface-account
-  chkIfaceMint a2
+  let a2 ← onAccount Acct.bootstrap_token_mint do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check CreateBond.bootstrap_token_mint.interface-account
+    chkIfaceMint a2 600
+    return a2
   -- vault_authority: UncheckedAccount
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
+  let a3 ← onAccount Acct.vault_authority do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    return a3
   -- user_state: Account<UserState>
   let a4 ← nextAcc w
   storeU64 ctx 32 a4
@@ -483,55 +512,69 @@ namespace Gen.BootstrapBond
   let a5 ← nextAcc w
   storeU64 ctx 40 a5
   -- user_token_account: InterfaceAccount<TokenAccount>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check CreateBond.user_token_account.interface-account
-  chkIfaceTokenAccount a6
+  let a6 ← onAccount Acct.user_token_account do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check CreateBond.user_token_account.interface-account
+    chkIfaceTokenAccount a6 600
+    return a6
   -- principal_vault: InterfaceAccount<TokenAccount>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check CreateBond.principal_vault.interface-account
-  chkIfaceTokenAccount a7
+  let a7 ← onAccount Acct.principal_vault do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check CreateBond.principal_vault.interface-account
+    chkIfaceTokenAccount a7 600
+    return a7
   -- activation_bucket: UncheckedAccount
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
+  let a8 ← onAccount Acct.activation_bucket do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    return a8
   -- maturity_bucket: UncheckedAccount
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
+  let a9 ← onAccount Acct.maturity_bucket do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    return a9
   -- token_program: Interface<TokenInterface>
-  let a10 ← nextAcc w
-  storeU64 ctx 80 a10
-  -- check CreateBond.token_program.interface
-  chkTokenInterface a10
+  let a10 ← onAccount Acct.token_program do
+    let a10 ← nextAcc w
+    storeU64 ctx 80 a10
+    -- check CreateBond.token_program.interface
+    chkTokenInterface a10
+    return a10
   -- system_program: Program<System>
-  let a11 ← nextAcc w
-  storeU64 ctx 88 a11
-  -- check CreateBond.system_program.program
-  chkProgram a11 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+  let a11 ← onAccount Acct.system_program do
+    let a11 ← nextAcc w
+    storeU64 ctx 88 a11
+    -- check CreateBond.system_program.program
+    chkProgram a11 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a11
   -- rent: Sysvar<Rent>
-  let a12 ← nextAcc w
-  storeU64 ctx 96 a12
-  -- check CreateBond.rent.sysvar-rent
-  chkSysvarRent a12
-  conCreateBond_user_state ctx progId
-  conCreateBond_bond ctx progId
-  conCreateBond_owner ctx progId
-  conCreateBond_config ctx progId
-  conCreateBond_bootstrap_token_mint ctx progId
-  conCreateBond_vault_authority ctx progId
-  conCreateBond_user_token_account ctx progId
-  conCreateBond_principal_vault ctx progId
-  conCreateBond_activation_bucket ctx progId
-  conCreateBond_maturity_bucket ctx progId
+  let a12 ← onAccount Acct.rent do
+    let a12 ← nextAcc w
+    storeU64 ctx 96 a12
+    -- check CreateBond.rent.sysvar-rent
+    chkSysvarRent a12
+    return a12
+  onAccount Acct.user_state (conCreateBond_user_state ctx progId)
+  onAccount Acct.bond (conCreateBond_bond ctx progId)
+  onAccount Acct.owner (conCreateBond_owner ctx progId)
+  onAccount Acct.config (conCreateBond_config ctx progId)
+  onAccount Acct.bootstrap_token_mint (conCreateBond_bootstrap_token_mint ctx progId)
+  onAccount Acct.vault_authority (conCreateBond_vault_authority ctx progId)
+  onAccount Acct.user_token_account (conCreateBond_user_token_account ctx progId)
+  onAccount Acct.principal_vault (conCreateBond_principal_vault ctx progId)
+  onAccount Acct.activation_bucket (conCreateBond_activation_bucket ctx progId)
+  onAccount Acct.maturity_bucket (conCreateBond_maturity_bucket ctx progId)
 
 /-- `CreateBond::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateBond (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 104)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (Config.exit a0 (ctx + 104))
   let a2 ← loadU64 ctx 32
-  if !(← anchorIsClosed a2) then UserState.exit a2 (ctx + 328)
+  if !(← anchorIsClosed a2) then onAccount Acct.user_state (UserState.exit a2 (ctx + 328))
   let a4 ← loadU64 ctx 40
-  if !(← anchorIsClosed a4) then Bond.exit a4 (ctx + 368)
+  if !(← anchorIsClosed a4) then onAccount Acct.bond (Bond.exit a4 (ctx + 368))
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conActivateBond_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -544,7 +587,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (32 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `bond`: its constraints, in codegen order. -/
 @[noinline] def conActivateBond_bond (ctx progId : Ptr) : SolanaM Unit := do
@@ -562,7 +605,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 104) 0 ((← loadU64 ctx (256 + 136))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 64) (aerr AErr.constraintSeeds)
   -- check ActivateBond.bond.mut
   chkMut a2
   -- check ActivateBond.bond.raw
@@ -577,32 +620,40 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- owner: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check ActivateBond.owner.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.owner do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check ActivateBond.owner.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<Config>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check ActivateBond.config.account
-  chkProgramAccount a1 progId acctConfig 0 true
-  Config.loadAcc a1 (ctx + 32)
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check ActivateBond.config.account
+    chkProgramAccount a1 progId acctConfig 0 true
+    Config.loadAcc a1 (ctx + 32)
+    return a1
   -- bond: Account<Bond>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check ActivateBond.bond.account
-  chkProgramAccount a2 progId acctBond 0 true
-  Bond.loadAcc a2 (ctx + 256)
+  let a2 ← onAccount Acct.bond do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check ActivateBond.bond.account
+    chkProgramAccount a2 progId acctBond 0 true
+    Bond.loadAcc a2 (ctx + 256)
+    return a2
   -- activation_bucket: UncheckedAccount
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  conActivateBond_config ctx progId
-  conActivateBond_bond ctx progId
+  let a3 ← onAccount Acct.activation_bucket do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    return a3
+  onAccount Acct.config (conActivateBond_config ctx progId)
+  onAccount Acct.bond (conActivateBond_bond ctx progId)
 
 /-- `ActivateBond::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitActivateBond (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then Bond.exit a0 (ctx + 256)
+  if !(← anchorIsClosed a0) then onAccount Acct.bond (Bond.exit a0 (ctx + 256))
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conBootstrapTreasury_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -615,7 +666,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (56 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `bootstrap_token_mint`: its constraints, in codegen order. -/
 @[noinline] def conBootstrapTreasury_bootstrap_token_mint (ctx progId : Ptr) : SolanaM Unit := do
@@ -624,9 +675,9 @@ namespace Gen.BootstrapBond
   -- check BootstrapTreasury.bootstrap_token_mint.raw
   SolanaM.require (← pubkeyEq (AccountView.keyPtr a6) (← loadU64 ctx (56 + 16))) (aerr 6003)
   -- check BootstrapTreasury.bootstrap_token_mint.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a2) (← loadU64 ctx (56 + 8))) (aerr 6002)
+  requireSameKey (AccountView.keyPtr a2) (← loadU64 ctx (56 + 8)) (aerr 6002)
   -- check BootstrapTreasury.bootstrap_token_mint.mint
-  chkMintTokenProgram a2 a6
+  unnamed (chkMintTokenProgram a2 a6)
 
 /-- `contributor_token_account`: its constraints, in codegen order. -/
 @[noinline] def conBootstrapTreasury_contributor_token_account (ctx progId : Ptr) : SolanaM Unit := do
@@ -654,7 +705,7 @@ namespace Gen.BootstrapBond
   -- check BootstrapTreasury.treasury_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a4 + 32) (AccountView.keyPtr a5)) (aerr 6019)
   -- check BootstrapTreasury.treasury_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a4) (← loadU64 ctx (56 + 56))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a4) (← loadU64 ctx (56 + 56)) (aerr 6019)
 
 /-- `vault_authority`: its constraints, in codegen order. -/
 @[noinline] def conBootstrapTreasury_vault_authority (ctx progId : Ptr) : SolanaM Unit := do
@@ -668,7 +719,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (56 + 24))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a5) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a5) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `bootstrap_treasury`: arguments, then `BootstrapTreasury::try_accounts`. -/
 @[noinline] def validateBootstrapTreasury (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -679,44 +730,58 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- contributor: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check BootstrapTreasury.contributor.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.contributor do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check BootstrapTreasury.contributor.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<Config>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check BootstrapTreasury.config.account
-  chkProgramAccount a1 progId acctConfig 0 true
-  Config.loadAcc a1 (ctx + 56)
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check BootstrapTreasury.config.account
+    chkProgramAccount a1 progId acctConfig 0 true
+    Config.loadAcc a1 (ctx + 56)
+    return a1
   -- bootstrap_token_mint: InterfaceAccount<Mint>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check BootstrapTreasury.bootstrap_token_mint.interface-account
-  chkIfaceMint a2
+  let a2 ← onAccount Acct.bootstrap_token_mint do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check BootstrapTreasury.bootstrap_token_mint.interface-account
+    chkIfaceMint a2 600
+    return a2
   -- contributor_token_account: InterfaceAccount<TokenAccount>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check BootstrapTreasury.contributor_token_account.interface-account
-  chkIfaceTokenAccount a3
+  let a3 ← onAccount Acct.contributor_token_account do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check BootstrapTreasury.contributor_token_account.interface-account
+    chkIfaceTokenAccount a3 600
+    return a3
   -- treasury_vault: InterfaceAccount<TokenAccount>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check BootstrapTreasury.treasury_vault.interface-account
-  chkIfaceTokenAccount a4
+  let a4 ← onAccount Acct.treasury_vault do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check BootstrapTreasury.treasury_vault.interface-account
+    chkIfaceTokenAccount a4 600
+    return a4
   -- vault_authority: UncheckedAccount
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
+  let a5 ← onAccount Acct.vault_authority do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    return a5
   -- token_program: Interface<TokenInterface>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check BootstrapTreasury.token_program.interface
-  chkTokenInterface a6
-  conBootstrapTreasury_config ctx progId
-  conBootstrapTreasury_bootstrap_token_mint ctx progId
-  conBootstrapTreasury_contributor_token_account ctx progId
-  conBootstrapTreasury_treasury_vault ctx progId
-  conBootstrapTreasury_vault_authority ctx progId
+  let a6 ← onAccount Acct.token_program do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check BootstrapTreasury.token_program.interface
+    chkTokenInterface a6
+    return a6
+  onAccount Acct.config (conBootstrapTreasury_config ctx progId)
+  onAccount Acct.bootstrap_token_mint (conBootstrapTreasury_bootstrap_token_mint ctx progId)
+  onAccount Acct.contributor_token_account (conBootstrapTreasury_contributor_token_account ctx progId)
+  onAccount Acct.treasury_vault (conBootstrapTreasury_treasury_vault ctx progId)
+  onAccount Acct.vault_authority (conBootstrapTreasury_vault_authority ctx progId)
 
 /-- `BootstrapTreasury::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitBootstrapTreasury (ctx : Ptr) : SolanaM Unit := do
@@ -739,7 +804,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (72 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check FlushEpoch.config.mut
   chkMut a1
 
@@ -750,9 +815,9 @@ namespace Gen.BootstrapBond
   -- check FlushEpoch.bootstrap_token_mint.raw
   SolanaM.require (← pubkeyEq (AccountView.keyPtr a7) (← loadU64 ctx (72 + 16))) (aerr 6003)
   -- check FlushEpoch.bootstrap_token_mint.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a2) (← loadU64 ctx (72 + 8))) (aerr 6002)
+  requireSameKey (AccountView.keyPtr a2) (← loadU64 ctx (72 + 8)) (aerr 6002)
   -- check FlushEpoch.bootstrap_token_mint.mint
-  chkMintTokenProgram a2 a7
+  unnamed (chkMintTokenProgram a2 a7)
 
 /-- `epoch_bucket`: its constraints, in codegen order. -/
 @[noinline] def conFlushEpoch_epoch_bucket (ctx progId : Ptr) : SolanaM Unit := do
@@ -773,7 +838,7 @@ namespace Gen.BootstrapBond
   -- check FlushEpoch.treasury_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a4 + 32) (AccountView.keyPtr a6)) (aerr 6019)
   -- check FlushEpoch.treasury_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a4) (← loadU64 ctx (72 + 56))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a4) (← loadU64 ctx (72 + 56)) (aerr 6019)
 
 /-- `reward_vault`: its constraints, in codegen order. -/
 @[noinline] def conFlushEpoch_reward_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -788,7 +853,7 @@ namespace Gen.BootstrapBond
   -- check FlushEpoch.reward_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a5 + 32) (AccountView.keyPtr a6)) (aerr 6019)
   -- check FlushEpoch.reward_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a5) (← loadU64 ctx (72 + 48))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a5) (← loadU64 ctx (72 + 48)) (aerr 6019)
 
 /-- `vault_authority`: its constraints, in codegen order. -/
 @[noinline] def conFlushEpoch_vault_authority (ctx progId : Ptr) : SolanaM Unit := do
@@ -802,66 +867,84 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (72 + 24))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a6) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a6) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `flush_epoch`: arguments, then `FlushEpoch::try_accounts`. -/
 @[noinline] def validateFlushEpoch (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
   let w := heapWalker
   walkInitCap w input walkCap
   -- payer: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check FlushEpoch.payer.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.payer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check FlushEpoch.payer.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<Config>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check FlushEpoch.config.account
-  chkProgramAccount a1 progId acctConfig 0 true
-  Config.loadAcc a1 (ctx + 72)
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check FlushEpoch.config.account
+    chkProgramAccount a1 progId acctConfig 0 true
+    Config.loadAcc a1 (ctx + 72)
+    return a1
   -- bootstrap_token_mint: InterfaceAccount<Mint>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check FlushEpoch.bootstrap_token_mint.interface-account
-  chkIfaceMint a2
+  let a2 ← onAccount Acct.bootstrap_token_mint do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check FlushEpoch.bootstrap_token_mint.interface-account
+    chkIfaceMint a2 600
+    return a2
   -- epoch_bucket: UncheckedAccount
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
+  let a3 ← onAccount Acct.epoch_bucket do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    return a3
   -- treasury_vault: InterfaceAccount<TokenAccount>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check FlushEpoch.treasury_vault.interface-account
-  chkIfaceTokenAccount a4
+  let a4 ← onAccount Acct.treasury_vault do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check FlushEpoch.treasury_vault.interface-account
+    chkIfaceTokenAccount a4 600
+    return a4
   -- reward_vault: InterfaceAccount<TokenAccount>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check FlushEpoch.reward_vault.interface-account
-  chkIfaceTokenAccount a5
+  let a5 ← onAccount Acct.reward_vault do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check FlushEpoch.reward_vault.interface-account
+    chkIfaceTokenAccount a5 600
+    return a5
   -- vault_authority: UncheckedAccount
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
+  let a6 ← onAccount Acct.vault_authority do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    return a6
   -- token_program: Interface<TokenInterface>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check FlushEpoch.token_program.interface
-  chkTokenInterface a7
+  let a7 ← onAccount Acct.token_program do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check FlushEpoch.token_program.interface
+    chkTokenInterface a7
+    return a7
   -- system_program: Program<System>
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check FlushEpoch.system_program.program
-  chkProgram a8 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conFlushEpoch_payer ctx progId
-  conFlushEpoch_config ctx progId
-  conFlushEpoch_bootstrap_token_mint ctx progId
-  conFlushEpoch_epoch_bucket ctx progId
-  conFlushEpoch_treasury_vault ctx progId
-  conFlushEpoch_reward_vault ctx progId
-  conFlushEpoch_vault_authority ctx progId
+  let a8 ← onAccount Acct.system_program do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check FlushEpoch.system_program.program
+    chkProgram a8 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a8
+  onAccount Acct.payer (conFlushEpoch_payer ctx progId)
+  onAccount Acct.config (conFlushEpoch_config ctx progId)
+  onAccount Acct.bootstrap_token_mint (conFlushEpoch_bootstrap_token_mint ctx progId)
+  onAccount Acct.epoch_bucket (conFlushEpoch_epoch_bucket ctx progId)
+  onAccount Acct.treasury_vault (conFlushEpoch_treasury_vault ctx progId)
+  onAccount Acct.reward_vault (conFlushEpoch_reward_vault ctx progId)
+  onAccount Acct.vault_authority (conFlushEpoch_vault_authority ctx progId)
 
 /-- `FlushEpoch::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitFlushEpoch (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 72)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (Config.exit a0 (ctx + 72))
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conClaimRewards_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -874,7 +957,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (80 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `bootstrap_token_mint`: its constraints, in codegen order. -/
 @[noinline] def conClaimRewards_bootstrap_token_mint (ctx progId : Ptr) : SolanaM Unit := do
@@ -883,9 +966,9 @@ namespace Gen.BootstrapBond
   -- check ClaimRewards.bootstrap_token_mint.raw
   SolanaM.require (← pubkeyEq (AccountView.keyPtr a9) (← loadU64 ctx (80 + 16))) (aerr 6003)
   -- check ClaimRewards.bootstrap_token_mint.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a2) (← loadU64 ctx (80 + 8))) (aerr 6002)
+  requireSameKey (AccountView.keyPtr a2) (← loadU64 ctx (80 + 8)) (aerr 6002)
   -- check ClaimRewards.bootstrap_token_mint.mint
-  chkMintTokenProgram a2 a9
+  unnamed (chkMintTokenProgram a2 a9)
 
 /-- `bond`: its constraints, in codegen order. -/
 @[noinline] def conClaimRewards_bond (ctx progId : Ptr) : SolanaM Unit := do
@@ -903,7 +986,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 104) 0 ((← loadU64 ctx (304 + 136))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a3) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a3) (sd + 64) (aerr AErr.constraintSeeds)
   -- check ClaimRewards.bond.mut
   chkMut a3
   -- check ClaimRewards.bond.raw
@@ -935,7 +1018,7 @@ namespace Gen.BootstrapBond
   -- check ClaimRewards.reward_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a5 + 32) (AccountView.keyPtr a6)) (aerr 6019)
   -- check ClaimRewards.reward_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a5) (← loadU64 ctx (80 + 48))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a5) (← loadU64 ctx (80 + 48)) (aerr 6019)
 
 /-- `vault_authority`: its constraints, in codegen order. -/
 @[noinline] def conClaimRewards_vault_authority (ctx progId : Ptr) : SolanaM Unit := do
@@ -949,7 +1032,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (80 + 24))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a6) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a6) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `claim_rewards`: arguments, then `ClaimRewards::try_accounts`. -/
 @[noinline] def validateClaimRewards (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -960,62 +1043,82 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- owner: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check ClaimRewards.owner.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.owner do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check ClaimRewards.owner.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<Config>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check ClaimRewards.config.account
-  chkProgramAccount a1 progId acctConfig 0 true
-  Config.loadAcc a1 (ctx + 80)
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check ClaimRewards.config.account
+    chkProgramAccount a1 progId acctConfig 0 true
+    Config.loadAcc a1 (ctx + 80)
+    return a1
   -- bootstrap_token_mint: InterfaceAccount<Mint>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check ClaimRewards.bootstrap_token_mint.interface-account
-  chkIfaceMint a2
+  let a2 ← onAccount Acct.bootstrap_token_mint do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check ClaimRewards.bootstrap_token_mint.interface-account
+    chkIfaceMint a2 600
+    return a2
   -- bond: Account<Bond>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check ClaimRewards.bond.account
-  chkProgramAccount a3 progId acctBond 0 true
-  Bond.loadAcc a3 (ctx + 304)
+  let a3 ← onAccount Acct.bond do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check ClaimRewards.bond.account
+    chkProgramAccount a3 progId acctBond 0 true
+    Bond.loadAcc a3 (ctx + 304)
+    return a3
   -- destination: InterfaceAccount<TokenAccount>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check ClaimRewards.destination.interface-account
-  chkIfaceTokenAccount a4
+  let a4 ← onAccount Acct.destination do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check ClaimRewards.destination.interface-account
+    chkIfaceTokenAccount a4 600
+    return a4
   -- reward_vault: InterfaceAccount<TokenAccount>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check ClaimRewards.reward_vault.interface-account
-  chkIfaceTokenAccount a5
+  let a5 ← onAccount Acct.reward_vault do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check ClaimRewards.reward_vault.interface-account
+    chkIfaceTokenAccount a5 600
+    return a5
   -- vault_authority: UncheckedAccount
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
+  let a6 ← onAccount Acct.vault_authority do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    return a6
   -- activation_bucket: UncheckedAccount
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
+  let a7 ← onAccount Acct.activation_bucket do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    return a7
   -- maturity_bucket: UncheckedAccount
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
+  let a8 ← onAccount Acct.maturity_bucket do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    return a8
   -- token_program: Interface<TokenInterface>
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
-  -- check ClaimRewards.token_program.interface
-  chkTokenInterface a9
-  conClaimRewards_config ctx progId
-  conClaimRewards_bootstrap_token_mint ctx progId
-  conClaimRewards_bond ctx progId
-  conClaimRewards_destination ctx progId
-  conClaimRewards_reward_vault ctx progId
-  conClaimRewards_vault_authority ctx progId
+  let a9 ← onAccount Acct.token_program do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    -- check ClaimRewards.token_program.interface
+    chkTokenInterface a9
+    return a9
+  onAccount Acct.config (conClaimRewards_config ctx progId)
+  onAccount Acct.bootstrap_token_mint (conClaimRewards_bootstrap_token_mint ctx progId)
+  onAccount Acct.bond (conClaimRewards_bond ctx progId)
+  onAccount Acct.destination (conClaimRewards_destination ctx progId)
+  onAccount Acct.reward_vault (conClaimRewards_reward_vault ctx progId)
+  onAccount Acct.vault_authority (conClaimRewards_vault_authority ctx progId)
 
 /-- `ClaimRewards::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitClaimRewards (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 24
-  if !(← anchorIsClosed a0) then Bond.exit a0 (ctx + 304)
+  if !(← anchorIsClosed a0) then onAccount Acct.bond (Bond.exit a0 (ctx + 304))
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conSettleMatureBond_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -1028,7 +1131,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (104 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 32) (aerr AErr.constraintSeeds)
   -- check SettleMatureBond.config.mut
   chkMut a2
 
@@ -1039,9 +1142,9 @@ namespace Gen.BootstrapBond
   -- check SettleMatureBond.bootstrap_token_mint.raw
   SolanaM.require (← pubkeyEq (AccountView.keyPtr a12) (← loadU64 ctx (104 + 16))) (aerr 6003)
   -- check SettleMatureBond.bootstrap_token_mint.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a3) (← loadU64 ctx (104 + 8))) (aerr 6002)
+  requireSameKey (AccountView.keyPtr a3) (← loadU64 ctx (104 + 8)) (aerr 6002)
   -- check SettleMatureBond.bootstrap_token_mint.mint
-  chkMintTokenProgram a3 a12
+  unnamed (chkMintTokenProgram a3 a12)
 
 /-- `user_state`: its constraints, in codegen order. -/
 @[noinline] def conSettleMatureBond_user_state (ctx progId : Ptr) : SolanaM Unit := do
@@ -1057,7 +1160,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 88) 0 ((← loadU64 ctx (328 + 32))).toUInt8
   seedAt sd 2 (sd + 88) 1
   requireA (← createPda sd 3 progId (sd + 48)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a4) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a4) (sd + 48) (aerr AErr.constraintSeeds)
   -- check SettleMatureBond.user_state.mut
   chkMut a4
   -- check SettleMatureBond.user_state.raw
@@ -1079,7 +1182,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 104) 0 ((← loadU64 ctx (368 + 136))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a5) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a5) (sd + 64) (aerr AErr.constraintSeeds)
   -- check SettleMatureBond.bond.mut
   chkMut a5
   -- check SettleMatureBond.bond.raw
@@ -1111,7 +1214,7 @@ namespace Gen.BootstrapBond
   -- check SettleMatureBond.principal_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a7 + 32) (AccountView.keyPtr a9)) (aerr 6019)
   -- check SettleMatureBond.principal_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a7) (← loadU64 ctx (104 + 40))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a7) (← loadU64 ctx (104 + 40)) (aerr 6019)
 
 /-- `reward_vault`: its constraints, in codegen order. -/
 @[noinline] def conSettleMatureBond_reward_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -1126,7 +1229,7 @@ namespace Gen.BootstrapBond
   -- check SettleMatureBond.reward_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a8 + 32) (AccountView.keyPtr a9)) (aerr 6019)
   -- check SettleMatureBond.reward_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a8) (← loadU64 ctx (104 + 48))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a8) (← loadU64 ctx (104 + 48)) (aerr 6019)
 
 /-- `vault_authority`: its constraints, in codegen order. -/
 @[noinline] def conSettleMatureBond_vault_authority (ctx progId : Ptr) : SolanaM Unit := do
@@ -1140,7 +1243,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (104 + 24))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a9) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a9) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `settle_mature_bond`: arguments, then `SettleMatureBond::try_accounts`. -/
 @[noinline] def validateSettleMatureBond (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -1151,82 +1254,108 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- caller: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check SettleMatureBond.caller.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.caller do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check SettleMatureBond.caller.signer-type
+    chkSigner a0
+    return a0
   -- owner: UncheckedAccount
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
+  let a1 ← onAccount Acct.owner do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
   -- config: Account<Config>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check SettleMatureBond.config.account
-  chkProgramAccount a2 progId acctConfig 0 true
-  Config.loadAcc a2 (ctx + 104)
+  let a2 ← onAccount Acct.config do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check SettleMatureBond.config.account
+    chkProgramAccount a2 progId acctConfig 0 true
+    Config.loadAcc a2 (ctx + 104)
+    return a2
   -- bootstrap_token_mint: InterfaceAccount<Mint>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check SettleMatureBond.bootstrap_token_mint.interface-account
-  chkIfaceMint a3
+  let a3 ← onAccount Acct.bootstrap_token_mint do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check SettleMatureBond.bootstrap_token_mint.interface-account
+    chkIfaceMint a3 600
+    return a3
   -- user_state: Account<UserState>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check SettleMatureBond.user_state.account
-  chkProgramAccount a4 progId acctUserState 0 true
-  UserState.loadAcc a4 (ctx + 328)
+  let a4 ← onAccount Acct.user_state do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check SettleMatureBond.user_state.account
+    chkProgramAccount a4 progId acctUserState 0 true
+    UserState.loadAcc a4 (ctx + 328)
+    return a4
   -- bond: Account<Bond>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check SettleMatureBond.bond.account
-  chkProgramAccount a5 progId acctBond 0 true
-  Bond.loadAcc a5 (ctx + 368)
+  let a5 ← onAccount Acct.bond do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check SettleMatureBond.bond.account
+    chkProgramAccount a5 progId acctBond 0 true
+    Bond.loadAcc a5 (ctx + 368)
+    return a5
   -- destination: InterfaceAccount<TokenAccount>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check SettleMatureBond.destination.interface-account
-  chkIfaceTokenAccount a6
+  let a6 ← onAccount Acct.destination do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check SettleMatureBond.destination.interface-account
+    chkIfaceTokenAccount a6 600
+    return a6
   -- principal_vault: InterfaceAccount<TokenAccount>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check SettleMatureBond.principal_vault.interface-account
-  chkIfaceTokenAccount a7
+  let a7 ← onAccount Acct.principal_vault do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check SettleMatureBond.principal_vault.interface-account
+    chkIfaceTokenAccount a7 600
+    return a7
   -- reward_vault: InterfaceAccount<TokenAccount>
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check SettleMatureBond.reward_vault.interface-account
-  chkIfaceTokenAccount a8
+  let a8 ← onAccount Acct.reward_vault do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check SettleMatureBond.reward_vault.interface-account
+    chkIfaceTokenAccount a8 600
+    return a8
   -- vault_authority: UncheckedAccount
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
+  let a9 ← onAccount Acct.vault_authority do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    return a9
   -- activation_bucket: UncheckedAccount
-  let a10 ← nextAcc w
-  storeU64 ctx 80 a10
+  let a10 ← onAccount Acct.activation_bucket do
+    let a10 ← nextAcc w
+    storeU64 ctx 80 a10
+    return a10
   -- maturity_bucket: UncheckedAccount
-  let a11 ← nextAcc w
-  storeU64 ctx 88 a11
+  let a11 ← onAccount Acct.maturity_bucket do
+    let a11 ← nextAcc w
+    storeU64 ctx 88 a11
+    return a11
   -- token_program: Interface<TokenInterface>
-  let a12 ← nextAcc w
-  storeU64 ctx 96 a12
-  -- check SettleMatureBond.token_program.interface
-  chkTokenInterface a12
-  conSettleMatureBond_config ctx progId
-  conSettleMatureBond_bootstrap_token_mint ctx progId
-  conSettleMatureBond_user_state ctx progId
-  conSettleMatureBond_bond ctx progId
-  conSettleMatureBond_destination ctx progId
-  conSettleMatureBond_principal_vault ctx progId
-  conSettleMatureBond_reward_vault ctx progId
-  conSettleMatureBond_vault_authority ctx progId
+  let a12 ← onAccount Acct.token_program do
+    let a12 ← nextAcc w
+    storeU64 ctx 96 a12
+    -- check SettleMatureBond.token_program.interface
+    chkTokenInterface a12
+    return a12
+  onAccount Acct.config (conSettleMatureBond_config ctx progId)
+  onAccount Acct.bootstrap_token_mint (conSettleMatureBond_bootstrap_token_mint ctx progId)
+  onAccount Acct.user_state (conSettleMatureBond_user_state ctx progId)
+  onAccount Acct.bond (conSettleMatureBond_bond ctx progId)
+  onAccount Acct.destination (conSettleMatureBond_destination ctx progId)
+  onAccount Acct.principal_vault (conSettleMatureBond_principal_vault ctx progId)
+  onAccount Acct.reward_vault (conSettleMatureBond_reward_vault ctx progId)
+  onAccount Acct.vault_authority (conSettleMatureBond_vault_authority ctx progId)
 
 /-- `SettleMatureBond::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSettleMatureBond (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 104)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (Config.exit a0 (ctx + 104))
   let a2 ← loadU64 ctx 32
-  if !(← anchorIsClosed a2) then UserState.exit a2 (ctx + 328)
+  if !(← anchorIsClosed a2) then onAccount Acct.user_state (UserState.exit a2 (ctx + 328))
   let a4 ← loadU64 ctx 40
-  if !(← anchorIsClosed a4) then Bond.exit a4 (ctx + 368)
+  if !(← anchorIsClosed a4) then onAccount Acct.bond (Bond.exit a4 (ctx + 368))
 
 /-- `config`: its constraints, in codegen order. -/
 @[noinline] def conWithdrawBond_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -1239,7 +1368,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (104 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check WithdrawBond.config.mut
   chkMut a1
 
@@ -1250,9 +1379,9 @@ namespace Gen.BootstrapBond
   -- check WithdrawBond.bootstrap_token_mint.raw
   SolanaM.require (← pubkeyEq (AccountView.keyPtr a12) (← loadU64 ctx (104 + 16))) (aerr 6003)
   -- check WithdrawBond.bootstrap_token_mint.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a2) (← loadU64 ctx (104 + 8))) (aerr 6002)
+  requireSameKey (AccountView.keyPtr a2) (← loadU64 ctx (104 + 8)) (aerr 6002)
   -- check WithdrawBond.bootstrap_token_mint.mint
-  chkMintTokenProgram a2 a12
+  unnamed (chkMintTokenProgram a2 a12)
 
 /-- `user_state`: its constraints, in codegen order. -/
 @[noinline] def conWithdrawBond_user_state (ctx progId : Ptr) : SolanaM Unit := do
@@ -1268,7 +1397,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 88) 0 ((← loadU64 ctx (328 + 32))).toUInt8
   seedAt sd 2 (sd + 88) 1
   requireA (← createPda sd 3 progId (sd + 48)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a3) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a3) (sd + 48) (aerr AErr.constraintSeeds)
   -- check WithdrawBond.user_state.mut
   chkMut a3
   -- check WithdrawBond.user_state.raw
@@ -1290,7 +1419,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 104) 0 ((← loadU64 ctx (368 + 136))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a4) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a4) (sd + 64) (aerr AErr.constraintSeeds)
   -- check WithdrawBond.bond.mut
   chkMut a4
   -- check WithdrawBond.bond.raw
@@ -1322,7 +1451,7 @@ namespace Gen.BootstrapBond
   -- check WithdrawBond.principal_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a6 + 32) (AccountView.keyPtr a9)) (aerr 6019)
   -- check WithdrawBond.principal_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a6) (← loadU64 ctx (104 + 40))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a6) (← loadU64 ctx (104 + 40)) (aerr 6019)
 
 /-- `reward_vault`: its constraints, in codegen order. -/
 @[noinline] def conWithdrawBond_reward_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -1337,7 +1466,7 @@ namespace Gen.BootstrapBond
   -- check WithdrawBond.reward_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a7 + 32) (AccountView.keyPtr a9)) (aerr 6019)
   -- check WithdrawBond.reward_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a7) (← loadU64 ctx (104 + 48))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a7) (← loadU64 ctx (104 + 48)) (aerr 6019)
 
 /-- `treasury_vault`: its constraints, in codegen order. -/
 @[noinline] def conWithdrawBond_treasury_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -1352,7 +1481,7 @@ namespace Gen.BootstrapBond
   -- check WithdrawBond.treasury_vault.raw#2
   SolanaM.require (← pubkeyEq (AccountView.dataPtr a8 + 32) (AccountView.keyPtr a9)) (aerr 6019)
   -- check WithdrawBond.treasury_vault.address
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a8) (← loadU64 ctx (104 + 56))) (aerr 6019)
+  requireSameKey (AccountView.keyPtr a8) (← loadU64 ctx (104 + 56)) (aerr 6019)
 
 /-- `vault_authority`: its constraints, in codegen order. -/
 @[noinline] def conWithdrawBond_vault_authority (ctx progId : Ptr) : SolanaM Unit := do
@@ -1366,7 +1495,7 @@ namespace Gen.BootstrapBond
   storeU8 (sd + 72) 0 ((← loadU64 ctx (104 + 24))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a9) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a9) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `activation_bucket`: its constraints, in codegen order. -/
 @[noinline] def conWithdrawBond_activation_bucket (ctx progId : Ptr) : SolanaM Unit := do
@@ -1389,87 +1518,113 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- owner: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check WithdrawBond.owner.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.owner do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check WithdrawBond.owner.signer-type
+    chkSigner a0
+    return a0
   -- config: Account<Config>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check WithdrawBond.config.account
-  chkProgramAccount a1 progId acctConfig 0 true
-  Config.loadAcc a1 (ctx + 104)
+  let a1 ← onAccount Acct.config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check WithdrawBond.config.account
+    chkProgramAccount a1 progId acctConfig 0 true
+    Config.loadAcc a1 (ctx + 104)
+    return a1
   -- bootstrap_token_mint: InterfaceAccount<Mint>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check WithdrawBond.bootstrap_token_mint.interface-account
-  chkIfaceMint a2
+  let a2 ← onAccount Acct.bootstrap_token_mint do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check WithdrawBond.bootstrap_token_mint.interface-account
+    chkIfaceMint a2 600
+    return a2
   -- user_state: Account<UserState>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check WithdrawBond.user_state.account
-  chkProgramAccount a3 progId acctUserState 0 true
-  UserState.loadAcc a3 (ctx + 328)
+  let a3 ← onAccount Acct.user_state do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check WithdrawBond.user_state.account
+    chkProgramAccount a3 progId acctUserState 0 true
+    UserState.loadAcc a3 (ctx + 328)
+    return a3
   -- bond: Account<Bond>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check WithdrawBond.bond.account
-  chkProgramAccount a4 progId acctBond 0 true
-  Bond.loadAcc a4 (ctx + 368)
+  let a4 ← onAccount Acct.bond do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check WithdrawBond.bond.account
+    chkProgramAccount a4 progId acctBond 0 true
+    Bond.loadAcc a4 (ctx + 368)
+    return a4
   -- destination: InterfaceAccount<TokenAccount>
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
-  -- check WithdrawBond.destination.interface-account
-  chkIfaceTokenAccount a5
+  let a5 ← onAccount Acct.destination do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    -- check WithdrawBond.destination.interface-account
+    chkIfaceTokenAccount a5 600
+    return a5
   -- principal_vault: InterfaceAccount<TokenAccount>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check WithdrawBond.principal_vault.interface-account
-  chkIfaceTokenAccount a6
+  let a6 ← onAccount Acct.principal_vault do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check WithdrawBond.principal_vault.interface-account
+    chkIfaceTokenAccount a6 600
+    return a6
   -- reward_vault: InterfaceAccount<TokenAccount>
-  let a7 ← nextAcc w
-  storeU64 ctx 56 a7
-  -- check WithdrawBond.reward_vault.interface-account
-  chkIfaceTokenAccount a7
+  let a7 ← onAccount Acct.reward_vault do
+    let a7 ← nextAcc w
+    storeU64 ctx 56 a7
+    -- check WithdrawBond.reward_vault.interface-account
+    chkIfaceTokenAccount a7 600
+    return a7
   -- treasury_vault: InterfaceAccount<TokenAccount>
-  let a8 ← nextAcc w
-  storeU64 ctx 64 a8
-  -- check WithdrawBond.treasury_vault.interface-account
-  chkIfaceTokenAccount a8
+  let a8 ← onAccount Acct.treasury_vault do
+    let a8 ← nextAcc w
+    storeU64 ctx 64 a8
+    -- check WithdrawBond.treasury_vault.interface-account
+    chkIfaceTokenAccount a8 600
+    return a8
   -- vault_authority: UncheckedAccount
-  let a9 ← nextAcc w
-  storeU64 ctx 72 a9
+  let a9 ← onAccount Acct.vault_authority do
+    let a9 ← nextAcc w
+    storeU64 ctx 72 a9
+    return a9
   -- activation_bucket: UncheckedAccount
-  let a10 ← nextAcc w
-  storeU64 ctx 80 a10
+  let a10 ← onAccount Acct.activation_bucket do
+    let a10 ← nextAcc w
+    storeU64 ctx 80 a10
+    return a10
   -- maturity_bucket: UncheckedAccount
-  let a11 ← nextAcc w
-  storeU64 ctx 88 a11
+  let a11 ← onAccount Acct.maturity_bucket do
+    let a11 ← nextAcc w
+    storeU64 ctx 88 a11
+    return a11
   -- token_program: Interface<TokenInterface>
-  let a12 ← nextAcc w
-  storeU64 ctx 96 a12
-  -- check WithdrawBond.token_program.interface
-  chkTokenInterface a12
-  conWithdrawBond_config ctx progId
-  conWithdrawBond_bootstrap_token_mint ctx progId
-  conWithdrawBond_user_state ctx progId
-  conWithdrawBond_bond ctx progId
-  conWithdrawBond_destination ctx progId
-  conWithdrawBond_principal_vault ctx progId
-  conWithdrawBond_reward_vault ctx progId
-  conWithdrawBond_treasury_vault ctx progId
-  conWithdrawBond_vault_authority ctx progId
-  conWithdrawBond_activation_bucket ctx progId
-  conWithdrawBond_maturity_bucket ctx progId
+  let a12 ← onAccount Acct.token_program do
+    let a12 ← nextAcc w
+    storeU64 ctx 96 a12
+    -- check WithdrawBond.token_program.interface
+    chkTokenInterface a12
+    return a12
+  onAccount Acct.config (conWithdrawBond_config ctx progId)
+  onAccount Acct.bootstrap_token_mint (conWithdrawBond_bootstrap_token_mint ctx progId)
+  onAccount Acct.user_state (conWithdrawBond_user_state ctx progId)
+  onAccount Acct.bond (conWithdrawBond_bond ctx progId)
+  onAccount Acct.destination (conWithdrawBond_destination ctx progId)
+  onAccount Acct.principal_vault (conWithdrawBond_principal_vault ctx progId)
+  onAccount Acct.reward_vault (conWithdrawBond_reward_vault ctx progId)
+  onAccount Acct.treasury_vault (conWithdrawBond_treasury_vault ctx progId)
+  onAccount Acct.vault_authority (conWithdrawBond_vault_authority ctx progId)
+  onAccount Acct.activation_bucket (conWithdrawBond_activation_bucket ctx progId)
+  onAccount Acct.maturity_bucket (conWithdrawBond_maturity_bucket ctx progId)
 
 /-- `WithdrawBond::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitWithdrawBond (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Config.exit a0 (ctx + 104)
+  if !(← anchorIsClosed a0) then onAccount Acct.config (Config.exit a0 (ctx + 104))
   let a2 ← loadU64 ctx 24
-  if !(← anchorIsClosed a2) then UserState.exit a2 (ctx + 328)
+  if !(← anchorIsClosed a2) then onAccount Acct.user_state (UserState.exit a2 (ctx + 328))
   let a4 ← loadU64 ctx 32
-  if !(← anchorIsClosed a4) then Bond.exit a4 (ctx + 368)
+  if !(← anchorIsClosed a4) then onAccount Acct.bond (Bond.exit a4 (ctx + 368))
 
 /-- `from`: its constraints, in codegen order. -/
 @[noinline] def conIdlCreateAccount_from (ctx progId : Ptr) : SolanaM Unit := do
@@ -1490,7 +1645,7 @@ namespace Gen.BootstrapBond
   let sd ← stackAlloc 64
   let bump ← findPda sd 0 progId (sd + 16)
   storeU64 ctx 48 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 16)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 16) (aerr AErr.constraintSeeds)
 
 /-- `program`: its constraints, in codegen order. -/
 @[noinline] def conIdlCreateAccount_program (ctx progId : Ptr) : SolanaM Unit := do
@@ -1507,26 +1662,36 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- from: AccountInfo
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
+  let a0 ← onAccount Acct.from do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    return a0
   -- to: AccountInfo
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
+  let a1 ← onAccount Acct.to do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
   -- base: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
+  let a2 ← onAccount Acct.base do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check IdlCreateAccount.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check IdlCreateAccount.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
   -- program: AccountInfo
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  conIdlCreateAccount_from ctx progId
-  conIdlCreateAccount_to ctx progId
-  conIdlCreateAccount_base ctx progId
-  conIdlCreateAccount_program ctx progId
+  let a4 ← onAccount Acct.program do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    return a4
+  onAccount Acct.from (conIdlCreateAccount_from ctx progId)
+  onAccount Acct.to (conIdlCreateAccount_to ctx progId)
+  onAccount Acct.base (conIdlCreateAccount_base ctx progId)
+  onAccount Acct.program (conIdlCreateAccount_program ctx progId)
 
 /-- `IdlCreateAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateAccount (ctx : Ptr) : SolanaM Unit := do
@@ -1563,17 +1728,19 @@ namespace Gen.BootstrapBond
   let a0 ← nextAcc w
   storeU64 ctx 0 a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlCreateBuffer.authority.signer-type
-  chkSigner a1
-  conIdlCreateBuffer_buffer ctx progId
-  conIdlCreateBuffer_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlCreateBuffer.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.buffer (conIdlCreateBuffer_buffer ctx progId)
+  onAccount Acct.authority (conIdlCreateBuffer_authority ctx progId)
 
 /-- `IdlCreateBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateBuffer (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.buffer (IdlAccount.exit a0 (ctx + 16))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlWrite_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -1608,23 +1775,27 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlWrite.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlWrite.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 16)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlWrite.authority.signer-type
-  chkSigner a1
-  conIdlWrite_idl ctx progId
-  conIdlWrite_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlWrite.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.idl (conIdlWrite_idl ctx progId)
+  onAccount Acct.authority (conIdlWrite_authority ctx progId)
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlWrite (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 16))
 
 /-- `buffer`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetBuffer_buffer (ctx progId : Ptr) : SolanaM Unit := do
@@ -1659,32 +1830,38 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- buffer: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlSetBuffer.buffer.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.buffer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlSetBuffer.buffer.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- idl: Account<IdlAccount>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlSetBuffer.idl.account
-  chkProgramAccount a1 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a1 (ctx + 40)
+  let a1 ← onAccount Acct.idl do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlSetBuffer.idl.account
+    chkProgramAccount a1 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a1 (ctx + 40)
+    return a1
   -- authority: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check IdlSetBuffer.authority.signer-type
-  chkSigner a2
-  conIdlSetBuffer_buffer ctx progId
-  conIdlSetBuffer_idl ctx progId
-  conIdlSetBuffer_authority ctx progId
+  let a2 ← onAccount Acct.authority do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check IdlSetBuffer.authority.signer-type
+    chkSigner a2
+    return a2
+  onAccount Acct.buffer (conIdlSetBuffer_buffer ctx progId)
+  onAccount Acct.idl (conIdlSetBuffer_idl ctx progId)
+  onAccount Acct.authority (conIdlSetBuffer_authority ctx progId)
 
 /-- `IdlSetBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetBuffer (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.buffer (IdlAccount.exit a0 (ctx + 24))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then IdlAccount.exit a2 (ctx + 40)
+  if !(← anchorIsClosed a2) then onAccount Acct.idl (IdlAccount.exit a2 (ctx + 40))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetAuthority_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -1715,23 +1892,27 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlSetAuthority.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlSetAuthority.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 16)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlSetAuthority.authority.signer-type
-  chkSigner a1
-  conIdlSetAuthority_idl ctx progId
-  conIdlSetAuthority_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlSetAuthority.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.idl (conIdlSetAuthority_idl ctx progId)
+  onAccount Acct.authority (conIdlSetAuthority_authority ctx progId)
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetAuthority (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 16))
 
 /-- `account`: its constraints, in codegen order. -/
 @[noinline] def conIdlCloseAccount_account (ctx progId : Ptr) : SolanaM Unit := do
@@ -1767,26 +1948,32 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- account: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlCloseAccount.account.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.account do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlCloseAccount.account.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlCloseAccount.authority.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlCloseAccount.authority.signer-type
+    chkSigner a1
+    return a1
   -- sol_destination: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  conIdlCloseAccount_account ctx progId
-  conIdlCloseAccount_authority ctx progId
-  conIdlCloseAccount_sol_destination ctx progId
+  let a2 ← onAccount Acct.sol_destination do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
+  onAccount Acct.account (conIdlCloseAccount_account ctx progId)
+  onAccount Acct.authority (conIdlCloseAccount_authority ctx progId)
+  onAccount Acct.sol_destination (conIdlCloseAccount_sol_destination ctx progId)
 
 /-- `IdlCloseAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCloseAccount (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16)
+  onAccount Acct.account (anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlResizeAccount_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -1819,27 +2006,33 @@ namespace Gen.BootstrapBond
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlResizeAccount.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlResizeAccount.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlResizeAccount.authority.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlResizeAccount.authority.signer-type
+    chkSigner a1
+    return a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check IdlResizeAccount.system_program.program
-  chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conIdlResizeAccount_idl ctx progId
-  conIdlResizeAccount_authority ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check IdlResizeAccount.system_program.program
+    chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a2
+  onAccount Acct.idl (conIdlResizeAccount_idl ctx progId)
+  onAccount Acct.authority (conIdlResizeAccount_authority ctx progId)
 
 /-- `IdlResizeAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlResizeAccount (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 24))
 
 end Gen.BootstrapBond

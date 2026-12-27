@@ -44,7 +44,7 @@ decreasing_by exact fuel_dec h
   let n ← loadU64 m (Multisig.f_owners + 8)
   let proposer ← loadU64 ctx CtxCreateTransaction.proposer
   let idx ← findOwner (← loadU64 m Multisig.f_owners) (AccountView.keyPtr proposer) 0 n n
-  SolanaM.require (idx < n) (aerr errInvalidOwner)
+  SolanaM.require (idx < n) (errAt errInvalidOwner Src.lib 59)
   -- signers: vec![false; owners.len()] with signers[owner_index] = true
   let sig := heapUser
   memset sig 0 n
@@ -64,7 +64,7 @@ decreasing_by exact fuel_dec h
   let n ← loadU64 m (Multisig.f_owners + 8)
   let owner ← loadU64 ctx CtxApprove.owner
   let idx ← findOwner (← loadU64 m Multisig.f_owners) (AccountView.keyPtr owner) 0 n n
-  SolanaM.require (idx < n) (aerr errInvalidOwner)
+  SolanaM.require (idx < n) (errAt errInvalidOwner Src.lib 84)
   -- `signers[owner_index] = true`: past the end, Rust panics
   if idx >= (← loadU64 t (Transaction.f_signers + 8)) then rustPanic
   storeU8 (← loadU64 t Transaction.f_signers) idx 1
@@ -77,7 +77,7 @@ decreasing_by exact fuel_dec h
   copyVec (m + Multisig.f_owners) owners
 
 @[noinline] def changeThreshold (m : Ptr) (th : UInt64) : SolanaM Unit := do
-  SolanaM.require (th <= (← loadU64 m (Multisig.f_owners + 8))) (aerr errInvalidThreshold)
+  SolanaM.require (th <= (← loadU64 m (Multisig.f_owners + 8))) (errAt errInvalidThreshold Src.lib 109)
   storeU64 m Multisig.f_threshold th
 
 @[noinline] def handleSetOwners (ctx _progId : Ptr) : SolanaM Unit := do
@@ -116,9 +116,9 @@ decreasing_by exact fuel_dec h
 @[noinline] def handleExecuteTransaction (ctx _progId : Ptr) : SolanaM Unit := do
   let m := ctx + CtxExecuteTransaction.multisigRec
   let t := ctx + CtxExecuteTransaction.transactionRec
-  SolanaM.require ((← loadU64 t Transaction.f_did_execute) == 0) (aerr errAlreadyExecuted)
+  SolanaM.require ((← loadU64 t Transaction.f_did_execute) == 0) (errAt errAlreadyExecuted Src.lib 120)
   let cnt ← countTrue (← loadU64 t Transaction.f_signers) 0 0 (← loadU64 t (Transaction.f_signers + 8))
-  SolanaM.require (cnt >= (← loadU64 m Multisig.f_threshold)) (aerr errNotEnoughSigners)
+  SolanaM.require (cnt >= (← loadU64 m Multisig.f_threshold)) (errAt errNotEnoughSigners Src.lib 136)
   -- Anchor holds a deserialized copy of the transaction: the CPI below may rewrite the account
   -- (an `approve` of itself); `exit` writes the copy back.
   Transaction.detach t

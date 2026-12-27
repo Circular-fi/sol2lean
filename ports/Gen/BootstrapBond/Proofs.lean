@@ -29,7 +29,7 @@ theorem conInitializeConfig_bootstrap_token_mint_spec (ctx progId : Ptr) (s s' :
   obtain ⟨rfl, rfl⟩ := loadU64_ok h0
   obtain ⟨_, _, h1, k1⟩ := bind_ok k0
   obtain ⟨rfl, rfl⟩ := loadU64_ok h1
-  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok k1
+  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok (unnamed_ok k1)
   exact ⟨rfl, hp0⟩
 
 theorem conCreateBond_owner_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)

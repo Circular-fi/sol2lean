@@ -375,7 +375,7 @@ decreasing_by exact fuel_dec h
 
 /-! ### Entrypoint (no `Instruction:` log in Anchor 0.14; `< 8` bytes is `InstructionMissing`) -/
 
-def entrypoint (input : Ptr) : SolanaM Unit := do
+@[inline] def dispatch (input : Ptr) : SolanaM Unit := do
   let (ix, progId) ← Input.parse0 input
   requireA (ix.len >= 8) AErr014.instructionMissing
   let d ← ixDisc ix
@@ -397,5 +397,7 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     A014.idlDispatch input progId ix.ptr ix.len
   else
     SolanaM.fail (aerr AErr014.instructionFallbackNotFound)
+
+def entrypoint (input : Ptr) : SolanaM Unit := unreported (dispatch input)
 
 end Ports.SerumMultisig

@@ -22,7 +22,7 @@ namespace Gen.Favorites
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 136 bump.toUInt64
   -- check SetFavorites.favorites.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 48) (aerr AErr.constraintSeeds)
   storeU8 (sd + 88) 0 bump
   seedAt sd 2 (sd + 88) 1
   let signer ← stackAlloc 16
@@ -30,15 +30,16 @@ namespace Gen.Favorites
   let space := (8 + 336)
   -- check SetFavorites.favorites.init
   if ← isSystemKey (AccountView.ownerPtr a1) then
-    anchorInitAccountV1 a2 a0 a1 space progId signer
+    onSource Src.lib 47 (anchorInitAccountV1 a2 a0 a1 space progId signer)
     chkProgramAccount a1 progId acctFavorites 0 false
   else
     chkProgramAccount a1 progId acctFavorites 0 true
   Favorites.loadAcc a1 (ctx + 24)
   -- check SetFavorites.favorites.init-space
-  requireA ((← AccountView.dataLen a1) == space) AErr.constraintSpace
+  let there ← AccountView.dataLen a1
+  requireValues (there == space) space there (aerr AErr.constraintSpace)
   -- check SetFavorites.favorites.init-owner
-  requireA (← pubkeyEq (AccountView.ownerPtr a1) progId) AErr.constraintOwner
+  requireSameKey (AccountView.ownerPtr a1) progId (aerr AErr.constraintOwner)
   -- check SetFavorites.favorites.init-rent
   requireA ((← AccountView.lamports a1) >= (← rentMinBalance space)) AErr.constraintRentExempt
   -- check SetFavorites.favorites.mut
@@ -69,24 +70,28 @@ namespace Gen.Favorites
   let w := heapWalker
   walkInitCap w input walkCap
   -- user: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check SetFavorites.user.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.user do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check SetFavorites.user.signer-type
+    chkSigner a0
+    return a0
   -- favorites: Account<Favorites>
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check SetFavorites.system_program.program
-  chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conSetFavorites_favorites ctx progId
-  conSetFavorites_user ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check SetFavorites.system_program.program
+    chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a2
+  onAccount Acct.favorites (conSetFavorites_favorites ctx progId)
+  onAccount Acct.user (conSetFavorites_user ctx progId)
 
 /-- `SetFavorites::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSetFavorites (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Favorites.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.favorites (Favorites.exit a0 (ctx + 24))
 
 end Gen.Favorites

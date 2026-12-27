@@ -37,12 +37,12 @@ namespace Gen.Multisig
   -- multisig: Account<Multisig>
   let a0 ← nextAcc w
   storeU64 ctx 0 a0
-  conCreateMultisig_multisig ctx progId
+  onAccount Acct.multisig (conCreateMultisig_multisig ctx progId)
 
 /-- `CreateMultisig::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateMultisig (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then Multisig.exit a0 (ctx + 8)
+  if !(← anchorIsClosed a0) then onAccount Acct.multisig (Multisig.exit a0 (ctx + 8))
 
 /-- `transaction`: its constraints, in codegen order. -/
 @[noinline] def conCreateTransaction_transaction (ctx progId : Ptr) : SolanaM Unit := do
@@ -76,25 +76,29 @@ namespace Gen.Multisig
   let w := heapWalker
   walkInitCap w input walkCap
   -- multisig: Account<Multisig>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check CreateTransaction.multisig.account
-  chkProgramAccount a0 progId acctMultisig 0 true
-  Multisig.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.multisig do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check CreateTransaction.multisig.account
+    chkProgramAccount a0 progId acctMultisig 0 true
+    Multisig.loadAcc a0 (ctx + 24)
+    return a0
   -- transaction: Account<Transaction>
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
   -- proposer: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check CreateTransaction.proposer.signer-type
-  chkSigner a2
-  conCreateTransaction_transaction ctx progId
+  let a2 ← onAccount Acct.proposer do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check CreateTransaction.proposer.signer-type
+    chkSigner a2
+    return a2
+  onAccount Acct.transaction (conCreateTransaction_transaction ctx progId)
 
 /-- `CreateTransaction::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateTransaction (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Transaction.exit a0 (ctx + 64)
+  if !(← anchorIsClosed a0) then onAccount Acct.transaction (Transaction.exit a0 (ctx + 64))
 
 /-- `transaction`: its constraints, in codegen order. -/
 @[noinline] def conApprove_transaction (ctx progId : Ptr) : SolanaM Unit := do
@@ -110,28 +114,34 @@ namespace Gen.Multisig
   let w := heapWalker
   walkInitCap w input walkCap
   -- multisig: Account<Multisig>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check Approve.multisig.account
-  chkProgramAccount a0 progId acctMultisig 0 true
-  Multisig.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.multisig do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check Approve.multisig.account
+    chkProgramAccount a0 progId acctMultisig 0 true
+    Multisig.loadAcc a0 (ctx + 24)
+    return a0
   -- transaction: Account<Transaction>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check Approve.transaction.account
-  chkProgramAccount a1 progId acctTransaction 0 true
-  Transaction.loadAcc a1 (ctx + 64)
+  let a1 ← onAccount Acct.transaction do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check Approve.transaction.account
+    chkProgramAccount a1 progId acctTransaction 0 true
+    Transaction.loadAcc a1 (ctx + 64)
+    return a1
   -- owner: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check Approve.owner.signer-type
-  chkSigner a2
-  conApprove_transaction ctx progId
+  let a2 ← onAccount Acct.owner do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check Approve.owner.signer-type
+    chkSigner a2
+    return a2
+  onAccount Acct.transaction (conApprove_transaction ctx progId)
 
 /-- `Approve::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitApprove (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Transaction.exit a0 (ctx + 64)
+  if !(← anchorIsClosed a0) then onAccount Acct.transaction (Transaction.exit a0 (ctx + 64))
 
 /-- `multisig`: its constraints, in codegen order. -/
 @[noinline] def conSetOwners_multisig (ctx progId : Ptr) : SolanaM Unit := do
@@ -149,7 +159,7 @@ namespace Gen.Multisig
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check SetOwners.multisig_signer.signer
   chkSignerConstraint a1
 
@@ -166,21 +176,25 @@ namespace Gen.Multisig
   let w := heapWalker
   walkInitCap w input walkCap
   -- multisig: Account<Multisig>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check SetOwners.multisig.account
-  chkProgramAccount a0 progId acctMultisig 0 true
-  Multisig.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.multisig do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check SetOwners.multisig.account
+    chkProgramAccount a0 progId acctMultisig 0 true
+    Multisig.loadAcc a0 (ctx + 16)
+    return a0
   -- multisig_signer: UncheckedAccount
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  conSetOwners_multisig ctx progId
-  conSetOwners_multisig_signer ctx progId
+  let a1 ← onAccount Acct.multisig_signer do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
+  onAccount Acct.multisig (conSetOwners_multisig ctx progId)
+  onAccount Acct.multisig_signer (conSetOwners_multisig_signer ctx progId)
 
 /-- `Auth::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSetOwners (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then Multisig.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.multisig (Multisig.exit a0 (ctx + 16))
 
 /-- `multisig`: its constraints, in codegen order. -/
 @[noinline] def conChangeThreshold_multisig (ctx progId : Ptr) : SolanaM Unit := do
@@ -198,7 +212,7 @@ namespace Gen.Multisig
   storeU8 (sd + 72) 0 ((← loadU64 ctx (16 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
   -- check ChangeThreshold.multisig_signer.signer
   chkSignerConstraint a1
 
@@ -211,21 +225,25 @@ namespace Gen.Multisig
   let w := heapWalker
   walkInitCap w input walkCap
   -- multisig: Account<Multisig>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check ChangeThreshold.multisig.account
-  chkProgramAccount a0 progId acctMultisig 0 true
-  Multisig.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.multisig do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check ChangeThreshold.multisig.account
+    chkProgramAccount a0 progId acctMultisig 0 true
+    Multisig.loadAcc a0 (ctx + 16)
+    return a0
   -- multisig_signer: UncheckedAccount
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  conChangeThreshold_multisig ctx progId
-  conChangeThreshold_multisig_signer ctx progId
+  let a1 ← onAccount Acct.multisig_signer do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
+  onAccount Acct.multisig (conChangeThreshold_multisig ctx progId)
+  onAccount Acct.multisig_signer (conChangeThreshold_multisig_signer ctx progId)
 
 /-- `Auth::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitChangeThreshold (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then Multisig.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.multisig (Multisig.exit a0 (ctx + 16))
 
 /-- `multisig_signer`: its constraints, in codegen order. -/
 @[noinline] def conExecuteTransaction_multisig_signer (ctx progId : Ptr) : SolanaM Unit := do
@@ -237,7 +255,7 @@ namespace Gen.Multisig
   storeU8 (sd + 72) 0 ((← loadU64 ctx (24 + 32))).toUInt8
   seedAt sd 1 (sd + 72) 1
   requireA (← createPda sd 2 progId (sd + 32)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 32) (aerr AErr.constraintSeeds)
 
 /-- `transaction`: its constraints, in codegen order. -/
 @[noinline] def conExecuteTransaction_transaction (ctx progId : Ptr) : SolanaM Unit := do
@@ -253,26 +271,32 @@ namespace Gen.Multisig
   let w := heapWalker
   walkInitCap w input walkCap
   -- multisig: Account<Multisig>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check ExecuteTransaction.multisig.account
-  chkProgramAccount a0 progId acctMultisig 0 true
-  Multisig.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.multisig do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check ExecuteTransaction.multisig.account
+    chkProgramAccount a0 progId acctMultisig 0 true
+    Multisig.loadAcc a0 (ctx + 24)
+    return a0
   -- multisig_signer: UncheckedAccount
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
+  let a1 ← onAccount Acct.multisig_signer do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
   -- transaction: Account<Transaction>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check ExecuteTransaction.transaction.account
-  chkProgramAccount a2 progId acctTransaction 0 true
-  Transaction.loadAcc a2 (ctx + 64)
-  conExecuteTransaction_multisig_signer ctx progId
-  conExecuteTransaction_transaction ctx progId
+  let a2 ← onAccount Acct.transaction do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check ExecuteTransaction.transaction.account
+    chkProgramAccount a2 progId acctTransaction 0 true
+    Transaction.loadAcc a2 (ctx + 64)
+    return a2
+  onAccount Acct.multisig_signer (conExecuteTransaction_multisig_signer ctx progId)
+  onAccount Acct.transaction (conExecuteTransaction_transaction ctx progId)
 
 /-- `ExecuteTransaction::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitExecuteTransaction (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then Transaction.exit a0 (ctx + 64)
+  if !(← anchorIsClosed a0) then onAccount Acct.transaction (Transaction.exit a0 (ctx + 64))
 
 end Gen.Multisig
