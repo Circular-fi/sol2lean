@@ -19,9 +19,16 @@ if [ -e vendor/lean-svm/.git ] && [ "$(git -C vendor/lean-svm rev-parse HEAD)" !
   git -C vendor/lean-svm checkout -q -- .
 fi
 git submodule update --init vendor/lean-svm
-if git -C vendor/lean-svm diff --quiet; then
-  git -C vendor/lean-svm apply "$ROOT/vendor/patches/0001-sol2lean-extra-syscalls.patch"
+# An earlier version of the patch gives way to this one; any other change is not ours to drop.
+PATCH=vendor/patches/0001-sol2lean-extra-syscalls.patch
+held=$(git -C vendor/lean-svm diff)
+if [ -n "$held" ] && [ "$held" != "$(cat "$PATCH")" ]; then
+  for c in $(git log --format=%H -- "$PATCH"); do
+    if [ "$held" = "$(git show "$c:$PATCH" 2>/dev/null)" ]; then git -C vendor/lean-svm checkout -q -- .; held=""; break; fi
+  done
+  [ -z "$held" ] || { echo "vendor/lean-svm has local changes that are not $PATCH" >&2; exit 1; }
 fi
+[ -n "$held" ] || git -C vendor/lean-svm apply "$ROOT/$PATCH"
 scripts/fetch.sh
 for f in phase1/corpus/*.gz; do
   [ -f "${f%.gz}" ] || gunzip -k "$f"
