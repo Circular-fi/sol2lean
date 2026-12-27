@@ -1448,7 +1448,7 @@ impl<'a> Explorer<'a> {
                 if oks == 1 {
                     self.perturb(a, b, def, i, round, &s, &ix, registry);
                 }
-                self.commit(a, b, def, i, round, &s, ix, owned);
+                self.commit(a, b, def, i, round, (tso[s.ts], slo[s.slot]), ix, owned);
                 self.harvest_state(a, owned);
                 if oks >= MAX_OK {
                     break;
@@ -1877,11 +1877,11 @@ impl<'a> Explorer<'a> {
         }
     }
 
-    /// Run the successful call for good on both sides: the next round starts from its state.
+    /// Run the successful call for good on both sides, at the time and slot it succeeded with (the options
+    /// change with the state): the next round starts from its state.
     #[allow(clippy::too_many_arguments)]
-    fn commit(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, i: usize, round: usize, s: &Assign, ix: Instruction, owned: &mut BTreeSet<Address>) {
-        let (tso, slo) = self.clock_options();
-        let old = Self::set_clock(a, b, tso[s.ts], slo[s.slot]);
+    fn commit(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, i: usize, round: usize, (at, slot): (Option<i64>, Option<u64>), ix: Instruction, owned: &mut BTreeSet<Address>) {
+        let old = Self::set_clock(a, b, at, slot);
         self.seq += 1;
         let msg = Message::new_with_blockhash(std::slice::from_ref(&ix), Some(&self.payer), &a.latest_blockhash());
         let keys = msg.account_keys.clone();
@@ -1919,7 +1919,7 @@ impl<'a> Explorer<'a> {
         rep.ok_rounds.push(round);
         if rep.calls.len() < 2 {
             let accs: Vec<String> = def.fields.iter().zip(&ix.accounts).map(|(f, m)| format!("{}={}", f.name, m.pubkey)).collect();
-            let clock = match (tso[s.ts], slo[s.slot]) {
+            let clock = match (at, slot) {
                 (None, None) => String::new(),
                 (t, sl) => format!(" clock(ts={t:?}, slot={sl:?})"),
             };
