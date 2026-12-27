@@ -2,16 +2,20 @@
 """Check-removal mutants of a generated skeleton: is every validation error path exercised?
 
 Usage: check_mutants.py <model.json> <Module> <oracle> <out.json> [--program-id <id>] [--only id,…]
+                        [--sample <n>:<seed>]
   oracle = scenario:<name>:<original.so>:<profile>   s2l-diff <name> <original.so> <mutant> --skeleton <profile>
                                                      (<name>+<name>: until one catches the mutant)
          | replay:<args.json>:<profile>              s2l-replay <args…> --b <mutant> --variants --skeleton <profile>
+                                                     (with `--explore <model.json>` among the args, the explorer's
+                                                     calls count too)
+  --sample: that many of the program's own checks (not Anchor's IDL instructions'), drawn with the seed
 
 For every check `tools/s2l_gen.py` emitted (Report.json), the skeleton is generated without it
 (`--drop <id>`), compiled with lean-svm and run through the oracle. A mutant is killed when the
 oracle reports a divergence: the check's error path is exercised and compared. The builds run in a
 private copy of the Lake project (`$S2L_WORK/mutants`), so the main tree stays usable.
 """
-import json, os, shutil, subprocess, sys
+import json, os, random, shutil, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from s2l_paths import DIFF as DIFF0, MUTANTS as WORK, REPLAY as REPLAY0, ROOT  # noqa: E402
@@ -51,7 +55,7 @@ def setup():
     return p
 
 
-def main(model, mod, oracle, out, pid=None, only=None):
+def main(model, mod, oracle, out, pid=None, only=None, sample=None):
     p = setup()
     gen = [sys.executable, "-I", os.path.join(WORK, "tools", "s2l_gen.py"), model, mod, "--out", os.path.join(p, "Gen")]
     if pid:
@@ -66,6 +70,10 @@ def main(model, mod, oracle, out, pid=None, only=None):
     rep = json.load(open(os.path.join(p, "Gen", mod, "Report.json")))
     checks = rep["checks"]
     vcodes = ["--validation-codes", ",".join(map(str, rep.get("validation_codes", [])))] if rep.get("validation_codes") else []
+    if sample:
+        n, seed = map(int, sample.split(":"))
+        own = [c for c in checks if not c["id"].startswith("Idl")]
+        checks = random.Random(seed).sample(own, min(n, len(own)))
     kind, *rest = oracle.split(":")
     results = []
     for c in checks:
@@ -106,4 +114,4 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     opt = lambda n: a[a.index(n) + 1] if n in a else None
     only = opt("--only")
-    main(a[0], a[1], a[2], a[3], opt("--program-id"), set(only.split(",")) if only else None)
+    main(a[0], a[1], a[2], a[3], opt("--program-id"), set(only.split(",")) if only else None, opt("--sample"))
