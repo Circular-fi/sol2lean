@@ -17,6 +17,26 @@ abbrev programW3 : UInt64 := 0x36b0a3bcd487613d
 abbrev ixSetFavorites : UInt64 := 0x78bbe0a1875789d3
 abbrev acctFavorites : UInt64 := 0x1b3060ac1930cd2c
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "user",
+  "favorites",
+  "system_program"]
+abbrev Acct.user : UInt64 := 0
+abbrev Acct.favorites : UInt64 := 1
+abbrev Acct.system_program : UInt64 := 2
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+  "programs/favorites/src/lib.rs"]
+abbrev Src.lib : UInt64 := 0
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256

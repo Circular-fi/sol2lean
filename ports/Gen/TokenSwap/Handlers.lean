@@ -49,6 +49,7 @@ namespace Gen.TokenSwap
   let c ← stackAlloc 24
   Ports.TokenSwap.depositMath (← loadU64 ctx CtxDepositLiquidity.arg_amount_a) (← loadU64 ctx CtxDepositLiquidity.arg_amount_b)
     (← tokAmount depA) (← tokAmount depB) (← tokAmount poolA) (← tokAmount poolB) (← mintSupply lpMint) c
+    Src.instructions_deposit_liquidity
   tokTransfer tok depA poolA depositor (← loadU64 c 0) 0 0
   tokTransfer tok depB poolB depositor (← loadU64 c 8) 0 0
   let sb ← stackAlloc 128
@@ -112,7 +113,7 @@ namespace Gen.TokenSwap
   SolanaM.require (dHi != 0 || dLo != 0) (aerr errMathOverflow)
   mulDiv128 taxed resOut dHi dLo t
   let output ← loadU64 t 0
-  SolanaM.require (output >= minOut) (aerr errOutputTooSmall)
+  SolanaM.require (output >= minOut) (errAt errOutputTooSmall Src.instructions_swap_exact_tokens_for_tokens 57)
   mul64x64 pa pb (t + 16)   -- invariant before the trade
   let sb ← stackAlloc 128
   let signer ← authoritySigner sb (← loadU64 (ctx + CtxSwapExactTokensForTokens.poolRec) Pool.f_amm)
@@ -129,6 +130,7 @@ namespace Gen.TokenSwap
   mul64x64 (← tokAmount poolA) (← tokAmount poolB) t
   let invHi ← loadU64 t 24
   let invLo ← loadU64 t 16
-  SolanaM.require (!(lt128 (← loadU64 t 8) (← loadU64 t 0) invHi invLo)) (aerr errInvariantViolated)
+  SolanaM.require (!(lt128 (← loadU64 t 8) (← loadU64 t 0) invHi invLo))
+    (errAt errInvariantViolated Src.instructions_swap_exact_tokens_for_tokens 137)
 
 end Gen.TokenSwap

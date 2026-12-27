@@ -22,14 +22,14 @@ namespace Gen.TruthNet
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 88 bump.toUInt64
   -- check JoinNetwork.user_record.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 48) (aerr AErr.constraintSeeds)
   storeU8 (sd + 88) 0 bump
   seedAt sd 2 (sd + 88) 1
   let signer ← stackAlloc 16
   signerAt signer sd 3
   let space := (8 + 80)
   -- check JoinNetwork.user_record.init
-  anchorInitAccount a3 a2 a0 space progId signer
+  unnamed (anchorInitAccount a3 a2 a0 space progId signer)
   chkProgramAccount a0 progId acctUserRecord 0 false
   UserRecord.loadAcc a0 (ctx + 32)
   -- check JoinNetwork.user_record.mut
@@ -50,7 +50,7 @@ namespace Gen.TruthNet
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 96 bump.toUInt64
   -- check JoinNetwork.vault.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 48) (aerr AErr.constraintSeeds)
   storeU8 (sd + 88) 0 bump
   seedAt sd 2 (sd + 88) 1
   let signer ← stackAlloc 16
@@ -58,15 +58,16 @@ namespace Gen.TruthNet
   let space := 8
   -- check JoinNetwork.vault.init
   if ← isSystemKey (AccountView.ownerPtr a1) then
-    anchorInitAccount a3 a2 a1 space progId signer
+    unnamed (anchorInitAccount a3 a2 a1 space progId signer)
     chkProgramAccount a1 progId acctVault 0 false
   else
     chkProgramAccount a1 progId acctVault 0 true
   Vault.loadAcc a1 (ctx + 80)
   -- check JoinNetwork.vault.init-space
-  requireA ((← AccountView.dataLen a1) == space) AErr.constraintSpace
+  let there ← AccountView.dataLen a1
+  requireValues (there == space) space there (aerr AErr.constraintSpace)
   -- check JoinNetwork.vault.init-owner
-  requireA (← pubkeyEq (AccountView.ownerPtr a1) progId) AErr.constraintOwner
+  requireSameKey (AccountView.ownerPtr a1) progId (aerr AErr.constraintOwner)
   -- check JoinNetwork.vault.init-rent
   requireA ((← AccountView.lamports a1) >= (← rentMinBalance space)) AErr.constraintRentExempt
   -- check JoinNetwork.vault.mut
@@ -91,25 +92,29 @@ namespace Gen.TruthNet
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
   -- user: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check JoinNetwork.user.signer-type
-  chkSigner a2
+  let a2 ← onAccount Acct.user do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check JoinNetwork.user.signer-type
+    chkSigner a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check JoinNetwork.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conJoinNetwork_user_record ctx progId
-  conJoinNetwork_vault ctx progId
-  conJoinNetwork_user ctx progId
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check JoinNetwork.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
+  onAccount Acct.user_record (conJoinNetwork_user_record ctx progId)
+  onAccount Acct.vault (conJoinNetwork_vault ctx progId)
+  onAccount Acct.user (conJoinNetwork_user ctx progId)
 
 /-- `JoinNetwork::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitJoinNetwork (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then UserRecord.exit a0 (ctx + 32)
+  if !(← anchorIsClosed a0) then onAccount Acct.user_record (UserRecord.exit a0 (ctx + 32))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then Vault.exit a2 (ctx + 80)
+  if !(← anchorIsClosed a2) then onAccount Acct.vault (Vault.exit a2 (ctx + 80))
 
 /-- `vault`: its constraints, in codegen order. -/
 @[noinline] def conLeaveNetwork_vault (ctx progId : Ptr) : SolanaM Unit := do
@@ -123,7 +128,7 @@ namespace Gen.TruthNet
   seedAt sd 1 (AccountView.keyPtr a2) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 88 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 48) (aerr AErr.constraintSeeds)
   -- check LeaveNetwork.vault.mut
   chkMut a0
   -- check LeaveNetwork.vault.close
@@ -142,7 +147,7 @@ namespace Gen.TruthNet
   seedAt sd 1 (AccountView.keyPtr a2) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 96 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 48) (aerr AErr.constraintSeeds)
   -- check LeaveNetwork.user_record.mut
   chkMut a1
   -- check LeaveNetwork.user_record.close
@@ -161,35 +166,43 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- vault: Account<Vault>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check LeaveNetwork.vault.account
-  chkProgramAccount a0 progId acctVault 0 true
-  Vault.loadAcc a0 (ctx + 32)
+  let a0 ← onAccount Acct.vault do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check LeaveNetwork.vault.account
+    chkProgramAccount a0 progId acctVault 0 true
+    Vault.loadAcc a0 (ctx + 32)
+    return a0
   -- user_record: Account<UserRecord>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check LeaveNetwork.user_record.account
-  chkProgramAccount a1 progId acctUserRecord 0 true
-  UserRecord.loadAcc a1 (ctx + 40)
+  let a1 ← onAccount Acct.user_record do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check LeaveNetwork.user_record.account
+    chkProgramAccount a1 progId acctUserRecord 0 true
+    UserRecord.loadAcc a1 (ctx + 40)
+    return a1
   -- user: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check LeaveNetwork.user.signer-type
-  chkSigner a2
+  let a2 ← onAccount Acct.user do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check LeaveNetwork.user.signer-type
+    chkSigner a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check LeaveNetwork.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conLeaveNetwork_vault ctx progId
-  conLeaveNetwork_user_record ctx progId
-  conLeaveNetwork_user ctx progId
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check LeaveNetwork.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
+  onAccount Acct.vault (conLeaveNetwork_vault ctx progId)
+  onAccount Acct.user_record (conLeaveNetwork_user_record ctx progId)
+  onAccount Acct.user (conLeaveNetwork_user ctx progId)
 
 /-- `LeaveNetwork::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitLeaveNetwork (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16)
-  anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 16)
+  onAccount Acct.vault (anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16))
+  onAccount Acct.user_record (anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 16))
 
 /-- `question`: its constraints, in codegen order. -/
 @[noinline] def conCreateQuestion_question (ctx progId : Ptr) : SolanaM Unit := do
@@ -207,14 +220,14 @@ namespace Gen.TruthNet
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 400 bump.toUInt64
   -- check CreateQuestion.question.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 64) (aerr AErr.constraintSeeds)
   storeU8 (sd + 104) 0 bump
   seedAt sd 3 (sd + 104) 1
   let signer ← stackAlloc 16
   signerAt signer sd 4
   let space := 450
   -- check CreateQuestion.question.init
-  anchorInitAccount a4 a3 a1 space progId signer
+  unnamed (anchorInitAccount a4 a3 a1 space progId signer)
   chkProgramAccount a1 progId acctQuestion 0 false
   Question.loadAcc a1 (ctx + 56)
   -- check CreateQuestion.question.mut
@@ -236,14 +249,14 @@ namespace Gen.TruthNet
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 408 bump.toUInt64
   -- check CreateQuestion.vault.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 48) (aerr AErr.constraintSeeds)
   storeU8 (sd + 88) 0 bump
   seedAt sd 2 (sd + 88) 1
   let signer ← stackAlloc 16
   signerAt signer sd 3
   let space := 8
   -- check CreateQuestion.vault.init
-  anchorInitAccount a4 a3 a2 space progId signer
+  unnamed (anchorInitAccount a4 a3 a2 space progId signer)
   chkProgramAccount a2 progId acctVault 0 false
   Vault.loadAcc a2 (ctx + 336)
   -- check CreateQuestion.vault.mut
@@ -264,7 +277,7 @@ namespace Gen.TruthNet
   seedAt sd 1 (AccountView.keyPtr a3) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 392 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 48) (aerr AErr.constraintSeeds)
   -- check CreateQuestion.question_counter.mut
   chkMut a0
   -- check CreateQuestion.question_counter.has_one:asker
@@ -290,11 +303,13 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- question_counter: Account<QuestionCounter>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check CreateQuestion.question_counter.account
-  chkProgramAccount a0 progId acctQuestionCounter 0 true
-  QuestionCounter.loadAcc a0 (ctx + 40)
+  let a0 ← onAccount Acct.question_counter do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check CreateQuestion.question_counter.account
+    chkProgramAccount a0 progId acctQuestionCounter 0 true
+    QuestionCounter.loadAcc a0 (ctx + 40)
+    return a0
   -- question: Account<Question>
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
@@ -302,28 +317,32 @@ namespace Gen.TruthNet
   let a2 ← nextAcc w
   storeU64 ctx 16 a2
   -- asker: Signer
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check CreateQuestion.asker.signer-type
-  chkSigner a3
+  let a3 ← onAccount Acct.asker do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check CreateQuestion.asker.signer-type
+    chkSigner a3
+    return a3
   -- system_program: Program<System>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check CreateQuestion.system_program.program
-  chkProgram a4 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conCreateQuestion_question ctx progId
-  conCreateQuestion_vault ctx progId
-  conCreateQuestion_question_counter ctx progId
-  conCreateQuestion_asker ctx progId
+  let a4 ← onAccount Acct.system_program do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check CreateQuestion.system_program.program
+    chkProgram a4 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a4
+  onAccount Acct.question (conCreateQuestion_question ctx progId)
+  onAccount Acct.vault (conCreateQuestion_vault ctx progId)
+  onAccount Acct.question_counter (conCreateQuestion_question_counter ctx progId)
+  onAccount Acct.asker (conCreateQuestion_asker ctx progId)
 
 /-- `CreateQuestion::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateQuestion (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then QuestionCounter.exit a0 (ctx + 40)
+  if !(← anchorIsClosed a0) then onAccount Acct.question_counter (QuestionCounter.exit a0 (ctx + 40))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then Question.exit a2 (ctx + 56)
+  if !(← anchorIsClosed a2) then onAccount Acct.question (Question.exit a2 (ctx + 56))
   let a4 ← loadU64 ctx 16
-  if !(← anchorIsClosed a4) then Vault.exit a4 (ctx + 336)
+  if !(← anchorIsClosed a4) then onAccount Acct.vault (Vault.exit a4 (ctx + 336))
 
 /-- `question`: its constraints, in codegen order. -/
 @[noinline] def conDeleteExpiredQuestion_question (ctx progId : Ptr) : SolanaM Unit := do
@@ -340,7 +359,7 @@ namespace Gen.TruthNet
   seedAt sd 2 le2 8
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 320 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 64) (aerr AErr.constraintSeeds)
   -- check DeleteExpiredQuestion.question.mut
   chkMut a0
   -- check DeleteExpiredQuestion.question.close
@@ -359,7 +378,7 @@ namespace Gen.TruthNet
   seedAt sd 1 (AccountView.keyPtr a0) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 328 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 48) (aerr AErr.constraintSeeds)
   -- check DeleteExpiredQuestion.vault.mut
   chkMut a1
   -- check DeleteExpiredQuestion.vault.close
@@ -376,35 +395,43 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- question: Account<Question>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check DeleteExpiredQuestion.question.account
-  chkProgramAccount a0 progId acctQuestion 0 true
-  Question.loadAcc a0 (ctx + 32)
+  let a0 ← onAccount Acct.question do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check DeleteExpiredQuestion.question.account
+    chkProgramAccount a0 progId acctQuestion 0 true
+    Question.loadAcc a0 (ctx + 32)
+    return a0
   -- vault: Account<Vault>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check DeleteExpiredQuestion.vault.account
-  chkProgramAccount a1 progId acctVault 0 true
-  Vault.loadAcc a1 (ctx + 312)
+  let a1 ← onAccount Acct.vault do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check DeleteExpiredQuestion.vault.account
+    chkProgramAccount a1 progId acctVault 0 true
+    Vault.loadAcc a1 (ctx + 312)
+    return a1
   -- asker: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check DeleteExpiredQuestion.asker.signer-type
-  chkSigner a2
+  let a2 ← onAccount Acct.asker do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check DeleteExpiredQuestion.asker.signer-type
+    chkSigner a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check DeleteExpiredQuestion.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conDeleteExpiredQuestion_question ctx progId
-  conDeleteExpiredQuestion_vault ctx progId
-  conDeleteExpiredQuestion_asker ctx progId
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check DeleteExpiredQuestion.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
+  onAccount Acct.question (conDeleteExpiredQuestion_question ctx progId)
+  onAccount Acct.vault (conDeleteExpiredQuestion_vault ctx progId)
+  onAccount Acct.asker (conDeleteExpiredQuestion_asker ctx progId)
 
 /-- `DeleteExpiredQuestion::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitDeleteExpiredQuestion (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16)
-  anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 16)
+  onAccount Acct.question (anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16))
+  onAccount Acct.vault (anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 16))
 
 /-- `question`: its constraints, in codegen order. -/
 @[noinline] def conFinalizeVoting_question (ctx progId : Ptr) : SolanaM Unit := do
@@ -421,17 +448,19 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- question: Account<Question>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check FinalizeVoting.question.account
-  chkProgramAccount a0 progId acctQuestion 0 true
-  Question.loadAcc a0 (ctx + 8)
-  conFinalizeVoting_question ctx progId
+  let a0 ← onAccount Acct.question do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check FinalizeVoting.question.account
+    chkProgramAccount a0 progId acctQuestion 0 true
+    Question.loadAcc a0 (ctx + 8)
+    return a0
+  onAccount Acct.question (conFinalizeVoting_question ctx progId)
 
 /-- `FinalizeVoting::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitFinalizeVoting (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 8)
+  if !(← anchorIsClosed a0) then onAccount Acct.question (Question.exit a0 (ctx + 8))
 
 /-- `question_counter`: its constraints, in codegen order. -/
 @[noinline] def conInitializeCounter_question_counter (ctx progId : Ptr) : SolanaM Unit := do
@@ -447,14 +476,14 @@ namespace Gen.TruthNet
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 40 bump.toUInt64
   -- check InitializeCounter.question_counter.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 48) (aerr AErr.constraintSeeds)
   storeU8 (sd + 88) 0 bump
   seedAt sd 2 (sd + 88) 1
   let signer ← stackAlloc 16
   signerAt signer sd 3
   let space := (8 + 40)
   -- check InitializeCounter.question_counter.init
-  anchorInitAccount a2 a1 a0 space progId signer
+  unnamed (anchorInitAccount a2 a1 a0 space progId signer)
   chkProgramAccount a0 progId acctQuestionCounter 0 false
   QuestionCounter.loadAcc a0 (ctx + 24)
   -- check InitializeCounter.question_counter.mut
@@ -476,22 +505,26 @@ namespace Gen.TruthNet
   let a0 ← nextAcc w
   storeU64 ctx 0 a0
   -- asker: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check InitializeCounter.asker.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.asker do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check InitializeCounter.asker.signer-type
+    chkSigner a1
+    return a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check InitializeCounter.system_program.program
-  chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conInitializeCounter_question_counter ctx progId
-  conInitializeCounter_asker ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check InitializeCounter.system_program.program
+    chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a2
+  onAccount Acct.question_counter (conInitializeCounter_question_counter ctx progId)
+  onAccount Acct.asker (conInitializeCounter_asker ctx progId)
 
 /-- `InitializeCounter::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitializeCounter (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then QuestionCounter.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.question_counter (QuestionCounter.exit a0 (ctx + 24))
 
 /-- `voter_record`: its constraints, in codegen order. -/
 @[noinline] def conCreateVoterRecord_voter_record (ctx progId : Ptr) : SolanaM Unit := do
@@ -508,7 +541,7 @@ namespace Gen.TruthNet
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 384 bump.toUInt64
   -- check CreateVoterRecord.voter_record.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 64) (aerr AErr.constraintSeeds)
   storeU8 (sd + 104) 0 bump
   seedAt sd 3 (sd + 104) 1
   let signer ← stackAlloc 16
@@ -516,15 +549,16 @@ namespace Gen.TruthNet
   let space := (8 + 200)
   -- check CreateVoterRecord.voter_record.init
   if ← isSystemKey (AccountView.ownerPtr a1) then
-    anchorInitAccount a3 a2 a1 space progId signer
+    unnamed (anchorInitAccount a3 a2 a1 space progId signer)
     chkProgramAccount a1 progId acctVoterRecord 0 false
   else
     chkProgramAccount a1 progId acctVoterRecord 0 true
   VoterRecord.loadAcc a1 (ctx + 312)
   -- check CreateVoterRecord.voter_record.init-space
-  requireA ((← AccountView.dataLen a1) == space) AErr.constraintSpace
+  let there ← AccountView.dataLen a1
+  requireValues (there == space) space there (aerr AErr.constraintSpace)
   -- check CreateVoterRecord.voter_record.init-owner
-  requireA (← pubkeyEq (AccountView.ownerPtr a1) progId) AErr.constraintOwner
+  requireSameKey (AccountView.ownerPtr a1) progId (aerr AErr.constraintOwner)
   -- check CreateVoterRecord.voter_record.init-rent
   requireA ((← AccountView.lamports a1) >= (← rentMinBalance space)) AErr.constraintRentExempt
   -- check CreateVoterRecord.voter_record.mut
@@ -549,34 +583,40 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- question: Account<Question>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check CreateVoterRecord.question.account
-  chkProgramAccount a0 progId acctQuestion 0 true
-  Question.loadAcc a0 (ctx + 32)
+  let a0 ← onAccount Acct.question do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check CreateVoterRecord.question.account
+    chkProgramAccount a0 progId acctQuestion 0 true
+    Question.loadAcc a0 (ctx + 32)
+    return a0
   -- voter_record: Account<VoterRecord>
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
   -- voter: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check CreateVoterRecord.voter.signer-type
-  chkSigner a2
+  let a2 ← onAccount Acct.voter do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check CreateVoterRecord.voter.signer-type
+    chkSigner a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check CreateVoterRecord.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conCreateVoterRecord_voter_record ctx progId
-  conCreateVoterRecord_question ctx progId
-  conCreateVoterRecord_voter ctx progId
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check CreateVoterRecord.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
+  onAccount Acct.voter_record (conCreateVoterRecord_voter_record ctx progId)
+  onAccount Acct.question (conCreateVoterRecord_question ctx progId)
+  onAccount Acct.voter (conCreateVoterRecord_voter ctx progId)
 
 /-- `CreateVoterRecord::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCreateVoterRecord (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 32)
+  if !(← anchorIsClosed a0) then onAccount Acct.question (Question.exit a0 (ctx + 32))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then VoterRecord.exit a2 (ctx + 312)
+  if !(← anchorIsClosed a2) then onAccount Acct.voter_record (VoterRecord.exit a2 (ctx + 312))
 
 /-- `voter_record`: its constraints, in codegen order. -/
 @[noinline] def conCommitVote_voter_record (ctx progId : Ptr) : SolanaM Unit := do
@@ -593,7 +633,7 @@ namespace Gen.TruthNet
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 448 bump.toUInt64
   -- check CommitVote.voter_record.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 64) (aerr AErr.constraintSeeds)
   storeU8 (sd + 104) 0 bump
   seedAt sd 3 (sd + 104) 1
   let signer ← stackAlloc 16
@@ -601,15 +641,16 @@ namespace Gen.TruthNet
   let space := (8 + 200)
   -- check CommitVote.voter_record.init
   if ← isSystemKey (AccountView.ownerPtr a1) then
-    anchorInitAccount a4 a3 a1 space progId signer
+    unnamed (anchorInitAccount a4 a3 a1 space progId signer)
     chkProgramAccount a1 progId acctVoterRecord 0 false
   else
     chkProgramAccount a1 progId acctVoterRecord 0 true
   VoterRecord.loadAcc a1 (ctx + 320)
   -- check CommitVote.voter_record.init-space
-  requireA ((← AccountView.dataLen a1) == space) AErr.constraintSpace
+  let there ← AccountView.dataLen a1
+  requireValues (there == space) space there (aerr AErr.constraintSpace)
   -- check CommitVote.voter_record.init-owner
-  requireA (← pubkeyEq (AccountView.ownerPtr a1) progId) AErr.constraintOwner
+  requireSameKey (AccountView.ownerPtr a1) progId (aerr AErr.constraintOwner)
   -- check CommitVote.voter_record.init-rent
   requireA ((← AccountView.lamports a1) >= (← rentMinBalance space)) AErr.constraintRentExempt
   -- check CommitVote.voter_record.mut
@@ -636,7 +677,7 @@ namespace Gen.TruthNet
   seedAt sd 1 (AccountView.keyPtr a3) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 456 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 48) (aerr AErr.constraintSeeds)
 
 /-- `voter`: its constraints, in codegen order. -/
 @[noinline] def conCommitVote_voter (ctx progId : Ptr) : SolanaM Unit := do
@@ -653,41 +694,49 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- question: Account<Question>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check CommitVote.question.account
-  chkProgramAccount a0 progId acctQuestion 0 true
-  Question.loadAcc a0 (ctx + 40)
+  let a0 ← onAccount Acct.question do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check CommitVote.question.account
+    chkProgramAccount a0 progId acctQuestion 0 true
+    Question.loadAcc a0 (ctx + 40)
+    return a0
   -- voter_record: Account<VoterRecord>
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
   -- user_record: Account<UserRecord>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check CommitVote.user_record.account
-  chkProgramAccount a2 progId acctUserRecord 0 true
-  UserRecord.loadAcc a2 (ctx + 392)
+  let a2 ← onAccount Acct.user_record do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check CommitVote.user_record.account
+    chkProgramAccount a2 progId acctUserRecord 0 true
+    UserRecord.loadAcc a2 (ctx + 392)
+    return a2
   -- voter: Signer
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check CommitVote.voter.signer-type
-  chkSigner a3
+  let a3 ← onAccount Acct.voter do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check CommitVote.voter.signer-type
+    chkSigner a3
+    return a3
   -- system_program: Program<System>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check CommitVote.system_program.program
-  chkProgram a4 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conCommitVote_voter_record ctx progId
-  conCommitVote_question ctx progId
-  conCommitVote_user_record ctx progId
-  conCommitVote_voter ctx progId
+  let a4 ← onAccount Acct.system_program do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check CommitVote.system_program.program
+    chkProgram a4 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a4
+  onAccount Acct.voter_record (conCommitVote_voter_record ctx progId)
+  onAccount Acct.question (conCommitVote_question ctx progId)
+  onAccount Acct.user_record (conCommitVote_user_record ctx progId)
+  onAccount Acct.voter (conCommitVote_voter ctx progId)
 
 /-- `CommitVote::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCommitVote (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 40)
+  if !(← anchorIsClosed a0) then onAccount Acct.question (Question.exit a0 (ctx + 40))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then VoterRecord.exit a2 (ctx + 320)
+  if !(← anchorIsClosed a2) then onAccount Acct.voter_record (VoterRecord.exit a2 (ctx + 320))
 
 /-- `question`: its constraints, in codegen order. -/
 @[noinline] def conRevealVote_question (ctx progId : Ptr) : SolanaM Unit := do
@@ -709,7 +758,7 @@ namespace Gen.TruthNet
   seedAt sd 2 (AccountView.keyPtr a0) 32
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 456 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 64) (aerr AErr.constraintSeeds)
   -- check RevealVote.voter_record.mut
   chkMut a1
 
@@ -726,7 +775,7 @@ namespace Gen.TruthNet
   seedAt sd 1 (AccountView.keyPtr a3) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 464 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 48) (aerr AErr.constraintSeeds)
   -- check RevealVote.user_record.mut
   chkMut a2
 
@@ -747,41 +796,49 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- question: Account<Question>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check RevealVote.question.account
-  chkProgramAccount a0 progId acctQuestion 0 true
-  Question.loadAcc a0 (ctx + 32)
+  let a0 ← onAccount Acct.question do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check RevealVote.question.account
+    chkProgramAccount a0 progId acctQuestion 0 true
+    Question.loadAcc a0 (ctx + 32)
+    return a0
   -- voter_record: Account<VoterRecord>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check RevealVote.voter_record.account
-  chkProgramAccount a1 progId acctVoterRecord 0 true
-  VoterRecord.loadAcc a1 (ctx + 312)
+  let a1 ← onAccount Acct.voter_record do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check RevealVote.voter_record.account
+    chkProgramAccount a1 progId acctVoterRecord 0 true
+    VoterRecord.loadAcc a1 (ctx + 312)
+    return a1
   -- user_record: Account<UserRecord>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check RevealVote.user_record.account
-  chkProgramAccount a2 progId acctUserRecord 0 true
-  UserRecord.loadAcc a2 (ctx + 384)
+  let a2 ← onAccount Acct.user_record do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check RevealVote.user_record.account
+    chkProgramAccount a2 progId acctUserRecord 0 true
+    UserRecord.loadAcc a2 (ctx + 384)
+    return a2
   -- voter: Signer
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check RevealVote.voter.signer-type
-  chkSigner a3
-  conRevealVote_question ctx progId
-  conRevealVote_voter_record ctx progId
-  conRevealVote_user_record ctx progId
-  conRevealVote_voter ctx progId
+  let a3 ← onAccount Acct.voter do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check RevealVote.voter.signer-type
+    chkSigner a3
+    return a3
+  onAccount Acct.question (conRevealVote_question ctx progId)
+  onAccount Acct.voter_record (conRevealVote_voter_record ctx progId)
+  onAccount Acct.user_record (conRevealVote_user_record ctx progId)
+  onAccount Acct.voter (conRevealVote_voter ctx progId)
 
 /-- `RevealVote::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitRevealVote (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 32)
+  if !(← anchorIsClosed a0) then onAccount Acct.question (Question.exit a0 (ctx + 32))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then VoterRecord.exit a2 (ctx + 312)
+  if !(← anchorIsClosed a2) then onAccount Acct.voter_record (VoterRecord.exit a2 (ctx + 312))
   let a4 ← loadU64 ctx 16
-  if !(← anchorIsClosed a4) then UserRecord.exit a4 (ctx + 384)
+  if !(← anchorIsClosed a4) then onAccount Acct.user_record (UserRecord.exit a4 (ctx + 384))
 
 /-- `voter`: its constraints, in codegen order. -/
 @[noinline] def conClaimReward_voter (ctx progId : Ptr) : SolanaM Unit := do
@@ -814,7 +871,7 @@ namespace Gen.TruthNet
   seedAt sd 2 le2 8
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 488 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 64) (aerr AErr.constraintSeeds)
   -- check ClaimReward.question.mut
   chkMut a2
 
@@ -831,7 +888,7 @@ namespace Gen.TruthNet
   seedAt sd 1 (AccountView.keyPtr a0) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 496 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a3) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a3) (sd + 48) (aerr AErr.constraintSeeds)
   -- check ClaimReward.user_record.mut
   chkMut a3
 
@@ -847,7 +904,7 @@ namespace Gen.TruthNet
   -- check ClaimReward.fee_receiver.mut
   chkMut a5
   -- check ClaimReward.fee_receiver.address
-  requireA (← keyIs (AccountView.keyPtr a5) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66) AErr.constraintAddress
+  requireKeyConst (AccountView.keyPtr a5) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66 (aerr AErr.constraintAddress)
 
 /-- `claim_reward`: arguments, then `ClaimReward::try_accounts`. -/
 @[noinline] def validateClaimReward (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -860,58 +917,72 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- voter: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check ClaimReward.voter.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.voter do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check ClaimReward.voter.signer-type
+    chkSigner a0
+    return a0
   -- voter_record: Account<VoterRecord>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check ClaimReward.voter_record.account
-  chkProgramAccount a1 progId acctVoterRecord 0 true
-  VoterRecord.loadAcc a1 (ctx + 56)
+  let a1 ← onAccount Acct.voter_record do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check ClaimReward.voter_record.account
+    chkProgramAccount a1 progId acctVoterRecord 0 true
+    VoterRecord.loadAcc a1 (ctx + 56)
+    return a1
   -- question: Account<Question>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check ClaimReward.question.account
-  chkProgramAccount a2 progId acctQuestion 0 true
-  Question.loadAcc a2 (ctx + 128)
+  let a2 ← onAccount Acct.question do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check ClaimReward.question.account
+    chkProgramAccount a2 progId acctQuestion 0 true
+    Question.loadAcc a2 (ctx + 128)
+    return a2
   -- user_record: Account<UserRecord>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check ClaimReward.user_record.account
-  chkProgramAccount a3 progId acctUserRecord 0 true
-  UserRecord.loadAcc a3 (ctx + 408)
+  let a3 ← onAccount Acct.user_record do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check ClaimReward.user_record.account
+    chkProgramAccount a3 progId acctUserRecord 0 true
+    UserRecord.loadAcc a3 (ctx + 408)
+    return a3
   -- vault: Account<Vault>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check ClaimReward.vault.account
-  chkProgramAccount a4 progId acctVault 0 true
-  Vault.loadAcc a4 (ctx + 456)
+  let a4 ← onAccount Acct.vault do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check ClaimReward.vault.account
+    chkProgramAccount a4 progId acctVault 0 true
+    Vault.loadAcc a4 (ctx + 456)
+    return a4
   -- fee_receiver: AccountInfo
-  let a5 ← nextAcc w
-  storeU64 ctx 40 a5
+  let a5 ← onAccount Acct.fee_receiver do
+    let a5 ← nextAcc w
+    storeU64 ctx 40 a5
+    return a5
   -- system_program: Program<System>
-  let a6 ← nextAcc w
-  storeU64 ctx 48 a6
-  -- check ClaimReward.system_program.program
-  chkProgram a6 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conClaimReward_voter ctx progId
-  conClaimReward_voter_record ctx progId
-  conClaimReward_question ctx progId
-  conClaimReward_user_record ctx progId
-  conClaimReward_vault ctx progId
-  conClaimReward_fee_receiver ctx progId
+  let a6 ← onAccount Acct.system_program do
+    let a6 ← nextAcc w
+    storeU64 ctx 48 a6
+    -- check ClaimReward.system_program.program
+    chkProgram a6 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a6
+  onAccount Acct.voter (conClaimReward_voter ctx progId)
+  onAccount Acct.voter_record (conClaimReward_voter_record ctx progId)
+  onAccount Acct.question (conClaimReward_question ctx progId)
+  onAccount Acct.user_record (conClaimReward_user_record ctx progId)
+  onAccount Acct.vault (conClaimReward_vault ctx progId)
+  onAccount Acct.fee_receiver (conClaimReward_fee_receiver ctx progId)
 
 /-- `ClaimReward::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitClaimReward (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 0)
+  onAccount Acct.voter_record (anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 0))
   let a1 ← loadU64 ctx 16
-  if !(← anchorIsClosed a1) then Question.exit a1 (ctx + 128)
+  if !(← anchorIsClosed a1) then onAccount Acct.question (Question.exit a1 (ctx + 128))
   let a3 ← loadU64 ctx 24
-  if !(← anchorIsClosed a3) then UserRecord.exit a3 (ctx + 408)
+  if !(← anchorIsClosed a3) then onAccount Acct.user_record (UserRecord.exit a3 (ctx + 408))
   let a5 ← loadU64 ctx 32
-  if !(← anchorIsClosed a5) then Vault.exit a5 (ctx + 456)
+  if !(← anchorIsClosed a5) then onAccount Acct.vault (Vault.exit a5 (ctx + 456))
 
 /-- `question`: its constraints, in codegen order. -/
 @[noinline] def conDrainUnclaimedReward_question (ctx progId : Ptr) : SolanaM Unit := do
@@ -928,7 +999,7 @@ namespace Gen.TruthNet
   storeU8 (sd + 104) 0 ((← loadU64 ctx (32 + 272))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 64) (aerr AErr.constraintSeeds)
   -- check DrainUnclaimedReward.question.mut
   chkMut a0
 
@@ -944,7 +1015,7 @@ namespace Gen.TruthNet
   seedAt sd 1 (AccountView.keyPtr a0) 32
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 328 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 48) (aerr AErr.constraintSeeds)
   -- check DrainUnclaimedReward.vault.mut
   chkMut a1
 
@@ -954,42 +1025,50 @@ namespace Gen.TruthNet
   -- check DrainUnclaimedReward.fee_receiver.mut
   chkMut a2
   -- check DrainUnclaimedReward.fee_receiver.address
-  requireA (← keyIs (AccountView.keyPtr a2) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66) AErr.constraintAddress
+  requireKeyConst (AccountView.keyPtr a2) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66 (aerr AErr.constraintAddress)
 
 /-- `drain_unclaimed_reward`: arguments, then `DrainUnclaimedReward::try_accounts`. -/
 @[noinline] def validateDrainUnclaimedReward (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
   let w := heapWalker
   walkInitCap w input walkCap
   -- question: Account<Question>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check DrainUnclaimedReward.question.account
-  chkProgramAccount a0 progId acctQuestion 0 true
-  Question.loadAcc a0 (ctx + 32)
+  let a0 ← onAccount Acct.question do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check DrainUnclaimedReward.question.account
+    chkProgramAccount a0 progId acctQuestion 0 true
+    Question.loadAcc a0 (ctx + 32)
+    return a0
   -- vault: Account<Vault>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check DrainUnclaimedReward.vault.account
-  chkProgramAccount a1 progId acctVault 0 true
-  Vault.loadAcc a1 (ctx + 312)
+  let a1 ← onAccount Acct.vault do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check DrainUnclaimedReward.vault.account
+    chkProgramAccount a1 progId acctVault 0 true
+    Vault.loadAcc a1 (ctx + 312)
+    return a1
   -- fee_receiver: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
+  let a2 ← onAccount Acct.fee_receiver do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check DrainUnclaimedReward.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conDrainUnclaimedReward_question ctx progId
-  conDrainUnclaimedReward_vault ctx progId
-  conDrainUnclaimedReward_fee_receiver ctx progId
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check DrainUnclaimedReward.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
+  onAccount Acct.question (conDrainUnclaimedReward_question ctx progId)
+  onAccount Acct.vault (conDrainUnclaimedReward_vault ctx progId)
+  onAccount Acct.fee_receiver (conDrainUnclaimedReward_fee_receiver ctx progId)
 
 /-- `DrainUnclaimedReward::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitDrainUnclaimedReward (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then Question.exit a0 (ctx + 32)
+  if !(← anchorIsClosed a0) then onAccount Acct.question (Question.exit a0 (ctx + 32))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then Vault.exit a2 (ctx + 312)
+  if !(← anchorIsClosed a2) then onAccount Acct.vault (Vault.exit a2 (ctx + 312))
 
 /-- `voter_record`: its constraints, in codegen order. -/
 @[noinline] def conReclaimCommitOrLoserRent_voter_record (ctx progId : Ptr) : SolanaM Unit := do
@@ -1005,7 +1084,7 @@ namespace Gen.TruthNet
   seedAt sd 2 (AccountView.keyPtr a2) 32
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 376 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a0) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a0) (sd + 64) (aerr AErr.constraintSeeds)
   -- check ReclaimCommitOrLoserRent.voter_record.mut
   chkMut a0
   -- check ReclaimCommitOrLoserRent.voter_record.close
@@ -1032,7 +1111,7 @@ namespace Gen.TruthNet
   storeU8 (sd + 104) 0 ((← loadU64 ctx (96 + 272))).toUInt8
   seedAt sd 3 (sd + 104) 1
   requireA (← createPda sd 4 progId (sd + 64)) AErr.constraintSeeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 64) (aerr AErr.constraintSeeds)
   -- check ReclaimCommitOrLoserRent.question.mut
   chkMut a2
 
@@ -1041,31 +1120,37 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- voter_record: Account<VoterRecord>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check ReclaimCommitOrLoserRent.voter_record.account
-  chkProgramAccount a0 progId acctVoterRecord 0 true
-  VoterRecord.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.voter_record do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check ReclaimCommitOrLoserRent.voter_record.account
+    chkProgramAccount a0 progId acctVoterRecord 0 true
+    VoterRecord.loadAcc a0 (ctx + 24)
+    return a0
   -- voter: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check ReclaimCommitOrLoserRent.voter.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.voter do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check ReclaimCommitOrLoserRent.voter.signer-type
+    chkSigner a1
+    return a1
   -- question: Account<Question>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check ReclaimCommitOrLoserRent.question.account
-  chkProgramAccount a2 progId acctQuestion 0 true
-  Question.loadAcc a2 (ctx + 96)
-  conReclaimCommitOrLoserRent_voter_record ctx progId
-  conReclaimCommitOrLoserRent_voter ctx progId
-  conReclaimCommitOrLoserRent_question ctx progId
+  let a2 ← onAccount Acct.question do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check ReclaimCommitOrLoserRent.question.account
+    chkProgramAccount a2 progId acctQuestion 0 true
+    Question.loadAcc a2 (ctx + 96)
+    return a2
+  onAccount Acct.voter_record (conReclaimCommitOrLoserRent_voter_record ctx progId)
+  onAccount Acct.voter (conReclaimCommitOrLoserRent_voter ctx progId)
+  onAccount Acct.question (conReclaimCommitOrLoserRent_question ctx progId)
 
 /-- `ReclaimCommitOrLoserRent::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitReclaimCommitOrLoserRent (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 8)
+  onAccount Acct.voter_record (anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 8))
   let a1 ← loadU64 ctx 16
-  if !(← anchorIsClosed a1) then Question.exit a1 (ctx + 96)
+  if !(← anchorIsClosed a1) then onAccount Acct.question (Question.exit a1 (ctx + 96))
 
 /-- `from`: its constraints, in codegen order. -/
 @[noinline] def conIdlCreateAccount_from (ctx progId : Ptr) : SolanaM Unit := do
@@ -1086,7 +1171,7 @@ namespace Gen.TruthNet
   let sd ← stackAlloc 64
   let bump ← findPda sd 0 progId (sd + 16)
   storeU64 ctx 48 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 16)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 16) (aerr AErr.constraintSeeds)
 
 /-- `program`: its constraints, in codegen order. -/
 @[noinline] def conIdlCreateAccount_program (ctx progId : Ptr) : SolanaM Unit := do
@@ -1103,26 +1188,36 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- from: AccountInfo
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
+  let a0 ← onAccount Acct.from do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    return a0
   -- to: AccountInfo
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
+  let a1 ← onAccount Acct.to do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
   -- base: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
+  let a2 ← onAccount Acct.base do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check IdlCreateAccount.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check IdlCreateAccount.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
   -- program: AccountInfo
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  conIdlCreateAccount_from ctx progId
-  conIdlCreateAccount_to ctx progId
-  conIdlCreateAccount_base ctx progId
-  conIdlCreateAccount_program ctx progId
+  let a4 ← onAccount Acct.program do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    return a4
+  onAccount Acct.from (conIdlCreateAccount_from ctx progId)
+  onAccount Acct.to (conIdlCreateAccount_to ctx progId)
+  onAccount Acct.base (conIdlCreateAccount_base ctx progId)
+  onAccount Acct.program (conIdlCreateAccount_program ctx progId)
 
 /-- `IdlCreateAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateAccount (ctx : Ptr) : SolanaM Unit := do
@@ -1159,17 +1254,19 @@ namespace Gen.TruthNet
   let a0 ← nextAcc w
   storeU64 ctx 0 a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlCreateBuffer.authority.signer-type
-  chkSigner a1
-  conIdlCreateBuffer_buffer ctx progId
-  conIdlCreateBuffer_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlCreateBuffer.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.buffer (conIdlCreateBuffer_buffer ctx progId)
+  onAccount Acct.authority (conIdlCreateBuffer_authority ctx progId)
 
 /-- `IdlCreateBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateBuffer (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.buffer (IdlAccount.exit a0 (ctx + 16))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlWrite_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -1204,23 +1301,27 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlWrite.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlWrite.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 16)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlWrite.authority.signer-type
-  chkSigner a1
-  conIdlWrite_idl ctx progId
-  conIdlWrite_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlWrite.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.idl (conIdlWrite_idl ctx progId)
+  onAccount Acct.authority (conIdlWrite_authority ctx progId)
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlWrite (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 16))
 
 /-- `buffer`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetBuffer_buffer (ctx progId : Ptr) : SolanaM Unit := do
@@ -1255,32 +1356,38 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- buffer: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlSetBuffer.buffer.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.buffer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlSetBuffer.buffer.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- idl: Account<IdlAccount>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlSetBuffer.idl.account
-  chkProgramAccount a1 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a1 (ctx + 40)
+  let a1 ← onAccount Acct.idl do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlSetBuffer.idl.account
+    chkProgramAccount a1 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a1 (ctx + 40)
+    return a1
   -- authority: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check IdlSetBuffer.authority.signer-type
-  chkSigner a2
-  conIdlSetBuffer_buffer ctx progId
-  conIdlSetBuffer_idl ctx progId
-  conIdlSetBuffer_authority ctx progId
+  let a2 ← onAccount Acct.authority do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check IdlSetBuffer.authority.signer-type
+    chkSigner a2
+    return a2
+  onAccount Acct.buffer (conIdlSetBuffer_buffer ctx progId)
+  onAccount Acct.idl (conIdlSetBuffer_idl ctx progId)
+  onAccount Acct.authority (conIdlSetBuffer_authority ctx progId)
 
 /-- `IdlSetBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetBuffer (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.buffer (IdlAccount.exit a0 (ctx + 24))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then IdlAccount.exit a2 (ctx + 40)
+  if !(← anchorIsClosed a2) then onAccount Acct.idl (IdlAccount.exit a2 (ctx + 40))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetAuthority_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -1311,23 +1418,27 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlSetAuthority.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlSetAuthority.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 16)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlSetAuthority.authority.signer-type
-  chkSigner a1
-  conIdlSetAuthority_idl ctx progId
-  conIdlSetAuthority_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlSetAuthority.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.idl (conIdlSetAuthority_idl ctx progId)
+  onAccount Acct.authority (conIdlSetAuthority_authority ctx progId)
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetAuthority (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 16))
 
 /-- `account`: its constraints, in codegen order. -/
 @[noinline] def conIdlCloseAccount_account (ctx progId : Ptr) : SolanaM Unit := do
@@ -1363,26 +1474,32 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- account: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlCloseAccount.account.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.account do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlCloseAccount.account.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlCloseAccount.authority.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlCloseAccount.authority.signer-type
+    chkSigner a1
+    return a1
   -- sol_destination: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  conIdlCloseAccount_account ctx progId
-  conIdlCloseAccount_authority ctx progId
-  conIdlCloseAccount_sol_destination ctx progId
+  let a2 ← onAccount Acct.sol_destination do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
+  onAccount Acct.account (conIdlCloseAccount_account ctx progId)
+  onAccount Acct.authority (conIdlCloseAccount_authority ctx progId)
+  onAccount Acct.sol_destination (conIdlCloseAccount_sol_destination ctx progId)
 
 /-- `IdlCloseAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCloseAccount (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16)
+  onAccount Acct.account (anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlResizeAccount_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -1415,27 +1532,33 @@ namespace Gen.TruthNet
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlResizeAccount.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlResizeAccount.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlResizeAccount.authority.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlResizeAccount.authority.signer-type
+    chkSigner a1
+    return a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check IdlResizeAccount.system_program.program
-  chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conIdlResizeAccount_idl ctx progId
-  conIdlResizeAccount_authority ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check IdlResizeAccount.system_program.program
+    chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a2
+  onAccount Acct.idl (conIdlResizeAccount_idl ctx progId)
+  onAccount Acct.authority (conIdlResizeAccount_authority ctx progId)
 
 /-- `IdlResizeAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlResizeAccount (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 24))
 
 end Gen.TruthNet

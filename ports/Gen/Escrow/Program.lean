@@ -32,7 +32,7 @@ open Gen.Escrow
   handleRefundOffer ctx progId
   exitRefundOffer ctx
 
-def entrypoint (input : Ptr) : SolanaM Unit := do
+@[inline] def dispatch (input : Ptr) : SolanaM Unit := do
   let (ix, progId) ← Input.parse0 input
   requireA (← keyIs progId programW0 programW1 programW2 programW3) AErr.declaredProgramIdMismatch
   requireA (ix.len >= 8) AErr.instructionFallbackNotFound
@@ -47,5 +47,14 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     SolanaM.fail (aerr AErr.eventInstructionStub)
   else
     SolanaM.fail (aerr AErr.instructionFallbackNotFound)
+
+/-- The strings of the errors `dispatch` can fail with. -/
+@[noinline] def errorText (p e : UInt64) : SolanaM UInt64 := error_text% dispatch errorTexts p e
+@[noinline] def accountName (p i : UInt64) : SolanaM UInt64 := used_text% dispatch Acct accountNames p i
+@[noinline] def sourceFile (p i : UInt64) : SolanaM UInt64 := used_text% dispatch Src sourceFiles p i
+/-- What Anchor logs of a failure. -/
+@[noinline] def logError (e : UInt64) : SolanaM Unit := logFailure accountName sourceFile errorText e
+
+def entrypoint (input : Ptr) : SolanaM Unit := reported logError (dispatch input)
 
 end Gen.Escrow.Program

@@ -31,6 +31,36 @@ abbrev errUnableToDelete : UInt32 := 6004
 abbrev errAlreadyExecuted : UInt32 := 6005
 abbrev errInvalidThreshold : UInt32 := 6006
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+  (6000, "InvalidOwner", "The given owner is not part of this multisig."),
+  (6001, "NotEnoughSigners", "Not enough owners signed this transaction."),
+  (6002, "TransactionAlreadySigned", "Cannot delete a transaction that has been signed by an owner."),
+  (6003, "Overflow", "Overflow when adding."),
+  (6004, "UnableToDelete", "Cannot delete a transaction the owner did not create."),
+  (6005, "AlreadyExecuted", "The given transaction has already been executed."),
+  (6006, "InvalidThreshold", "Threshold must be less than or equal to the number of owners.")]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "multisig",
+  "transaction",
+  "proposer",
+  "owner",
+  "multisig_signer"]
+abbrev Acct.multisig : UInt64 := 0
+abbrev Acct.transaction : UInt64 := 1
+abbrev Acct.proposer : UInt64 := 2
+abbrev Acct.owner : UInt64 := 3
+abbrev Acct.multisig_signer : UInt64 := 4
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+  "src/lib.rs"]
+abbrev Src.lib : UInt64 := 0
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256

@@ -29,7 +29,7 @@ theorem conMakeOffer_token_mint_a_spec (ctx progId : Ptr) (s s' : SvmState) (v :
   obtain ⟨rfl, rfl⟩ := loadU64_ok h0
   obtain ⟨_, _, h1, k1⟩ := bind_ok k0
   obtain ⟨rfl, rfl⟩ := loadU64_ok h1
-  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok k1
+  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok (unnamed_ok k1)
   exact ⟨rfl, hp0⟩
 
 theorem conMakeOffer_token_mint_b_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
@@ -41,7 +41,7 @@ theorem conMakeOffer_token_mint_b_spec (ctx progId : Ptr) (s s' : SvmState) (v :
   obtain ⟨rfl, rfl⟩ := loadU64_ok h0
   obtain ⟨_, _, h1, k1⟩ := bind_ok k0
   obtain ⟨rfl, rfl⟩ := loadU64_ok h1
-  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok k1
+  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok (unnamed_ok k1)
   exact ⟨rfl, hp0⟩
 
 theorem conTakeOffer_taker_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)

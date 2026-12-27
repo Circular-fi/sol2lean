@@ -6,7 +6,7 @@
   Seeds arrays are `SolSignerSeedC` (`{ptr, len}`, 16 bytes each); a signer is one
   `SolSignerSeedsC` (`{seedsArr, nSeeds}`, 16 bytes). `signers = 0, nSigners = 0` means unsigned.
 -/
-import Sol2Lean.Core
+import Sol2Lean.Errors
 
 open LeanSVM
 open LeanSVM.CPI
@@ -326,6 +326,11 @@ namespace Sol2Lean
 
 /-! ### Anchor `init` of an account owned by this program (anchor-lang codegen, `init`) -/
 
+/-- `init` of an account that has lamports: it is not its own payer (`TryingToInitPayerAsProgramAccount`). -/
+@[inline] def chkNotPayer (payer acc : AccountView) : SolanaM Unit := do
+  if ← pubkeyEq (AccountView.keyPtr payer) (AccountView.keyPtr acc) then
+    failKeys (AccountView.keyPtr payer) (AccountView.keyPtr acc) (aerr AErr.tryingToInitPayerAsProgramAccount)
+
 /-- `#[account(init, payer, space, seeds…)]`: with 0 lamports, `CreateAccount` signed by the PDA;
     otherwise `TryingToInitPayerAsProgramAccount` if `payer == acc`, top up to
     `max(minimum_balance, 1)`, then `Allocate` and `Assign` signed by the PDA.
@@ -338,8 +343,7 @@ namespace Sol2Lean
   if cur == 0 then
     sysCreateAccount sys payer acc minBal space progId signers nSig
   else
-    let same ← pubkeyEq (AccountView.keyPtr payer) (AccountView.keyPtr acc)
-    requireA (!same) AErr.tryingToInitPayerAsProgramAccount
+    chkNotPayer payer acc
     let want := if minBal == 0 then 1 else minBal
     if want > cur then
       sysTransfer sys payer acc (want - cur) 0 0

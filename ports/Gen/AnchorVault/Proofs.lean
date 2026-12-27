@@ -34,7 +34,7 @@ theorem conDeposit_vault_tokens_spec (ctx progId : Ptr) (s s' : SvmState) (v : U
   obtain ⟨rfl, rfl⟩ := loadU64_ok h2
   obtain ⟨_, _, h3, k3⟩ := bind_ok k2
   obtain ⟨rfl, hp0⟩ := chkMut_ok h3
-  obtain ⟨rfl, hp1a, hp1b⟩ := chkTokenMintAuthority_ok k3
+  obtain ⟨rfl, hp1a, hp1b⟩ := chkTokenMintAuthority_ok (unnamed_ok k3)
   have hp1 := And.intro hp1a hp1b
   exact ⟨rfl, hp0, hp1⟩
 
@@ -52,7 +52,7 @@ theorem conDeposit_owner_tokens_spec (ctx progId : Ptr) (s s' : SvmState) (v : U
   obtain ⟨rfl, rfl⟩ := loadU64_ok h2
   obtain ⟨_, _, h3, k3⟩ := bind_ok k2
   obtain ⟨rfl, hp0⟩ := chkMut_ok h3
-  obtain ⟨rfl, hp1a, hp1b⟩ := chkTokenMintAuthority_ok k3
+  obtain ⟨rfl, hp1a, hp1b⟩ := chkTokenMintAuthority_ok (unnamed_ok k3)
   have hp1 := And.intro hp1a hp1b
   exact ⟨rfl, hp0, hp1⟩
 
@@ -70,7 +70,7 @@ theorem conWithdraw_vault_tokens_spec (ctx progId : Ptr) (s s' : SvmState) (v : 
   obtain ⟨rfl, rfl⟩ := loadU64_ok h2
   obtain ⟨_, _, h3, k3⟩ := bind_ok k2
   obtain ⟨rfl, hp0⟩ := chkMut_ok h3
-  obtain ⟨rfl, hp1a, hp1b⟩ := chkTokenMintAuthority_ok k3
+  obtain ⟨rfl, hp1a, hp1b⟩ := chkTokenMintAuthority_ok (unnamed_ok k3)
   have hp1 := And.intro hp1a hp1b
   exact ⟨rfl, hp0, hp1⟩
 
@@ -88,7 +88,7 @@ theorem conWithdraw_owner_tokens_spec (ctx progId : Ptr) (s s' : SvmState) (v : 
   obtain ⟨rfl, rfl⟩ := loadU64_ok h2
   obtain ⟨_, _, h3, k3⟩ := bind_ok k2
   obtain ⟨rfl, hp0⟩ := chkMut_ok h3
-  obtain ⟨rfl, hp1a, hp1b⟩ := chkTokenMintAuthority_ok k3
+  obtain ⟨rfl, hp1a, hp1b⟩ := chkTokenMintAuthority_ok (unnamed_ok k3)
   have hp1 := And.intro hp1a hp1b
   exact ⟨rfl, hp0, hp1⟩
 

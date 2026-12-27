@@ -15,7 +15,7 @@ namespace Gen.Realloc
   let a2 ← loadU64 ctx 16
   let space := ((8 + 4) + (← loadU64 ctx 64))
   -- check Initialize.message_account.init
-  anchorInitAccountV1 a2 a0 a1 space progId 0
+  onSource Src.lib 20 (anchorInitAccountV1 a2 a0 a1 space progId 0)
   chkProgramAccount a1 progId acctMessage 0 false
   Message.loadAcc a1 (ctx + 24)
   -- check Initialize.message_account.mut
@@ -42,25 +42,29 @@ namespace Gen.Realloc
   let w := heapWalker
   walkInitCap w input walkCap
   -- payer: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check Initialize.payer.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.payer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check Initialize.payer.signer-type
+    chkSigner a0
+    return a0
   -- message_account: Account<Message>
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check Initialize.system_program.program
-  chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conInitialize_message_account ctx progId
-  conInitialize_payer ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check Initialize.system_program.program
+    chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a2
+  onAccount Acct.message_account (conInitialize_message_account ctx progId)
+  onAccount Acct.payer (conInitialize_payer ctx progId)
 
 /-- `Initialize::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitialize (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Message.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.message_account (Message.exit a0 (ctx + 24))
 
 /-- `payer`: its constraints, in codegen order. -/
 @[noinline] def conUpdate_payer (ctx progId : Ptr) : SolanaM Unit := do
@@ -89,27 +93,33 @@ namespace Gen.Realloc
   let w := heapWalker
   walkInitCap w input walkCap
   -- payer: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check Update.payer.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.payer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check Update.payer.signer-type
+    chkSigner a0
+    return a0
   -- message_account: Account<Message>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check Update.message_account.account
-  chkProgramAccount a1 progId acctMessage 0 true
-  Message.loadAcc a1 (ctx + 24)
+  let a1 ← onAccount Acct.message_account do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check Update.message_account.account
+    chkProgramAccount a1 progId acctMessage 0 true
+    Message.loadAcc a1 (ctx + 24)
+    return a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check Update.system_program.program
-  chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conUpdate_payer ctx progId
-  conUpdate_message_account ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check Update.system_program.program
+    chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a2
+  onAccount Acct.payer (conUpdate_payer ctx progId)
+  onAccount Acct.message_account (conUpdate_message_account ctx progId)
 
 /-- `Update::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitUpdate (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then Message.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.message_account (Message.exit a0 (ctx + 24))
 
 end Gen.Realloc

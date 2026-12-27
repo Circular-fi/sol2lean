@@ -53,7 +53,7 @@ open Gen.SerumMultisig
   handleExecuteTransaction ctx progId
   exitExecuteTransaction ctx
 
-def entrypoint (input : Ptr) : SolanaM Unit := do
+@[inline] def dispatch (input : Ptr) : SolanaM Unit := do
   let (ix, progId) ← Input.parse0 input
   requireA (ix.len >= 8) AErr014.instructionMissing
   let d ← ixDisc ix
@@ -75,5 +75,12 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     A014.idlDispatch input progId ix.ptr ix.len
   else
     SolanaM.fail (aerr AErr014.instructionFallbackNotFound)
+
+/-- The strings of the errors `dispatch` can fail with. -/
+@[noinline] def errorText (p e : UInt64) : SolanaM UInt64 := builtin_text% dispatch p e
+/-- What Anchor logs of a failure. -/
+@[noinline] def logError (e : UInt64) : SolanaM Unit := logFailure014 errorText e
+
+def entrypoint (input : Ptr) : SolanaM Unit := reported logError (dispatch input)
 
 end Gen.SerumMultisig.Program

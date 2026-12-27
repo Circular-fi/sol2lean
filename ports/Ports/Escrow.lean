@@ -68,11 +68,11 @@ abbrev oSpace  : UInt64 := 121
   let maker ← nextAcc w
   chkSigner maker
   let mintA ← nextAcc w
-  chkIfaceMint mintA
+  chkIfaceMint mintA 1201
   let mintB ← nextAcc w
-  chkIfaceMint mintB
+  chkIfaceMint mintB 1201
   let makerA ← nextAcc w
-  chkIfaceTokenAccount makerA
+  chkIfaceTokenAccount makerA 1201
   let offer ← nextAcc w
   let vault ← nextAcc w
   let ataProg ← nextAcc w
@@ -94,7 +94,7 @@ abbrev oSpace  : UInt64 := 121
   chkRentExempt offer
   -- vault: init associated token account (Create), try_from_unchecked, mut, rent
   ataCreate ataProg maker vault offer mintA sys tok 0 0 0
-  chkIfaceTokenAccount vault
+  chkIfaceTokenAccount vault 1201
   chkMut vault
   chkRentExempt vault
   -- remaining constraints, in codegen order
@@ -126,17 +126,17 @@ abbrev oSpace  : UInt64 := 121
   let maker ← nextAcc w
   chkSystemAccount maker
   let mintA ← nextAcc w
-  chkIfaceMint mintA
+  chkIfaceMint mintA 1201
   let mintB ← nextAcc w
-  chkIfaceMint mintB
+  chkIfaceMint mintB 1201
   let takerA ← nextAcc w
   let takerB ← nextAcc w
-  chkIfaceTokenAccount takerB
+  chkIfaceTokenAccount takerB 1201
   let makerB ← nextAcc w
   let offer ← nextAcc w
   chkProgramAccount offer progId discAcctOffer oBody true
   let vault ← nextAcc w
-  chkIfaceTokenAccount vault
+  chkIfaceTokenAccount vault 1201
   let ataProg ← nextAcc w
   chkProgram ataProg Ids.ataW0 Ids.ataW1 Ids.ataW2 Ids.ataW3
   let tok ← nextAcc w
@@ -144,8 +144,8 @@ abbrev oSpace  : UInt64 := 121
   let sys ← nextAcc w
   chkProgram sys Ids.systemW0 Ids.systemW1 Ids.systemW2 Ids.systemW3
   -- init_if_needed associated token accounts (payer: taker)
-  initIfNeededAta ataProg taker takerA taker mintA sys tok
-  initIfNeededAta ataProg taker makerB maker mintB sys tok
+  initIfNeededAta ataProg taker takerA taker mintA sys tok 1201
+  initIfNeededAta ataProg taker makerB maker mintB sys tok 1201
   chkNoDupMut5 takerA takerB makerB offer vault
   chkMut taker
   chkMut maker
@@ -180,13 +180,13 @@ abbrev oSpace  : UInt64 := 121
   let maker ← nextAcc w
   chkSigner maker
   let mintA ← nextAcc w
-  chkIfaceMint mintA
+  chkIfaceMint mintA 1201
   let makerA ← nextAcc w
-  chkIfaceTokenAccount makerA
+  chkIfaceTokenAccount makerA 1201
   let offer ← nextAcc w
   chkProgramAccount offer progId discAcctOffer oBody true
   let vault ← nextAcc w
-  chkIfaceTokenAccount vault
+  chkIfaceTokenAccount vault 1201
   let tok ← nextAcc w
   chkTokenInterface tok
   chkNoDupMut3 makerA offer vault
@@ -210,7 +210,7 @@ abbrev oSpace  : UInt64 := 121
 
 /-! ### Entrypoint -/
 
-def entrypoint (input : Ptr) : SolanaM Unit := do
+@[inline] def dispatch (input : Ptr) : SolanaM Unit := do
   let (ix, progId) ← Input.parse0 input
   requireA (← keyIs progId programW0 programW1 programW2 programW3) AErr.declaredProgramIdMismatch
   requireA (ix.len >= 8) AErr.instructionFallbackNotFound
@@ -225,5 +225,7 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     SolanaM.fail (aerr AErr.eventInstructionStub)
   else
     SolanaM.fail (aerr AErr.instructionFallbackNotFound)
+
+def entrypoint (input : Ptr) : SolanaM Unit := unreported (dispatch input)
 
 end Ports.Escrow

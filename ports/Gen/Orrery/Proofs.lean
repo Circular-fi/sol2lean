@@ -49,7 +49,7 @@ theorem conBond_bond_mint_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
   obtain ⟨rfl, rfl⟩ := loadU64_ok h0
   obtain ⟨_, _, h1, k1⟩ := bind_ok k0
   obtain ⟨rfl, rfl⟩ := loadU64_ok h1
-  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok k1
+  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok (unnamed_ok k1)
   exact ⟨rfl, hp0⟩
 
 theorem conWithdrawBond_authority_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
@@ -71,7 +71,7 @@ theorem conWithdrawBond_bond_mint_spec (ctx progId : Ptr) (s s' : SvmState) (v :
   obtain ⟨rfl, rfl⟩ := loadU64_ok h0
   obtain ⟨_, _, h1, k1⟩ := bind_ok k0
   obtain ⟨rfl, rfl⟩ := loadU64_ok h1
-  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok k1
+  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok (unnamed_ok k1)
   exact ⟨rfl, hp0⟩
 
 theorem conOpenChannel_payer_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
@@ -93,7 +93,7 @@ theorem conOpenChannel_mint_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
   obtain ⟨rfl, rfl⟩ := loadU64_ok h0
   obtain ⟨_, _, h1, k1⟩ := bind_ok k0
   obtain ⟨rfl, rfl⟩ := loadU64_ok h1
-  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok k1
+  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok (unnamed_ok k1)
   exact ⟨rfl, hp0⟩
 
 theorem conTopUp_mint_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
@@ -105,7 +105,7 @@ theorem conTopUp_mint_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
   obtain ⟨rfl, rfl⟩ := loadU64_ok h0
   obtain ⟨_, _, h1, k1⟩ := bind_ok k0
   obtain ⟨rfl, rfl⟩ := loadU64_ok h1
-  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok k1
+  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok (unnamed_ok k1)
   exact ⟨rfl, hp0⟩
 
 theorem conRedeem_caller_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
@@ -127,7 +127,7 @@ theorem conRedeem_mint_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
   obtain ⟨rfl, rfl⟩ := loadU64_ok h0
   obtain ⟨_, _, h1, k1⟩ := bind_ok k0
   obtain ⟨rfl, rfl⟩ := loadU64_ok h1
-  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok k1
+  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok (unnamed_ok k1)
   exact ⟨rfl, hp0⟩
 
 theorem conCloseChannel_closer_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)
@@ -159,7 +159,7 @@ theorem conCloseChannel_mint_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit
   obtain ⟨rfl, rfl⟩ := loadU64_ok h0
   obtain ⟨_, _, h1, k1⟩ := bind_ok k0
   obtain ⟨rfl, rfl⟩ := loadU64_ok h1
-  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok k1
+  obtain ⟨rfl, hp0⟩ := chkMintTokenProgram_ok (unnamed_ok k1)
   exact ⟨rfl, hp0⟩
 
 end Gen.Orrery

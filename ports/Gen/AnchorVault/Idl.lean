@@ -29,8 +29,9 @@ namespace Gen.AnchorVault
 
 @[noinline] def idlHandleIdlSetBuffer (ctx progId : Ptr) : SolanaM Unit := do
   LeanSVM.log "Instruction: IdlSetBuffer"
-  Idl.setBuffer (← loadU64 ctx CtxIdlSetBuffer.buffer) (← loadU64 ctx CtxIdlSetBuffer.idl)
-    (ctx + CtxIdlSetBuffer.bufferRec + IdlAccount.f_data_len) (ctx + CtxIdlSetBuffer.idlRec + IdlAccount.f_data_len)
+  onSource Src.lib 15 do
+    Idl.setBuffer (← loadU64 ctx CtxIdlSetBuffer.buffer) (← loadU64 ctx CtxIdlSetBuffer.idl)
+      (ctx + CtxIdlSetBuffer.bufferRec + IdlAccount.f_data_len) (ctx + CtxIdlSetBuffer.idlRec + IdlAccount.f_data_len)
 
 @[noinline] def idlHandleIdlSetAuthority (ctx progId : Ptr) : SolanaM Unit := do
   LeanSVM.log "Instruction: IdlSetAuthority"

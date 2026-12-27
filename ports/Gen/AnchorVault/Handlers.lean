@@ -43,7 +43,7 @@ namespace Gen.AnchorVault
   let amount ← loadU64 ctx CtxWithdraw.arg_amount
   let v := ctx + CtxWithdraw.vaultRec
   let cur ← loadU64 v Vault.f_deposited
-  SolanaM.require (amount <= cur) (aerr errTooMuch)
+  SolanaM.require (amount <= cur) (errAt errTooMuch Src.lib 50)
   let sb ← stackAlloc 96
   storeU32 sb 0 0x6c756176   -- "vaul"
   storeU8 sb 4 0x74          -- "t"

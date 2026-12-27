@@ -18,6 +18,26 @@ abbrev ixInitialize : UInt64 := 0xed9b980d1f6dafaf
 abbrev ixUpdate : UInt64 := 0x7ffd3f9eb058c8db
 abbrev acctMessage : UInt64 := 0xb57d06c66e17976e
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "payer",
+  "message_account",
+  "system_program"]
+abbrev Acct.payer : UInt64 := 0
+abbrev Acct.message_account : UInt64 := 1
+abbrev Acct.system_program : UInt64 := 2
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+  "programs/anchor-realloc/src/lib.rs"]
+abbrev Src.lib : UInt64 := 0
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256

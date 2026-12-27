@@ -21,6 +21,52 @@ abbrev acctOffer : UInt64 := 0xe549a2aa473c58d7
 
 abbrev errCustomError : UInt32 := 6000
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+  (6000, "CustomError", "Custom error message")]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "maker",
+  "token_mint_a",
+  "token_mint_b",
+  "maker_token_account_a",
+  "offer",
+  "vault",
+  "associated_token_program",
+  "token_program",
+  "system_program",
+  "taker",
+  "taker_token_account_a",
+  "taker_token_account_b",
+  "maker_token_account_b"]
+abbrev Acct.maker : UInt64 := 0
+abbrev Acct.token_mint_a : UInt64 := 1
+abbrev Acct.token_mint_b : UInt64 := 2
+abbrev Acct.maker_token_account_a : UInt64 := 3
+abbrev Acct.offer : UInt64 := 4
+abbrev Acct.vault : UInt64 := 5
+abbrev Acct.associated_token_program : UInt64 := 6
+abbrev Acct.token_program : UInt64 := 7
+abbrev Acct.system_program : UInt64 := 8
+abbrev Acct.taker : UInt64 := 9
+abbrev Acct.taker_token_account_a : UInt64 := 10
+abbrev Acct.taker_token_account_b : UInt64 := 11
+abbrev Acct.maker_token_account_b : UInt64 := 12
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+  "programs/escrow/src/instructions/make_offer.rs",
+  "programs/escrow/src/instructions/refund_offer.rs",
+  "programs/escrow/src/instructions/take_offer.rs",
+  "programs/escrow/src/lib.rs"]
+abbrev Src.instructions_make_offer : UInt64 := 0
+abbrev Src.instructions_refund_offer : UInt64 := 1
+abbrev Src.instructions_take_offer : UInt64 := 2
+abbrev Src.lib : UInt64 := 3
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256

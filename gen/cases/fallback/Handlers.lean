@@ -9,7 +9,7 @@ namespace Gen.Case_fallback
   pure ()
 
 @[noinline] def handleFallback (input _progId _ixPtr ixLen : Ptr) : SolanaM Unit := do
-  requireA (ixLen != 3) errThree
-  requireA ((← loadU64 input 0) == 1) errFell
+  SolanaM.require (ixLen != 3) (errAt errThree Src.lib 9)
+  SolanaM.require ((← loadU64 input 0) == 1) (errAt errFell Src.lib 10)
 
 end Gen.Case_fallback

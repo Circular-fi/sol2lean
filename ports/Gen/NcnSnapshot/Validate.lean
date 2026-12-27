@@ -21,14 +21,14 @@ namespace Gen.NcnSnapshot
   let bump ← findPda sd 1 progId (sd + 32)
   storeU64 ctx 120 bump.toUInt64
   -- check InitProgramConfig.program_config.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 32)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 32) (aerr AErr.constraintSeeds)
   storeU8 (sd + 72) 0 bump
   seedAt sd 1 (sd + 72) 1
   let signer ← stackAlloc 16
   signerAt signer sd 2
   let space := (8 + 2191)
   -- check InitProgramConfig.program_config.init
-  anchorInitAccount a3 a0 a2 space progId signer
+  unnamed (anchorInitAccount a3 a0 a2 space progId signer)
   chkProgramAccount a2 progId acctProgramConfig 0 false
   ProgramConfig.loadAcc a2 (ctx + 32)
   -- check InitProgramConfig.program_config.mut
@@ -51,30 +51,36 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- payer: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check InitProgramConfig.payer.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.payer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check InitProgramConfig.payer.signer-type
+    chkSigner a0
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check InitProgramConfig.authority.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check InitProgramConfig.authority.signer-type
+    chkSigner a1
+    return a1
   -- program_config: Account<ProgramConfig>
   let a2 ← nextAcc w
   storeU64 ctx 16 a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check InitProgramConfig.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conInitProgramConfig_program_config ctx progId
-  conInitProgramConfig_payer ctx progId
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check InitProgramConfig.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
+  onAccount Acct.program_config (conInitProgramConfig_program_config ctx progId)
+  onAccount Acct.payer (conInitProgramConfig_payer ctx progId)
 
 /-- `InitProgramConfig::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitProgramConfig (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then ProgramConfig.exit a0 (ctx + 32)
+  if !(← anchorIsClosed a0) then onAccount Acct.program_config (ProgramConfig.exit a0 (ctx + 32))
 
 /-- `program_config`: its constraints, in codegen order. -/
 @[noinline] def conUpdateOperatorWhitelist_program_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -111,22 +117,26 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- authority: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check UpdateOperatorWhitelist.authority.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.authority do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check UpdateOperatorWhitelist.authority.signer-type
+    chkSigner a0
+    return a0
   -- program_config: Account<ProgramConfig>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check UpdateOperatorWhitelist.program_config.account
-  chkProgramAccount a1 progId acctProgramConfig 0 true
-  ProgramConfig.loadAcc a1 (ctx + 16)
-  conUpdateOperatorWhitelist_program_config ctx progId
+  let a1 ← onAccount Acct.program_config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check UpdateOperatorWhitelist.program_config.account
+    chkProgramAccount a1 progId acctProgramConfig 0 true
+    ProgramConfig.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.program_config (conUpdateOperatorWhitelist_program_config ctx progId)
 
 /-- `UpdateOperatorWhitelist::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitUpdateOperatorWhitelist (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then ProgramConfig.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.program_config (ProgramConfig.exit a0 (ctx + 16))
 
 /-- `program_config`: its constraints, in codegen order. -/
 @[noinline] def conUpdateProgramConfig_program_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -170,22 +180,26 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- authority: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check UpdateProgramConfig.authority.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.authority do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check UpdateProgramConfig.authority.signer-type
+    chkSigner a0
+    return a0
   -- program_config: Account<ProgramConfig>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check UpdateProgramConfig.program_config.account
-  chkProgramAccount a1 progId acctProgramConfig 0 true
-  ProgramConfig.loadAcc a1 (ctx + 16)
-  conUpdateProgramConfig_program_config ctx progId
+  let a1 ← onAccount Acct.program_config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check UpdateProgramConfig.program_config.account
+    chkProgramAccount a1 progId acctProgramConfig 0 true
+    ProgramConfig.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.program_config (conUpdateProgramConfig_program_config ctx progId)
 
 /-- `UpdateProgramConfig::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitUpdateProgramConfig (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then ProgramConfig.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.program_config (ProgramConfig.exit a0 (ctx + 16))
 
 /-- `program_config`: its constraints, in codegen order. -/
 @[noinline] def conFinalizeProposedAuthority_program_config (ctx progId : Ptr) : SolanaM Unit := do
@@ -196,7 +210,7 @@ namespace Gen.NcnSnapshot
   -- check FinalizeProposedAuthority.program_config.raw
   let sc0 ← if ((← loadU64 ctx (16 + 8)) == 1) then do
       if (← loadU64 ctx (16 + 8)) != 1 then rustPanic
-      pure (← pubkeyEq (← loadU64 ctx (16 + 8 + 8 + 0)) (AccountView.keyPtr a0))
+      pure ((← pubkeyEq (← loadU64 ctx (16 + 8 + 8 + 0)) (AccountView.keyPtr a0)) : Bool)
     else pure false
   SolanaM.require sc0 (aerr AErr.constraintRaw)
 
@@ -205,22 +219,26 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- authority: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check FinalizeProposedAuthority.authority.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.authority do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check FinalizeProposedAuthority.authority.signer-type
+    chkSigner a0
+    return a0
   -- program_config: Account<ProgramConfig>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check FinalizeProposedAuthority.program_config.account
-  chkProgramAccount a1 progId acctProgramConfig 0 true
-  ProgramConfig.loadAcc a1 (ctx + 16)
-  conFinalizeProposedAuthority_program_config ctx progId
+  let a1 ← onAccount Acct.program_config do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check FinalizeProposedAuthority.program_config.account
+    chkProgramAccount a1 progId acctProgramConfig 0 true
+    ProgramConfig.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.program_config (conFinalizeProposedAuthority_program_config ctx progId)
 
 /-- `FinalizeProposedAuthority::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitFinalizeProposedAuthority (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then ProgramConfig.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.program_config (ProgramConfig.exit a0 (ctx + 16))
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conInitBallotBox_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -238,14 +256,14 @@ namespace Gen.NcnSnapshot
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 304 bump.toUInt64
   -- check InitBallotBox.ballot_box.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 48) (aerr AErr.constraintSeeds)
   storeU8 (sd + 88) 0 bump
   seedAt sd 2 (sd + 88) 1
   let signer ← stackAlloc 16
   signerAt signer sd 3
   let space := (8 + 9016)
   -- check InitBallotBox.ballot_box.init
-  anchorInitAccount a4 a0 a2 space progId signer
+  unnamed (anchorInitAccount a4 a0 a2 space progId signer)
   chkProgramAccount a2 progId acctBallotBox 0 false
   BallotBox.loadAcc a2 (ctx + 40)
   -- check InitBallotBox.ballot_box.mut
@@ -273,7 +291,7 @@ namespace Gen.NcnSnapshot
   seedAt sd 2 (← loadU64 ctx 288) 32
   let bump ← findPda sd 3 (← loadU64 ctx (192 + 72)) (sd + 64)
   storeU64 ctx 296 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 64) (aerr AErr.constraintSeeds)
 
 /-- `init_ballot_box`: arguments, then `InitBallotBox::try_accounts`. -/
 @[noinline] def validateInitBallotBox (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -286,37 +304,45 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- payer: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check InitBallotBox.payer.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.payer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check InitBallotBox.payer.signer-type
+    chkSigner a0
+    return a0
   -- proposal: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check InitBallotBox.proposal.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.proposal do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check InitBallotBox.proposal.signer-type
+    chkSigner a1
+    return a1
   -- ballot_box: Account<BallotBox>
   let a2 ← nextAcc w
   storeU64 ctx 16 a2
   -- program_config: Account<ProgramConfig>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check InitBallotBox.program_config.account
-  chkProgramAccount a3 progId acctProgramConfig 0 true
-  ProgramConfig.loadAcc a3 (ctx + 192)
+  let a3 ← onAccount Acct.program_config do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check InitBallotBox.program_config.account
+    chkProgramAccount a3 progId acctProgramConfig 0 true
+    ProgramConfig.loadAcc a3 (ctx + 192)
+    return a3
   -- system_program: Program<System>
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  -- check InitBallotBox.system_program.program
-  chkProgram a4 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conInitBallotBox_ballot_box ctx progId
-  conInitBallotBox_payer ctx progId
-  conInitBallotBox_proposal ctx progId
+  let a4 ← onAccount Acct.system_program do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    -- check InitBallotBox.system_program.program
+    chkProgram a4 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a4
+  onAccount Acct.ballot_box (conInitBallotBox_ballot_box ctx progId)
+  onAccount Acct.payer (conInitBallotBox_payer ctx progId)
+  onAccount Acct.proposal (conInitBallotBox_proposal ctx progId)
 
 /-- `InitBallotBox::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitBallotBox (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 40)
+  if !(← anchorIsClosed a0) then onAccount Acct.ballot_box (BallotBox.exit a0 (ctx + 40))
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conCastVote_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -334,22 +360,26 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- operator: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check CastVote.operator.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.operator do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check CastVote.operator.signer-type
+    chkSigner a0
+    return a0
   -- ballot_box: Account<BallotBox>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check CastVote.ballot_box.account
-  chkProgramAccount a1 progId acctBallotBox 0 true
-  BallotBox.loadAcc a1 (ctx + 16)
-  conCastVote_ballot_box ctx progId
+  let a1 ← onAccount Acct.ballot_box do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check CastVote.ballot_box.account
+    chkProgramAccount a1 progId acctBallotBox 0 true
+    BallotBox.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.ballot_box (conCastVote_ballot_box ctx progId)
 
 /-- `CastVote::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCastVote (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.ballot_box (BallotBox.exit a0 (ctx + 16))
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conRemoveVote_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -362,22 +392,26 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- operator: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check RemoveVote.operator.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.operator do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check RemoveVote.operator.signer-type
+    chkSigner a0
+    return a0
   -- ballot_box: Account<BallotBox>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check RemoveVote.ballot_box.account
-  chkProgramAccount a1 progId acctBallotBox 0 true
-  BallotBox.loadAcc a1 (ctx + 16)
-  conRemoveVote_ballot_box ctx progId
+  let a1 ← onAccount Acct.ballot_box do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check RemoveVote.ballot_box.account
+    chkProgramAccount a1 progId acctBallotBox 0 true
+    BallotBox.loadAcc a1 (ctx + 16)
+    return a1
+  onAccount Acct.ballot_box (conRemoveVote_ballot_box ctx progId)
 
 /-- `RemoveVote::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitRemoveVote (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.ballot_box (BallotBox.exit a0 (ctx + 16))
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conSetTieBreaker_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -401,29 +435,35 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- tie_breaker_admin: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check SetTieBreaker.tie_breaker_admin.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.tie_breaker_admin do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check SetTieBreaker.tie_breaker_admin.signer-type
+    chkSigner a0
+    return a0
   -- ballot_box: Account<BallotBox>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check SetTieBreaker.ballot_box.account
-  chkProgramAccount a1 progId acctBallotBox 0 true
-  BallotBox.loadAcc a1 (ctx + 24)
+  let a1 ← onAccount Acct.ballot_box do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check SetTieBreaker.ballot_box.account
+    chkProgramAccount a1 progId acctBallotBox 0 true
+    BallotBox.loadAcc a1 (ctx + 24)
+    return a1
   -- program_config: Account<ProgramConfig>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check SetTieBreaker.program_config.account
-  chkProgramAccount a2 progId acctProgramConfig 0 true
-  ProgramConfig.loadAcc a2 (ctx + 176)
-  conSetTieBreaker_ballot_box ctx progId
-  conSetTieBreaker_program_config ctx progId
+  let a2 ← onAccount Acct.program_config do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check SetTieBreaker.program_config.account
+    chkProgramAccount a2 progId acctProgramConfig 0 true
+    ProgramConfig.loadAcc a2 (ctx + 176)
+    return a2
+  onAccount Acct.ballot_box (conSetTieBreaker_ballot_box ctx progId)
+  onAccount Acct.program_config (conSetTieBreaker_program_config ctx progId)
 
 /-- `SetTieBreaker::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitSetTieBreaker (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.ballot_box (BallotBox.exit a0 (ctx + 24))
 
 /-- `ballot_box`: its constraints, in codegen order. -/
 @[noinline] def conResetBallotBox_ballot_box (ctx progId : Ptr) : SolanaM Unit := do
@@ -442,29 +482,35 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- tie_breaker_admin: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check ResetBallotBox.tie_breaker_admin.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.tie_breaker_admin do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check ResetBallotBox.tie_breaker_admin.signer-type
+    chkSigner a0
+    return a0
   -- ballot_box: Account<BallotBox>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check ResetBallotBox.ballot_box.account
-  chkProgramAccount a1 progId acctBallotBox 0 true
-  BallotBox.loadAcc a1 (ctx + 24)
+  let a1 ← onAccount Acct.ballot_box do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check ResetBallotBox.ballot_box.account
+    chkProgramAccount a1 progId acctBallotBox 0 true
+    BallotBox.loadAcc a1 (ctx + 24)
+    return a1
   -- program_config: Account<ProgramConfig>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check ResetBallotBox.program_config.account
-  chkProgramAccount a2 progId acctProgramConfig 0 true
-  ProgramConfig.loadAcc a2 (ctx + 176)
-  conResetBallotBox_ballot_box ctx progId
-  conResetBallotBox_program_config ctx progId
+  let a2 ← onAccount Acct.program_config do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check ResetBallotBox.program_config.account
+    chkProgramAccount a2 progId acctProgramConfig 0 true
+    ProgramConfig.loadAcc a2 (ctx + 176)
+    return a2
+  onAccount Acct.ballot_box (conResetBallotBox_ballot_box ctx progId)
+  onAccount Acct.program_config (conResetBallotBox_program_config ctx progId)
 
 /-- `ResetBallotBox::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitResetBallotBox (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then BallotBox.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.ballot_box (BallotBox.exit a0 (ctx + 24))
 
 /-- `consensus_result`: its constraints, in codegen order. -/
 @[noinline] def conFinalizeBallot_consensus_result (ctx progId : Ptr) : SolanaM Unit := do
@@ -482,14 +528,14 @@ namespace Gen.NcnSnapshot
   let bump ← findPda sd 2 progId (sd + 48)
   storeU64 ctx 216 bump.toUInt64
   -- check FinalizeBallot.consensus_result.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 48)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 48) (aerr AErr.constraintSeeds)
   storeU8 (sd + 88) 0 bump
   seedAt sd 2 (sd + 88) 1
   let signer ← stackAlloc 16
   signerAt signer sd 3
   let space := (8 + 73)
   -- check FinalizeBallot.consensus_result.init
-  anchorInitAccount a3 a0 a2 space progId signer
+  unnamed (anchorInitAccount a3 a0 a2 space progId signer)
   chkProgramAccount a2 progId acctConsensusResult 0 false
   ConsensusResult.loadAcc a2 (ctx + 184)
   -- check FinalizeBallot.consensus_result.mut
@@ -508,31 +554,37 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- payer: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check FinalizeBallot.payer.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.payer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check FinalizeBallot.payer.signer-type
+    chkSigner a0
+    return a0
   -- ballot_box: Account<BallotBox>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check FinalizeBallot.ballot_box.account
-  chkProgramAccount a1 progId acctBallotBox 0 true
-  BallotBox.loadAcc a1 (ctx + 32)
+  let a1 ← onAccount Acct.ballot_box do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check FinalizeBallot.ballot_box.account
+    chkProgramAccount a1 progId acctBallotBox 0 true
+    BallotBox.loadAcc a1 (ctx + 32)
+    return a1
   -- consensus_result: Account<ConsensusResult>
   let a2 ← nextAcc w
   storeU64 ctx 16 a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check FinalizeBallot.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conFinalizeBallot_consensus_result ctx progId
-  conFinalizeBallot_payer ctx progId
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check FinalizeBallot.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
+  onAccount Acct.consensus_result (conFinalizeBallot_consensus_result ctx progId)
+  onAccount Acct.payer (conFinalizeBallot_payer ctx progId)
 
 /-- `FinalizeBallot::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitFinalizeBallot (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 16
-  if !(← anchorIsClosed a0) then ConsensusResult.exit a0 (ctx + 184)
+  if !(← anchorIsClosed a0) then onAccount Acct.consensus_result (ConsensusResult.exit a0 (ctx + 184))
 
 /-- `merkle_proof`: its constraints, in codegen order. -/
 @[noinline] def conInitMetaMerkleProof_merkle_proof (ctx progId : Ptr) : SolanaM Unit := do
@@ -550,14 +602,14 @@ namespace Gen.NcnSnapshot
   let bump ← findPda sd 3 progId (sd + 64)
   storeU64 ctx 208 bump.toUInt64
   -- check InitMetaMerkleProof.merkle_proof.init-seeds
-  requireA (← pubkeyEq (AccountView.keyPtr a1) (sd + 64)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a1) (sd + 64) (aerr AErr.constraintSeeds)
   storeU8 (sd + 104) 0 bump
   seedAt sd 3 (sd + 104) 1
   let signer ← stackAlloc 16
   signerAt signer sd 4
   let space := (8 + (((72 + 104) + 4) + (32 * (← loadU64 ctx 184))))
   -- check InitMetaMerkleProof.merkle_proof.init
-  anchorInitAccount a3 a0 a1 space progId signer
+  unnamed (anchorInitAccount a3 a0 a1 space progId signer)
   chkProgramAccount a1 progId acctMetaMerkleProof 0 false
   MetaMerkleProof.loadAcc a1 (ctx + 32)
   -- check InitMetaMerkleProof.merkle_proof.mut
@@ -589,31 +641,37 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- payer: Signer
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check InitMetaMerkleProof.payer.signer-type
-  chkSigner a0
+  let a0 ← onAccount Acct.payer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check InitMetaMerkleProof.payer.signer-type
+    chkSigner a0
+    return a0
   -- merkle_proof: Account<MetaMerkleProof>
   let a1 ← nextAcc w
   storeU64 ctx 8 a1
   -- consensus_result: Account<ConsensusResult>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check InitMetaMerkleProof.consensus_result.account
-  chkProgramAccount a2 progId acctConsensusResult 0 true
-  ConsensusResult.loadAcc a2 (ctx + 112)
+  let a2 ← onAccount Acct.consensus_result do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check InitMetaMerkleProof.consensus_result.account
+    chkProgramAccount a2 progId acctConsensusResult 0 true
+    ConsensusResult.loadAcc a2 (ctx + 112)
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check InitMetaMerkleProof.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conInitMetaMerkleProof_merkle_proof ctx progId
-  conInitMetaMerkleProof_payer ctx progId
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check InitMetaMerkleProof.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
+  onAccount Acct.merkle_proof (conInitMetaMerkleProof_merkle_proof ctx progId)
+  onAccount Acct.payer (conInitMetaMerkleProof_payer ctx progId)
 
 /-- `InitMetaMerkleProof::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitInitMetaMerkleProof (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 8
-  if !(← anchorIsClosed a0) then MetaMerkleProof.exit a0 (ctx + 32)
+  if !(← anchorIsClosed a0) then onAccount Acct.merkle_proof (MetaMerkleProof.exit a0 (ctx + 32))
 
 /-- `payer`: its constraints, in codegen order. -/
 @[noinline] def conCloseMetaMerkleProof_payer (ctx progId : Ptr) : SolanaM Unit := do
@@ -637,25 +695,31 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- payer: UncheckedAccount
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
+  let a0 ← onAccount Acct.payer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    return a0
   -- meta_merkle_proof: Account<MetaMerkleProof>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check CloseMetaMerkleProof.meta_merkle_proof.account
-  chkProgramAccount a1 progId acctMetaMerkleProof 0 true
-  MetaMerkleProof.loadAcc a1 (ctx + 24)
+  let a1 ← onAccount Acct.meta_merkle_proof do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check CloseMetaMerkleProof.meta_merkle_proof.account
+    chkProgramAccount a1 progId acctMetaMerkleProof 0 true
+    MetaMerkleProof.loadAcc a1 (ctx + 24)
+    return a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check CloseMetaMerkleProof.system_program.program
-  chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conCloseMetaMerkleProof_payer ctx progId
-  conCloseMetaMerkleProof_meta_merkle_proof ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check CloseMetaMerkleProof.system_program.program
+    chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a2
+  onAccount Acct.payer (conCloseMetaMerkleProof_payer ctx progId)
+  onAccount Acct.meta_merkle_proof (conCloseMetaMerkleProof_meta_merkle_proof ctx progId)
 
 /-- `CloseMetaMerkleProof::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitCloseMetaMerkleProof (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 0)
+  onAccount Acct.meta_merkle_proof (anchorClosePanic (← loadU64 ctx 8) (← loadU64 ctx 0))
 
 /-- `meta_merkle_proof`: its constraints, in codegen order. -/
 @[noinline] def conVerifyMerkleProof_meta_merkle_proof (ctx progId : Ptr) : SolanaM Unit := do
@@ -687,18 +751,22 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- meta_merkle_proof: Account<MetaMerkleProof>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check VerifyMerkleProof.meta_merkle_proof.account
-  chkProgramAccount a0 progId acctMetaMerkleProof 0 true
-  MetaMerkleProof.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.meta_merkle_proof do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check VerifyMerkleProof.meta_merkle_proof.account
+    chkProgramAccount a0 progId acctMetaMerkleProof 0 true
+    MetaMerkleProof.loadAcc a0 (ctx + 16)
+    return a0
   -- consensus_result: Account<ConsensusResult>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check VerifyMerkleProof.consensus_result.account
-  chkProgramAccount a1 progId acctConsensusResult 0 true
-  ConsensusResult.loadAcc a1 (ctx + 96)
-  conVerifyMerkleProof_meta_merkle_proof ctx progId
+  let a1 ← onAccount Acct.consensus_result do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check VerifyMerkleProof.consensus_result.account
+    chkProgramAccount a1 progId acctConsensusResult 0 true
+    ConsensusResult.loadAcc a1 (ctx + 96)
+    return a1
+  onAccount Acct.meta_merkle_proof (conVerifyMerkleProof_meta_merkle_proof ctx progId)
 
 /-- `VerifyMerkleProof::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitVerifyMerkleProof (ctx : Ptr) : SolanaM Unit := do
@@ -723,7 +791,7 @@ namespace Gen.NcnSnapshot
   let sd ← stackAlloc 64
   let bump ← findPda sd 0 progId (sd + 16)
   storeU64 ctx 48 bump.toUInt64
-  requireA (← pubkeyEq (AccountView.keyPtr a2) (sd + 16)) AErr.constraintSeeds
+  requireSameKey (AccountView.keyPtr a2) (sd + 16) (aerr AErr.constraintSeeds)
 
 /-- `program`: its constraints, in codegen order. -/
 @[noinline] def conIdlCreateAccount_program (ctx progId : Ptr) : SolanaM Unit := do
@@ -740,26 +808,36 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- from: AccountInfo
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
+  let a0 ← onAccount Acct.from do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    return a0
   -- to: AccountInfo
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
+  let a1 ← onAccount Acct.to do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    return a1
   -- base: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
+  let a2 ← onAccount Acct.base do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
   -- system_program: Program<System>
-  let a3 ← nextAcc w
-  storeU64 ctx 24 a3
-  -- check IdlCreateAccount.system_program.program
-  chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+  let a3 ← onAccount Acct.system_program do
+    let a3 ← nextAcc w
+    storeU64 ctx 24 a3
+    -- check IdlCreateAccount.system_program.program
+    chkProgram a3 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a3
   -- program: AccountInfo
-  let a4 ← nextAcc w
-  storeU64 ctx 32 a4
-  conIdlCreateAccount_from ctx progId
-  conIdlCreateAccount_to ctx progId
-  conIdlCreateAccount_base ctx progId
-  conIdlCreateAccount_program ctx progId
+  let a4 ← onAccount Acct.program do
+    let a4 ← nextAcc w
+    storeU64 ctx 32 a4
+    return a4
+  onAccount Acct.from (conIdlCreateAccount_from ctx progId)
+  onAccount Acct.to (conIdlCreateAccount_to ctx progId)
+  onAccount Acct.base (conIdlCreateAccount_base ctx progId)
+  onAccount Acct.program (conIdlCreateAccount_program ctx progId)
 
 /-- `IdlCreateAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateAccount (ctx : Ptr) : SolanaM Unit := do
@@ -796,17 +874,19 @@ namespace Gen.NcnSnapshot
   let a0 ← nextAcc w
   storeU64 ctx 0 a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlCreateBuffer.authority.signer-type
-  chkSigner a1
-  conIdlCreateBuffer_buffer ctx progId
-  conIdlCreateBuffer_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlCreateBuffer.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.buffer (conIdlCreateBuffer_buffer ctx progId)
+  onAccount Acct.authority (conIdlCreateBuffer_authority ctx progId)
 
 /-- `IdlCreateBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCreateBuffer (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.buffer (IdlAccount.exit a0 (ctx + 16))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlWrite_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -841,23 +921,27 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlWrite.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlWrite.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 16)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlWrite.authority.signer-type
-  chkSigner a1
-  conIdlWrite_idl ctx progId
-  conIdlWrite_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlWrite.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.idl (conIdlWrite_idl ctx progId)
+  onAccount Acct.authority (conIdlWrite_authority ctx progId)
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlWrite (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 16))
 
 /-- `buffer`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetBuffer_buffer (ctx progId : Ptr) : SolanaM Unit := do
@@ -892,32 +976,38 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- buffer: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlSetBuffer.buffer.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.buffer do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlSetBuffer.buffer.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- idl: Account<IdlAccount>
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlSetBuffer.idl.account
-  chkProgramAccount a1 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a1 (ctx + 40)
+  let a1 ← onAccount Acct.idl do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlSetBuffer.idl.account
+    chkProgramAccount a1 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a1 (ctx + 40)
+    return a1
   -- authority: Signer
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check IdlSetBuffer.authority.signer-type
-  chkSigner a2
-  conIdlSetBuffer_buffer ctx progId
-  conIdlSetBuffer_idl ctx progId
-  conIdlSetBuffer_authority ctx progId
+  let a2 ← onAccount Acct.authority do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check IdlSetBuffer.authority.signer-type
+    chkSigner a2
+    return a2
+  onAccount Acct.buffer (conIdlSetBuffer_buffer ctx progId)
+  onAccount Acct.idl (conIdlSetBuffer_idl ctx progId)
+  onAccount Acct.authority (conIdlSetBuffer_authority ctx progId)
 
 /-- `IdlSetBuffer::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetBuffer (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.buffer (IdlAccount.exit a0 (ctx + 24))
   let a2 ← loadU64 ctx 8
-  if !(← anchorIsClosed a2) then IdlAccount.exit a2 (ctx + 40)
+  if !(← anchorIsClosed a2) then onAccount Acct.idl (IdlAccount.exit a2 (ctx + 40))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlSetAuthority_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -948,23 +1038,27 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlSetAuthority.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 16)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlSetAuthority.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 16)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlSetAuthority.authority.signer-type
-  chkSigner a1
-  conIdlSetAuthority_idl ctx progId
-  conIdlSetAuthority_authority ctx progId
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlSetAuthority.authority.signer-type
+    chkSigner a1
+    return a1
+  onAccount Acct.idl (conIdlSetAuthority_idl ctx progId)
+  onAccount Acct.authority (conIdlSetAuthority_authority ctx progId)
 
 /-- `IdlAccounts::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlSetAuthority (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 16)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 16))
 
 /-- `account`: its constraints, in codegen order. -/
 @[noinline] def conIdlCloseAccount_account (ctx progId : Ptr) : SolanaM Unit := do
@@ -1000,26 +1094,32 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- account: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlCloseAccount.account.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.account do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlCloseAccount.account.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlCloseAccount.authority.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlCloseAccount.authority.signer-type
+    chkSigner a1
+    return a1
   -- sol_destination: AccountInfo
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  conIdlCloseAccount_account ctx progId
-  conIdlCloseAccount_authority ctx progId
-  conIdlCloseAccount_sol_destination ctx progId
+  let a2 ← onAccount Acct.sol_destination do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    return a2
+  onAccount Acct.account (conIdlCloseAccount_account ctx progId)
+  onAccount Acct.authority (conIdlCloseAccount_authority ctx progId)
+  onAccount Acct.sol_destination (conIdlCloseAccount_sol_destination ctx progId)
 
 /-- `IdlCloseAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlCloseAccount (ctx : Ptr) : SolanaM Unit := do
-  anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16)
+  onAccount Acct.account (anchorClosePanic (← loadU64 ctx 0) (← loadU64 ctx 16))
 
 /-- `idl`: its constraints, in codegen order. -/
 @[noinline] def conIdlResizeAccount_idl (ctx progId : Ptr) : SolanaM Unit := do
@@ -1052,27 +1152,33 @@ namespace Gen.NcnSnapshot
   let w := heapWalker
   walkInitCap w input walkCap
   -- idl: Account<IdlAccount>
-  let a0 ← nextAcc w
-  storeU64 ctx 0 a0
-  -- check IdlResizeAccount.idl.account
-  chkProgramAccount a0 progId acctIdlAccount 0 true
-  IdlAccount.loadAcc a0 (ctx + 24)
+  let a0 ← onAccount Acct.idl do
+    let a0 ← nextAcc w
+    storeU64 ctx 0 a0
+    -- check IdlResizeAccount.idl.account
+    chkProgramAccount a0 progId acctIdlAccount 0 true
+    IdlAccount.loadAcc a0 (ctx + 24)
+    return a0
   -- authority: Signer
-  let a1 ← nextAcc w
-  storeU64 ctx 8 a1
-  -- check IdlResizeAccount.authority.signer-type
-  chkSigner a1
+  let a1 ← onAccount Acct.authority do
+    let a1 ← nextAcc w
+    storeU64 ctx 8 a1
+    -- check IdlResizeAccount.authority.signer-type
+    chkSigner a1
+    return a1
   -- system_program: Program<System>
-  let a2 ← nextAcc w
-  storeU64 ctx 16 a2
-  -- check IdlResizeAccount.system_program.program
-  chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
-  conIdlResizeAccount_idl ctx progId
-  conIdlResizeAccount_authority ctx progId
+  let a2 ← onAccount Acct.system_program do
+    let a2 ← nextAcc w
+    storeU64 ctx 16 a2
+    -- check IdlResizeAccount.system_program.program
+    chkProgram a2 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000
+    return a2
+  onAccount Acct.idl (conIdlResizeAccount_idl ctx progId)
+  onAccount Acct.authority (conIdlResizeAccount_authority ctx progId)
 
 /-- `IdlResizeAccount::exit`: serialize every mutable account record, in field order. -/
 @[noinline] def exitIdlResizeAccount (ctx : Ptr) : SolanaM Unit := do
   let a0 ← loadU64 ctx 0
-  if !(← anchorIsClosed a0) then IdlAccount.exit a0 (ctx + 24)
+  if !(← anchorIsClosed a0) then onAccount Acct.idl (IdlAccount.exit a0 (ctx + 24))
 
 end Gen.NcnSnapshot

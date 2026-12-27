@@ -279,6 +279,8 @@ def quirks_of(anchor):
         q["event_seeds"] = True
     if anchor.startswith("1."):
         v = version_key(anchor)
+        # `token::…` name the account and show the keys (read in 1.2.2, not in 1.1.2)
+        q["token_named"] = v >= (1, 2, 0)
         if v < (1, 2, 2):
             # `init` of a pre-funded account: `Transfer` + `Allocate` + `Assign`, as 0.32
             # (`CreateAccountAllowPrefund` came in 1.2.2); the token and mint `init` likewise
@@ -305,13 +307,13 @@ TOKEN_2022 = {"0.27": "spl-token-2022 0.5.0", "0.28": "spl-token-2022 0.6.1", "0
               "0.31": "spl-token-2022 6.0.0", "0.32": "spl-token-2022 8.0.1", "1": "spl-token-2022-interface 2.1.0"}
 
 
-def token_2022_of(model):
-    """The version of Token-2022's crate that sizes a new token account, as `tokAccountSpace` takes it."""
+def token_2022_of(model, sizes=True):
+    """The version of Token-2022's crate, as `tokAccountSpace` takes it. `sizes`: for the size of a new token account."""
     anchor = anchor_of(model)
     of = model.get("token_2022") or TOKEN_2022["1" if anchor.startswith("1.") else ".".join(anchor.split(".")[:2])]
     m = re.fullmatch(r"spl-token-2022(-interface)? (\d+)\.(\d+)\.\d+", of)
     v = m and 100 * int(m[2]) + int(m[3])
-    if not m or not (100 <= v < 500 if m[1] else 5 <= v < 1000):  # the versions whose rules were read
+    if not m or sizes and not (100 <= v < 500 if m[1] else 5 <= v < 1000):  # the versions whose rules were read
         raise Unsupported(f"init of a token account with {of}")
     return v + (1000 if m[1] else 0)
 
@@ -687,8 +689,11 @@ class Parser:
     """`a.b`, `a.f()`, `T::C`, literals, `&x`, `[x]`, `x[..]`, `x as T`, arithmetic, comparisons, `&&`/`||`/`!`,
     `if`, `match`, `matches!`, closures, and the blocks the model keeps (`known::followed`)."""
 
-    def __init__(self, s):
+    def __init__(self, s, throws=()):
+        """`throws`: where each `require!`, `err!` and `error!` of `s` is, in their order."""
         self.t, self.i, self.src = tokenize(s), 0, s
+        macros = [i for i, t in enumerate(self.t[:-1]) if self.t[i + 1] == "!" and re.fullmatch(r"require\w*|err|error", t)]
+        self.throws = dict(zip(macros, throws)) if len(throws) == len(macros) else {}
 
     def peek(self, k=0):
         return self.t[self.i + k] if self.i + k < len(self.t) else None
@@ -778,9 +783,10 @@ class Parser:
                 depth += {"(": 1, ")": -1}.get(self.take(), 0)
             return ("panic",)
         if self.peek() == "!" and self.peek(1) == "(" and t in ("matches", "err", "error"):
+            at = self.throws.get(self.i - 1)
             self.take()
             self.take("(")
-            e = self.expr()
+            e = self.expr() if t == "matches" else ("error", self.expr(), at)
             if t == "matches":
                 self.take(",")
                 e = ("match", e, [(*self.pattern_if(), ("path", ["true"])), (("wild",), None, ("path", ["false"]))])
@@ -849,7 +855,7 @@ class Parser:
         return join, self.block()
 
     def block(self):
-        """What is left of a block: ("let", names, type, value, rest), ("require", macro, arguments, rest),
+        """What is left of a block: ("let", names, type, value, rest), ("require", macro, arguments, rest, origin),
         ("return", value), or its value."""
         t, at = self.peek(), self.i
         if t == "let" and self.peek(1) == "mut":
@@ -889,7 +895,7 @@ class Parser:
             self.i += 2
             args = self.args()
             self.take(";")
-            return ("require", t, args, self.block())
+            return ("require", t, args, self.block(), self.throws.get(at))
         if t == "return":
             self.take()
             e = self.expr()
@@ -1670,6 +1676,62 @@ class Gen:
         self.validation_codes.add(codes[0])
         return f"(aerr {codes[0]})"
 
+    # Where an error comes from, for the line Anchor logs (`Sol2Lean.Errors`). 0.14 logs its message alone.
+    def named(self, name, lines):
+        """These lines, whose errors are of the account `name` (`.with_account_name`)."""
+        lines, name = [lines] if isinstance(lines, str) else lines, name.split(".")[-1]
+        if self.prof_name == "0.14" or not lines:
+            return [f"  {x.strip()}" for x in lines] if len(lines) == 1 else lines
+        if len(lines) == 1:
+            return [f"  onAccount Acct.{name} ({lines[0].strip()})"]
+        return [f"  onAccount Acct.{name} do", *("  " + x for x in lines)]
+
+    def unnamed(self, call):
+        """This call, whose errors name no account (`.into()`, `?`)."""
+        return call if self.prof_name == "0.14" else f"unnamed ({call})"
+
+    def thrown(self, origin, call):
+        """This call, whose errors `error!` makes in the code of a macro: at the macro's line."""
+        src = origin and self.sources().get(origin["file"])
+        return f"onSource Src.{src} {origin['line']} ({call})" if src else self.unnamed(call)
+
+    def sources(self):
+        """{file: its name in `Src`}: the source files where an error may be made (`errAt` counts 128 of them)."""
+        out, files = {}, self.m.get("files") or ()
+        if len(files) > 128:
+            self.note(f"{len(files)} source files: `Src` holds the first 128, an error made in another is logged without its line")
+        for f in files[:128]:
+            name = re.sub(r"\W", "_", re.sub(r"(/mod)?\.rs$", "", f.split("src/", 1)[-1]))
+            while name in out.values():
+                name += "_"
+            out[f] = name
+        return out
+
+    def note(self, text):
+        """Something that whoever ports the program should know."""
+        if text not in self.notes:
+            self.notes.append(text)
+
+    def account_names(self):
+        """The accounts' names, as the errors tell them: those of a struct in another are not told apart."""
+        def of(scope):
+            return [x for f in scope["fields"] for x in [f["name"], *(of(scope["within"][f["name"]]) if f["name"] in scope["within"] else [])]]
+        names = [x for ix in self.m["instructions"] for x in of(self.scope(ix["accounts"]))]
+        return list(dict.fromkeys(names + (["event_authority"] if self.event_cpi else [])))
+
+    def error_texts(self):
+        """(number, name, message) of the program's errors, and of Anchor's that this version words otherwise."""
+        text = lambda c: c["name"] if c["msg"] is None else c["msg"].replace("{{", "{").replace("}}", "}")
+        out = [(c["code"], c["name"], text(c)) for e in self.errors() for c in e["codes"]]
+        for n in {c for c, *_ in out}:
+            if len({x for x in out if x[0] == n}) > 1:
+                self.note(f"error {n} has several names ({', '.join(dict.fromkeys(x[1] for x in out if x[0] == n))}): the log says the first")
+        if version_key(self.anchor) < (0, 31):
+            out += [(100, "InstructionMissing", "8 byte instruction identifier not provided"),
+                    (3001, "AccountDiscriminatorNotFound", "No 8 byte discriminator was found on the account"),
+                    (3002, "AccountDiscriminatorMismatch", "8 byte discriminator did not match what was expected")]
+        return out
+
     def errors(self):
         """The program's `#[error_code]` enums."""
         return [e for e in [self.m.get("errors"), *(self.m.get("more_errors") or [])] if e]
@@ -1772,6 +1834,17 @@ class Gen:
             for e in self.m.get("more_errors") or []:  # `ErrB::Small` → `errErrB_Small`
                 for c in e["codes"]:
                     L.append(f"abbrev err{e['name']}_{c['name']} : UInt32 := {c['code']}")
+        lean = lambda s: json.dumps(s, ensure_ascii=False)
+        if self.prof_name != "0.14":  # which logs numbers alone
+            L += ["", "/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/", "",
+                  "/-- The program's errors: number, name, message. -/",
+                  "def errorTexts : List (UInt32 × String × String) := [",
+                  ",\n".join(f"  ({n}, {lean(name)}, {lean(msg)})" for n, name, msg in self.error_texts()) + "]"]
+            for what, ns, table, doc in ((self.account_names(), "Acct", "accountNames", "The accounts' names"),
+                                         (self.sources(), "Src", "sourceFiles", "The source files, for `errAt`")):
+                names = list(what.values()) if isinstance(what, dict) else what
+                L += ["", f"/-- {doc}. -/", f"def {table} : List String := [", ",\n".join(f"  {lean(x)}" for x in what) + "]",
+                      *(f"abbrev {ns}.{x} : UInt64 := {i}" for i, x in enumerate(names))]
         L += ["", "/-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/", "",
               "abbrev walkCap : UInt64 := 256",
               "abbrev heapWalker : Ptr := heapBase",
@@ -2014,7 +2087,7 @@ class Gen:
                 f"/-- `Account::<{name}>::try_from` (`checked`) or `try_from_unchecked`, up to the body. -/",
                 f"@[noinline] def {name}.chkAcc (acc : AccountView) (progId : Ptr) (checked : Bool) : SolanaM Unit := do",
                 "  chkInitialized acc",
-                f"  requireA (← pubkeyEq (AccountView.ownerPtr acc) progId) {self.err('accountOwnedByWrongProgram')}",
+                f"  requireSameKey (AccountView.ownerPtr acc) progId (aerr {self.err('accountOwnedByWrongProgram')})",
                 "  let len ← AccountView.dataLen acc",
                 "  if checked then",
                 f"    requireA (len >= {n}) {self.err('accountDiscriminatorNotFound')}",
@@ -2458,10 +2531,14 @@ class Gen:
             op = {"require": None, "require_keys_eq": "==", "require_eq": "==", "require_keys_neq": "!=", "require_neq": "!=", "require_gt": ">", "require_gte": ">="}.get(e[1], "")
             if op == "" or len(e[2]) != (2 if op is None else 3):
                 raise Unsupported(f"{e[1]}! of {len(e[2])} arguments")
-            c, kd = self.lower(e[2][0] if op is None else ("bin", op, *e[2][:2]), calm, pre, "bool")
-            if kd != "bool":
-                raise Unsupported(f"{e[1]}! on {kd}")
-            pre.append(f"  SolanaM.require {c} {self.error_of(e[2][-1])}")
+            fail = self.error_of(("error", e[2][-1], e[4]))
+            if op is None:
+                c, kd = self.lower(e[2][0], calm, pre, "bool")
+                if kd != "bool":
+                    raise Unsupported(f"require! on {kd}")
+                pre.append(f"  SolanaM.require {c} {fail}")
+            else:
+                self.require_two(e[1], op, *e[2][:2], fail, calm, pre)
             return self.lower(e[3], env, pre, want)
         if k == "panic":
             pre.append("  rustPanic")
@@ -2798,7 +2875,7 @@ class Gen:
                 x, kd = self.lower(base, env, pre)
                 if kd == "acct":
                     v = fresh("pda", pre)
-                    pre += [f"  let {v} ← stackAlloc 16", f"  programDataAddress {x} {v}"]
+                    pre += [f"  let {v} ← stackAlloc 16", f"  {self.unnamed(f'programDataAddress {x} {v}')}"]
                     return (v, "0", ("pubkey",)), "opt"
             if meth == "len" and base[0] == "path" and base[1][-1:] == ["DISCRIMINATOR"] and self.T.defs.get("::".join(base[1][-2:-1]), {}).get("attr") in ("account", "event"):
                 t = self.T.defs[base[1][-2]]
@@ -3099,12 +3176,41 @@ class Gen:
         return x
 
     def error_of(self, e):
-        """The error `e` makes: `MyError::X`, `MyError::X.into()`, `error!(MyError::X)`."""
-        while e[0] == "call" and e[2] == "into" and not e[3]:
+        """The error `e` makes: `MyError::X`, `MyError::X.into()`, `error!(MyError::X)`, which tells its line."""
+        made, src = False, None
+        while e[0] == "error" or e[0] == "call" and e[2] == "into" and not e[3]:
+            if e[0] == "error" and not made:
+                made, src = True, e[2] and (self.sources().get(e[2][0]), e[2][1])
             e = e[1]
         if e[0] != "path":
             raise Unsupported(f"error {e}")
-        return self.user_err("::".join(e[1]))
+        fail = self.user_err("::".join(e[1]))
+        if src and src[0] and self.prof_name != "0.14":
+            return fail.replace("(aerr ", "(errAt ").replace(")", f" Src.{src[0]} {src[1]})")
+        if made and self.prof_name != "0.14":
+            self.note(f"the line of an `error!` or `require!` that makes {e[1][-1]} is not known: the port logs it without")
+        return fail.replace("(aerr ", "(bareErr ")
+
+    def require_two(self, macro, op, a, b, fail, env, pre):
+        """`require_eq!(a, b, …)` and the like, whose error holds the two values."""
+        sides = []
+        for x in (a, b):
+            v, kd = self.lower(x, env, pre)
+            sides.append(("lowered", self.once(v, kd, pre), kd))
+        c, kd = self.lower(("bin", op, *sides), env, pre, "bool")
+        if kd != "bool":
+            raise Unsupported(f"{macro}! on {kd}")
+        (_, a, ka), (_, b, kb) = sides
+        if self.prof_name != "0.14" and {ka, kb} <= {"key", "acct"}:
+            a, b = (f"(AccountView.keyPtr {x})" if k == "acct" else x for x, k in ((a, ka), (b, kb)))
+            pre.append(f"  if !{c} then failKeys {a} {b} {fail}")
+        elif self.prof_name != "0.14" and ka == kb == "u64":
+            signed = "I64" if {getattr(a, "ty", None), getattr(b, "ty", None)} & {*SIGNED} else ""
+            pre.append(f"  requireValues{signed} {c} {a} {b} {fail}")
+        else:
+            if self.prof_name != "0.14":
+                self.note(f"the values that a `{macro}!` compares ({ka}, {kb}) are not logged")
+            pre.append(f"  SolanaM.require {c} {fail}")
 
     def match(self, e, arms, env, pre, want):
         """`match e { … }`: `arms` as (pattern, guard, value). The last one has no test: a `match` leaves nothing out."""
@@ -3549,7 +3655,7 @@ class Gen:
             raise Unsupported(f"a call with {len(args)} arguments of a function of ({', '.join(f['params'])})")
         if env.get("depth", 0) > 8:
             raise Unsupported("functions that call each other too deep")
-        body = Parser(re.sub(r"\bSelf\b", of, f["body"]) if of else f["body"]).parse(body=True)
+        body = Parser(re.sub(r"\bSelf\b", of, f["body"]) if of else f["body"], [(x["file"], x["line"]) for x in f.get("throws") or ()]).parse(body=True)
         body = sizes(body, {p: of for p, ty in zip(f["params"], f.get("types") or []) if (of := slice_of(ty))})
         if hidden := (free(body) - {*f["params"], "self"}) & {*env["accounts"], *env["args"]}:
             raise Unsupported(f"a function that reads {', '.join(sorted(hidden))}, a name the accounts have too")
@@ -3745,7 +3851,7 @@ class Gen:
         if e[0] == "call" and e[2] == "unwrap":
             x, fail = e[1], lambda a: f"  if {a} == 0 then rustPanic"
         elif e[0] == "try" and e[1][0] == "call" and e[1][2] == "ok_or" and len(e[1][3]) == 1 and e[1][3][0][0] == "path":
-            x, fail = e[1][1], lambda a: f"  SolanaM.require ({a} != 0) {self.user_err('::'.join(e[1][3][0][1]))}"
+            x, fail = e[1][1], lambda a: f"  SolanaM.require ({a} != 0) {self.error_of(e[1][3][0])}"
         while x and x[0] == "call" and x[2] == "as_ref":
             x = x[1]
         if x and x[0] == "path" and len(x[1]) == 1 and x[1][0] in env["optional"]:
@@ -3808,7 +3914,7 @@ class Gen:
             if not env.get("exits", True):
                 raise Unsupported("`?` in a function called without `?`")
             at = fresh("at", pre)
-            pre.append(f"  let {at} ← {f['inner']}.{'load' if e[1][2] == 'load' else 'loadMut'} {env['accounts'][f['name']]}")
+            pre.append(f"  let {at} ← unnamed ({f['inner']}.{'load' if e[1][2] == 'load' else 'loadMut'} {env['accounts'][f['name']]})")
             return at, f["inner"]
         if e[0] == "un" and e[1] in "&*":
             return self.in_memory(e[2], env, pre)
@@ -4045,7 +4151,7 @@ class Gen:
             fn = {"Mint": "chkIfaceMint", "TokenAccount": "chkIfaceTokenAccount"}.get(inner)
             if not fn:
                 raise Unsupported(f"InterfaceAccount<{inner}>")
-            out += self.check(ixn, name, "interface-account", "accountOwnedByWrongProgram/DidNotDeserialize", f"  {fn} {a}")
+            out += self.check(ixn, name, "interface-account", "accountOwnedByWrongProgram/DidNotDeserialize", f"  {fn} {a} {self.unpack_version()}")
         elif k == "Program":
             given = (self.m.get("programs") or {}).get(inner)
             pk = None if given else KNOWN_PROGRAMS.get(inner)
@@ -4093,7 +4199,7 @@ class Gen:
         names = [n for n in dict.fromkeys((e or "").strip() for e in exprs) if n in env["optional"]]
         env["optional"].difference_update(names)
         return self.check(ixn, f["name"], "present", "constraintAccountIsNone", [
-            f"  requireA ({env['accounts'][n]} != 0) {self.err('constraintAccountIsNone')}" for n in names]) if names else []
+            x for n in names for x in self.named(n, f"requireA ({env['accounts'][n]} != 0) {self.err('constraintAccountIsNone')}")]) if names else []
 
     def constraint(self, ixn, f, c, a, env):
         """The lines of one constraint. In its own constraints, an optional account is there (`if let
@@ -4110,13 +4216,13 @@ class Gen:
         """The key at `ptr` is a constant, or one the accounts hold (`address = config.game_verifier`)."""
         pre = []
         try:
-            test = f"(← keyIs ({ptr}) {' '.join(hx(x) for x in self.key_const(expr))})"
+            test = f"requireKeyConst ({ptr}) {' '.join(hx(x) for x in self.key_const(expr))}"
         except Unsupported:
             x, kd = self.lower(self.parsed(expr, env), env, pre)
             if kd != "key":
                 raise
-            test = f"(← pubkeyEq ({ptr}) {x})"
-        fail = f"SolanaM.require {test} {self.user_err(c['error'])}" if c.get("error") else f"requireA {test} {self.err(code)}"
+            test = f"requireSameKey ({ptr}) {x}"
+        fail = f"{test} {self.user_err(c['error']) if c.get('error') else f'(aerr {self.err(code)})'}"
         return self.check(ixn, name, what, code, pre + [f"  {fail}"] if pre else f"  {fail}")
 
     def constraint_lines(self, ixn, f, c, a, env):
@@ -4165,7 +4271,7 @@ class Gen:
                 raise Unsupported(f"has_one = {c['target']}, of kind {kd}")
             fail = self.user_err(c["error"]) if c.get("error") else f"(aerr {self.err('constraintHasOne')})"
             return there + self.check(ixn, name, f"has_one:{c['target']}", "custom" if c.get("error") else "constraintHasOne",
-                                      pre + [f"  SolanaM.require (← pubkeyEq {x} (AccountView.keyPtr {env['accounts'][c['target']]})) {fail}"])
+                                      pre + [f"  requireSameKey {x} (AccountView.keyPtr {env['accounts'][c['target']]}) {fail}"])
         if k == "has_one":
             rt, off = env["records"].get(name, (None, 0))
             o = next((o for fn, _, o in self.T.layout(rt)[0] if fn == c["target"]), None) if rt else None
@@ -4175,7 +4281,7 @@ class Gen:
             there = self.given(ixn, f, env, c["target"])
             if c.get("error"):  # `has_one = target @ MyError::Variant`: the same test, the program's error
                 return there + self.check(ixn, name, f"has_one:{c['target']}", "custom",
-                                  f"  SolanaM.require (← pubkeyEq (← loadU64 ctx ({off} + {o})) (AccountView.keyPtr {tgt})) {self.user_err(c['error'])}")
+                                  f"  requireSameKey (← loadU64 ctx ({off} + {o})) (AccountView.keyPtr {tgt}) {self.user_err(c['error'])}")
             return there + self.check(ixn, name, f"has_one:{c['target']}", "constraintHasOne",
                               f"  {P['has_one']} (← loadU64 ctx ({off} + {o})) {tgt}")
         if k == "raw":
@@ -4215,18 +4321,19 @@ class Gen:
         if k == "token_account":
             # anchor-syn `generate_constraint_token_account`: authority, then mint, then token program
             parts, refs = [], {}
+            shown = (lambda x: x) if self.p.get("token_named") else (lambda x: f"  {self.unnamed(x.strip())}")
             for arg, fn, err in [("authority", "chkTokenAuthority", "constraintTokenOwner"), ("mint", "chkTokenMint", "constraintTokenMint"),
                                  ("token_program", "chkTokenTokenProgram", "constraintTokenTokenProgram")]:
                 if c.get(arg):
                     pre = []
                     there = self.given(ixn, f, env, c[arg])
                     refs[arg] = self.key_ref(c[arg], env, pre)
-                    parts.append((there, pre, f"  {fn} {a} {refs[arg]}", err))
+                    parts.append((there, pre, shown(f"  {fn} {a} {refs[arg]}"), err))
             if any(there or pre for there, pre, *_ in parts):  # each after its own test
                 return [x for there, pre, line, err in parts for x in there + self.check(ixn, name, "token_account", err, [*pre, line])]
             lines = [line for _, _, line, _ in parts]
             if c.get("mint") and c.get("authority"):
-                lines[:2] = [f"  chkTokenMintAuthority {a} {refs['mint']} {refs['authority']}"]
+                lines[:2] = [shown(f"  chkTokenMintAuthority {a} {refs['mint']} {refs['authority']}")]
             what = "/".join(x for x, y in (("constraintTokenOwner", "authority"), ("constraintTokenMint", "mint"),
                                            ("constraintTokenTokenProgram", "token_program")) if c.get(y))
             if c.get("mint") and c.get("authority") and not c.get("token_program"):
@@ -4301,7 +4408,7 @@ class Gen:
             else:
                 lines += [f"  let bump ← findPda sd {n} {prog} {pda}",
                           f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
-            lines.append(f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}")
+            lines.append(f"  requireSameKey (AccountView.keyPtr {a}) {pda} (aerr {self.err('constraintSeeds')})")
             return self.check(ixn, name, "seeds", "constraintSeeds", lines)
         raise Unsupported(f"constraint {k}")
 
@@ -4333,6 +4440,8 @@ class Gen:
                        "freeze_authority": ("chkMintFreezeAuthority", "constraintMintFreezeAuthority"),
                        "token_program": ("chkMintTokenProgram", "constraintMintTokenProgram")}[arg]
             line = f"  {fn} {a} {x}" if args[arg] else f"  chkMintNoFreezeAuthority {a}"
+            if what == "mint":  # `init_if_needed` names the account, not `mint::…`
+                line = f"  {self.unnamed(line.strip())}"
             out += there + self.check(ixn, f["name"], what, err, [*pre, line])
         return out
 
@@ -4351,10 +4460,10 @@ class Gen:
         # the derivation is needed by the CPI (signer seeds); only the comparisons are checks
         out = lines + [f"  let bump ← findPda sd {n} progId {pda}",
                        f"  storeU64 ctx {env['bumps'][name]} bump.toUInt64"]
-        cmp = [f"  requireA (← pubkeyEq (AccountView.keyPtr {a}) {pda}) {self.err('constraintSeeds')}"]
+        cmp = [f"  requireSameKey (AccountView.keyPtr {a}) {pda} (aerr {self.err('constraintSeeds')})"]
         if sd.get("bump"):
             bx, _ = self.lower(self.parsed(sd["bump"], env), env, cmp)
-            cmp.append(f"  requireA (bump.toUInt64 == ({bx})) {self.err('constraintSeeds')}")
+            cmp.append(f"  requireValues (bump.toUInt64 == ({bx})) bump.toUInt64 ({bx}) (aerr {self.err('constraintSeeds')})")
         out += self.check(ixn, name, "init-seeds", "constraintSeeds", cmp)
         out += [f"  storeU8 (sd + {16 * (n + 1) + 40}) 0 bump", f"  seedAt sd {n} (sd + {16 * (n + 1) + 40}) 1",
                 "  let signer ← stackAlloc 16", f"  signerAt signer sd {n + 1}"]
@@ -4378,7 +4487,6 @@ class Gen:
             raise Unsupported(f"init of kind {c['init_kind']}" + (" with an owner" if c["args"].get("owner") else ""))
         if not rt and not bare:
             raise Unsupported(f"init of {f['kind']}<{f['inner']}>")
-        init_fn = self.p["init_fn"]
         payer = self.payer(c, env)
         there = self.given(ixn, f, env, "system_program")
         out, signer = self.init_seeds(ixn, f, c, a, env)
@@ -4393,6 +4501,8 @@ class Gen:
             owner, kd = self.lower(self.parsed(c["args"]["owner"], env), env, out)
             if kd != "key":
                 raise Unsupported(f"init with owner = {c['args']['owner']}")
+        make = f"{self.p['init_fn']} {env['system']} {payer} {a} space {owner} {signer}"
+        make = f"  {self.thrown(env['origin'], make)}"
         # `try_from_unchecked` of the new account: `&data[8..]` panics (`chkAcc` has its own test)
         short = [] if loader or bare or least(sp) >= 8 or len(self.disc(self.T.defs[rt], "account")) != 8 else ["  if space < 8 then rustPanic"]
         made, there_already = ([], []) if bare else ([*short, f"  {self.chk_account(a, rt, False, loader)}"], [f"  {self.chk_account(a, rt, True, loader)}"])
@@ -4401,18 +4511,18 @@ class Gen:
             out += self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram / discriminator", [
                 f"  if ← isSystemKey (AccountView.ownerPtr {a}) then",
                 *("  " + x for x in paid),
-                f"    {init_fn} {env['system']} {payer} {a} space {owner} {signer}",
+                f"  {make}",
                 *("  " + x for x in made), *(["  else"] if there_already else []), *("  " + x for x in there_already)])
             out += load
             out += self.check(ixn, name, "init-space", "constraintSpace",
-                              f"  requireA ((← AccountView.dataLen {a}) == space) {self.err('constraintSpace')}")
+                              [f"  let there ← AccountView.dataLen {a}", f"  requireValues (there == space) space there (aerr {self.err('constraintSpace')})"])
             out += self.check(ixn, name, "init-owner", "constraintOwner",
-                              f"  requireA (← pubkeyEq (AccountView.ownerPtr {a}) {owner}) {self.err('constraintOwner')}")
+                              f"  requireSameKey (AccountView.ownerPtr {a}) {owner} (aerr {self.err('constraintOwner')})")
             out += self.check(ixn, name, "init-rent", "constraintRentExempt",
                               f"  requireA ((← AccountView.lamports {a}) >= (← rentMinBalance space)) {self.err('constraintRentExempt')}")
         else:
             out += paid + self.check(ixn, name, "init", "system CreateAccount / accountOwnedByWrongProgram", [
-                f"  {init_fn} {env['system']} {payer} {a} space {owner} {signer}", *made])
+                make, *made])
             out += load
         return out
 
@@ -4431,9 +4541,16 @@ class Gen:
             raise Unsupported(f"account reference {expr}")
         return x if kd == "acct" else f"(keyView {x})"
 
+    def unpack_version(self):
+        """The version of Token-2022's crate that reads an `InterfaceAccount` (what counts: 9.0 or later)."""
+        of = {token_2022_of({**self.m, "token_2022": x}, sizes=False) for x in (self.m.get("token_2022") or "").split(", ")}
+        if len({v >= 900 for v in of}) > 1:
+            self.note(f"{self.m['token_2022']}: the port refuses a token account or a mint of 166 bytes, as before 9.0")
+        return min(of)
+
     def token_deser(self, f, a):
         if f["kind"] == "InterfaceAccount":
-            return {"TokenAccount": "chkIfaceTokenAccount", "Mint": "chkIfaceMint"}[f["inner"]] + f" {a}"
+            return {"TokenAccount": "chkIfaceTokenAccount", "Mint": "chkIfaceMint"}[f["inner"]] + f" {a} {self.unpack_version()}"
         return {"TokenAccount": "chkSplTokenAccount", "Mint": "chkSplMint"}[f["inner"]] + f" {a}"
 
     def token_init_given(self, ixn, f, c, env):
@@ -4485,7 +4602,8 @@ class Gen:
         auth, mint = self.acct_ref(args["authority"], env), self.acct_ref(args["mint"], env)
         out, signer = self.init_seeds(ixn, f, c, a, env)
         fn = {"anchorInitAccount": "anchorInitTokenAccount", "anchorInitAccountV1": "anchorInitTokenAccountV1"}[self.p["init_fn"]]
-        make = [*paid, f"  {fn} {env['system']} {payer} {a} {mint} {tok} (AccountView.keyPtr {auth}) {signer} {token_2022_of(self.m)}"]
+        make = f"{fn} {env['system']} {payer} {a} {mint} {tok} (AccountView.keyPtr {auth}) {signer} {token_2022_of(self.m)}"
+        make = [*paid, f"  {self.thrown(env['origin'], make)}"]
         out += there + self.init_or_there(ixn, f, c, a, "system CreateAccount / InitializeAccount3 / token account deserialization", make)
         if c["if_needed"]:
             for arg, fn, x, err in [("mint", "chkTokenMint", mint, "constraintTokenMint"), ("authority", "chkTokenAuthority", auth, "constraintTokenOwner"),
@@ -4510,7 +4628,8 @@ class Gen:
         payer = self.payer(c, env)
         tok = self.tok_program(c, env)
         out, signer = self.init_seeds(ixn, f, c, a, env)
-        make = [*paid, f"  {self.p['init_fn']} {env['system']} {payer} {a} 82 (AccountView.keyPtr {tok}) {signer}"]
+        make = f"{self.p['init_fn']} {env['system']} {payer} {a} 82 (AccountView.keyPtr {tok}) {signer}"
+        make = [*paid, f"  {self.thrown(env['origin'], make)}"]
         dec, kd = self.lower(self.parsed(args["decimals"], env), env, make)
         if kd != "u64" or getattr(dec, "ty", None) not in (None, "u8"):
             raise Unsupported(f"mint::decimals = {args['decimals']}")
@@ -4557,6 +4676,9 @@ class Gen:
                 t = ln.strip()
                 if not t or t.startswith("--"):
                     continue
+                if m := re.fullmatch(r"unnamed \((.*)\)", t):
+                    t = m.group(1)
+                    acts.append(("unnamed", None))
                 m = re.fullmatch(r"let a(\d+) ← loadU64 ctx (\d+)", t)
                 if m:
                     accv["a" + m.group(1)] = f"(s.readU64 (ctx + {m.group(2)}))"
@@ -4617,6 +4739,9 @@ class Gen:
             L += [f"theorem {name}_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)",
                   f"    (h : {name} ctx progId s = .ok v s') :", f"    {stmt} := by", f"  unfold {name} at h"]
             cur = "h"
+            bare = [i for i, (kind, _) in enumerate(acts) if kind == "unnamed"]
+            bare = {x - i for i, x in enumerate(bare)}  # the checks `unnamed` is around
+            acts = [x for x in acts if x[0] != "unnamed"]
             for i, (kind, arg) in enumerate(acts):
                 last = i == len(acts) - 1
                 tgt = cur if last else f"h{i}"
@@ -4624,6 +4749,8 @@ class Gen:
                     # a fresh name for the continuation: `rfl` patterns reorder the context
                     L.append(f"  obtain ⟨_, _, h{i}, k{i}⟩ := bind_ok {cur}")
                     cur = f"k{i}"
+                if i in bare:
+                    tgt = f"(unnamed_ok {tgt})"
                 if kind == "load":
                     L.append(f"  obtain ⟨rfl, rfl⟩ := loadU64_ok {tgt}")
                 elif kind == "pkey":
@@ -4653,7 +4780,7 @@ class Gen:
     def scope_env(self, ix, scope, lay, resized, taken):
         """What the constraints of a struct of accounts can name. `taken`: the arguments the structs around it decoded."""
         env = {"accounts": {f["name"]: f["view"] for f in scope["named"]}, "records": {}, "args": {}, "bumps": {}, "resized": resized, "fields": scope["named"],
-               "structs": scope["structs"], "optional": {f["name"] for f in scope["named"] if f.get("optional")}, "opened": set()}
+               "structs": scope["structs"], "origin": self.m["accounts"][scope["struct"]].get("origin"), "optional": {f["name"] for f in scope["named"] if f.get("optional")}, "opened": set()}
         if env["optional"] and self.prof_name == "0.14":
             raise Unsupported(f"optional account in {scope['struct']} (0.14)")
         for f in scope["named"]:
@@ -4684,6 +4811,12 @@ class Gen:
                 and not any(c["kind"] == "init" and not c["if_needed"] for c in f["constraints"])
                 and f["kind"] in ("Account", "InterfaceAccount", "LazyAccount", "Migration")] + [f for x in scope["within"].values() for f in self.dup_keys(x)]
 
+    def names_by_key(self):
+        """Whether an error may name an account by its key: that of a struct in another, given twice."""
+        tops = [self.scope(ix["accounts"]) for ix in self.m["instructions"]] if self.p["dup_check"] else []
+        lists = [(s, self.dup_keys(s)) for top in tops for s in (top, *self.inside(top))]
+        return any(len(of) > 1 and any(f["at"] != s["at"] for f in of) for s, of in lists)
+
     def try_accounts(self, ix, scope, lay, resized, pre_defs, taken=0):
         """`<struct>::try_accounts`. A struct in it goes through the whole of its own before the next field."""
         n, self.at = camel(ix["name"]), scope["at"]
@@ -4710,16 +4843,16 @@ class Gen:
             f = own[f["name"]]
             a = f["view"]
             L.append(f"  -- {f['cell']}: {'optional ' if f.get('optional') else ''}{f['kind']}{'<' + f['inner'] + '>' if f['inner'] else ''}")
-            if f.get("optional"):
-                L.append(f"  let {a} ← nextAccOpt{'Missing' if self.m.get('missing_optionals') else ''} w progId")
-            elif is_init(f) or is_zero(f):
-                L.append(f"  let {a} ← {self.p['next_raw']}")
-            else:
-                L.append(f"  let {a} ← {self.p['next']}")
-            L.append(f"  storeU64 ctx {lay[f['cell']]} {a}")
-            if not (is_init(f) or is_zero(f)):
+            raw = is_init(f) or is_zero(f)
+            read = f"nextAccOpt{'Missing' if self.m.get('missing_optionals') else ''} w progId" if f.get("optional") else self.p["next_raw" if raw else "next"]
+            lines = [f"  let {a} ← {read}", f"  storeU64 ctx {lay[f['cell']]} {a}"]
+            if not raw:
                 with self.told(f"{ix['accounts']}.{f['cell']}"):
-                    L += if_some(f, self.deser(n, f, a, env))
+                    lines += if_some(f, self.deser(n, f, a, env))
+            if raw or self.prof_name == "0.14":  # an `init` or `zero` field that is missing is not named
+                L += lines
+            else:
+                L += [f"  let {a} ← onAccount Acct.{f['name']} do", *("  " + x for x in lines), f"    return {a}"]
 
         # 2. init fields' constraints, 3. duplicate mutable accounts, 4. the other fields' constraints
         # (each field's constraints are a function of their own: `con<Ix>_<field>`, see `field_fn`)
@@ -4735,7 +4868,7 @@ class Gen:
             fname, fdef = self.field_fn(n, f, lines)
             pre_defs.extend(fdef)
             unset = ["  else", f"    storeU64 ctx {resized[f['view']]} 0"] if f.get("view") in resized else []
-            return if_some(f, [f"  {fname} ctx progId"], unset)
+            return if_some(f, self.named(f["name"], f"  {fname} ctx progId"), unset)
 
         for f in scope["own"]:
             if is_init(f):
@@ -4749,8 +4882,12 @@ class Gen:
                 count = f"some{count}"
             else:
                 L += [f"  storeU64 dups {8 * i} {f['view']}" for i, f in enumerate(cand)]
+            # the later account of the two is told: the one at place `j`, not counting the `None`s
+            told = [f"Acct.{f['name']}" if f["at"] == scope["at"] else "byKey" for f in cand]
+            at = "".join(f"if {'j == ' + str(i) if isinstance(count, int) else f'some{i + 1} > j'} then {x} else " for i, x in enumerate(told[:-1]) if i and {*told[i:]} != {"byKey"})
+            around = "onDuplicateIn dups" if "byKey" in told else "onDuplicate"
             L += self.check(n, "*", "dup-mut", "constraintDuplicateMutableAccount",
-                            f"  chkNoDupMutArr dups {count}")
+                            f"  {around} (fun {'j' if at else '_'} => {at}{told[-1]}) (chkNoDupMutArr dups {count})")
         for f in scope["fields"]:
             if not is_init(f):
                 L += field_constraints(own.get(f["name"], f))
@@ -4782,16 +4919,18 @@ class Gen:
         L.append(f"@[noinline] def exit{n} (ctx : Ptr) : SolanaM Unit := do")
         ex = []
         optional = {f["cell"] for f in scope["accounts"] if f.get("optional")}
+        outer = {x["cell"]: name for name, s in scope["within"].items() for x in s["accounts"]}  # `exit` of a struct in the struct names that one
         for f in scope["accounts"]:
+            within = outer.get(f["cell"])
             rt = self.record_type(f) or self.loader(f)
             close = next((c for c in f["constraints"] if c["kind"] == "close"), None)
             if close:
                 dest = f["at"] + close["sol_dest"]
                 if dest in optional:  # tested even when nothing is to be closed
-                    ex.append(f"  requireA ((← loadU64 ctx {lay[dest]}) != 0) {self.err('constraintAccountIsNone')}")
+                    ex += self.named(within or close["sol_dest"], f"requireA ((← loadU64 ctx {lay[dest]}) != 0) {self.err('constraintAccountIsNone')}")
                 if f.get("optional"):
                     ex.append(f"  if (← loadU64 ctx {lay[f['cell']]}) != 0 then")
-                ex.append(f"  {'  ' if f.get('optional') else ''}{self.p['close_fn']} (← loadU64 ctx {lay[f['cell']]}) (← loadU64 ctx {lay[dest]})")
+                ex += [("  " if f.get("optional") else "") + x for x in self.named(within or f["name"], f"  {self.p['close_fn']} (← loadU64 ctx {lay[f['cell']]}) (← loadU64 ctx {lay[dest]})")]
             elif rt and self.T.defs[rt].get("attr") != "builtin" and not self.owner(rt) and any(c["kind"] in ("mut", "init", "zeroed") for c in f["constraints"]):
                 if self.prof_name == "0.14":
                     ex.append(f"  {rt}.exit (← loadU64 ctx {lay[f['cell']]}) (ctx + {lay[f['cell'] + 'Rec']})")
@@ -4800,7 +4939,8 @@ class Gen:
                     ex.append(f"  let {v} ← loadU64 ctx {lay[f['cell']]}")
                     if f.get("optional"):
                         ex.append(f"  if {v} != 0 then")
-                    ex.append(f"  {'  ' if f.get('optional') else ''}if !(← anchorIsClosed {v}) then {rt}.exit {v}" + ("" if self.loader(f) else f" (ctx + {lay[f['cell'] + 'Rec']})"))
+                    run = f"{rt}.exit {v}" + ("" if self.loader(f) else f" (ctx + {lay[f['cell'] + 'Rec']})")
+                    ex.append(f"  {'  ' if f.get('optional') else ''}if !(← anchorIsClosed {v}) then {self.named(within or f['name'], run)[0].strip()}")
         L += ex or ["  pure ()"]
         L.append("")
         return L
@@ -4882,10 +5022,11 @@ class Gen:
                   "  let n ← loadU64 input 0",
                   "  SolanaM.require (n != 0) Err.notEnoughAccountKeys",
                   "  let acc := input + 8  -- the first account is never a duplicate",
-                  f"  requireA (← AccountView.isSigner acc) {self.err('constraintSigner')}",
-                  f"  requireA (← keyIs (AccountView.keyPtr acc) {' '.join(hx(x) for x in self.event_authority()[0])}) {self.err('constraintSeeds')}", ""]
+                  *self.named("event_authority", [
+                      f"  requireA (← AccountView.isSigner acc) {self.err('constraintSigner')}",
+                      f"  requireKeyConst (AccountView.keyPtr acc) {' '.join(hx(x) for x in self.event_authority()[0])} (aerr {self.err('constraintSeeds')})"]), ""]
         deep = ["set_option maxRecDepth 8192 in  -- one `if` in another for each instruction"] if len(self.m["instructions"]) > 48 else []
-        L += [*deep, "def entrypoint (input : Ptr) : SolanaM Unit := do", "  let (ix, progId) ← Input.parse0 input"]
+        L += [*deep, "@[inline] def dispatch (input : Ptr) : SolanaM Unit := do", "  let (ix, progId) ← Input.parse0 input"]
         if P["declared_id"]:
             L.append(f"  requireA (← keyIs progId programW0 programW1 programW2 programW3) {self.err('declaredProgramIdMismatch')}")
         fallback = self.m.get("fallback")
@@ -4914,7 +5055,7 @@ class Gen:
                 R += [f"  {'if' if k == 0 else 'else if'} v == {ix['idl_variant']} then",
                       f"    run{camel(ix['name'])} input progId (ixPtr + 1) (ixLen - 1)"]
             R += ["  else", f"    SolanaM.fail (aerr {self.err('instructionDidNotDeserialize')})", ""]
-            at = L.index("def entrypoint (input : Ptr) : SolanaM Unit := do") - len(deep)
+            at = L.index("@[inline] def dispatch (input : Ptr) : SolanaM Unit := do") - len(deep)
             L[at:at] = R
         first = True
         for ix in self.m["instructions"]:
@@ -4930,7 +5071,7 @@ class Gen:
                 test = f"← starts{n} ix"
             L += [f"  {'if' if first else 'else if'} {test} then", f"    run{n} input progId ix.ptr ix.len"]
             first = False
-        at = L.index("def entrypoint (input : Ptr) : SolanaM Unit := do") - len(deep)
+        at = L.index("@[inline] def dispatch (input : Ptr) : SolanaM Unit := do") - len(deep)
         L[at:at] = starts
         if P["idl"] == "generated":
             L += [f"  else if {tag('idlIxTag')} then", "    runIdl input progId ix.ptr ix.len"]
@@ -4938,7 +5079,16 @@ class Gen:
             L += [f"  else if {tag('idlIxTag')} then", f"    {P['idl']}"]
         if P["event_tag"]:
             L += [f"  else if {tag('eventIxTag')} then", f"    {P['event_tag']}"]
+        old = self.prof_name == "0.14"
+        by_key = "do\n  if i == byKey then return p + (← fmtBase58 p 0 errValues)\n  " if self.names_by_key() else ""
         L += ["  else", f"    {other}", "",
+              "/-- The strings of the errors `dispatch` can fail with. -/",
+              f"@[noinline] def errorText (p e : UInt64) : SolanaM UInt64 := {'builtin_text% dispatch' if old else 'error_text% dispatch errorTexts'} p e",
+              *([] if old else [f"@[noinline] def accountName (p i : UInt64) : SolanaM UInt64 := {by_key}used_text% dispatch Acct accountNames p i",
+                                "@[noinline] def sourceFile (p i : UInt64) : SolanaM UInt64 := used_text% dispatch Src sourceFiles p i"]),
+              "/-- What Anchor logs of a failure. -/",
+              f"@[noinline] def logError (e : UInt64) : SolanaM Unit := {'logFailure014 errorText e' if old else 'logFailure accountName sourceFile errorText e'}", "",
+              *deep, "def entrypoint (input : Ptr) : SolanaM Unit := reported logError (dispatch input)", "",
               f"end {self.ns}.{name}", ""]
         return "\n".join(L)
 
@@ -4986,6 +5136,9 @@ def idl_lean(g):
         body = IDL_BODIES[n] if g.p["ix_log"] else IDL_BODIES[n][1:] or ["  pure ()"]
         if g.m.get("overflow_checks") is False:  # `8 + 32 + 4 + data_len`, in the program's crate
             body = [x.replace("Idl.createAccount ", "Idl.createAccountWrapping ") for x in body]
+        if n == "IdlSetBuffer" and (o := g.m.get("program_origin")) and o["file"] in g.sources():  # `require_gte!`, in the code `#[program]` makes
+            i = next(i for i, x in enumerate(body) if "Idl.setBuffer" in x)
+            body = [*body[:i], f"  onSource Src.{g.sources()[o['file']]} {o['line']} do", *("  " + x for x in body[i:])]
         L += [f"@[noinline] def idlHandle{n} (ctx progId : Ptr) : SolanaM Unit := do"] + body + [""]
     L += [f"end {g.ns}", ""]
     return "\n".join(L)
@@ -5036,10 +5189,10 @@ def main():
         if old is None or stale:
             open(p, "w").write(text)
     json.dump({"profile": g.prof_name, "checks": g.checks, "holes": g.holes, "proofs": g.proof_stats,
-               "validation_codes": sorted(g.validation_codes)},
+               "validation_codes": sorted(g.validation_codes), **({"notes": g.notes} if g.notes else {})},
               open(os.path.join(out, "Report.json"), "w"), indent=1)
     print(f"{mod}: profile {g.prof_name}, {len(g.checks)} checks, {len(g.holes)} holes, "
-          f"theorems for {g.proof_stats['fields_with_theorem']}/{g.proof_stats['fields']} field constraint functions → {out}")
+          f"theorems for {g.proof_stats['fields_with_theorem']}/{g.proof_stats['fields']} field constraint functions → {out}", *g.notes, sep="\n  ")
 
 
 if __name__ == "__main__":

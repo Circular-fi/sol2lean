@@ -1366,6 +1366,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "error_lines"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang 1.2.2",
+]
+
+[[package]]
 name = "error_offset"
 version = "0.1.0"
 dependencies = [

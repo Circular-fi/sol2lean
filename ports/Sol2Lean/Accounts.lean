@@ -3,8 +3,10 @@
   Anchor account types as checks, in the exact order and with the exact errors of
   anchor-lang 0.32 / 1.2 (`accounts/*.rs`) and anchor-spl (`token.rs`, `token_interface.rs`,
   through `spl_token::state::{Mint,Account}::unpack` and token-2022 `StateWithExtensions::unpack`).
+  A check keeps the keys or numbers its error compares, where Anchor's error has them; who calls it
+  gives the account's name (`onAccount`).
 -/
-import Sol2Lean.Core
+import Sol2Lean.Errors
 
 open LeanSVM
 
@@ -26,7 +28,7 @@ namespace Sol2Lean
 /-- `Program<'info, T>`: key must be `T::id()` (`InvalidProgramId`), then executable
     (`InvalidProgramExecutable`). -/
 @[noinline] def chkProgram (acc : AccountView) (w0 w1 w2 w3 : UInt64) : SolanaM Unit := do
-  requireA (← keyIs (AccountView.keyPtr acc) w0 w1 w2 w3) AErr.invalidProgramId
+  requireKeyConst (AccountView.keyPtr acc) w0 w1 w2 w3 (aerr AErr.invalidProgramId)
   requireA (← AccountView.isExecutable acc) AErr.invalidProgramExecutable
 
 /-- `Interface<'info, TokenInterface>`: key ∈ {Token, Token-2022}, then executable. -/
@@ -80,7 +82,7 @@ namespace Sol2Lean
 @[noinline] def chkProgramAccount (acc : AccountView) (progId : Ptr) (disc bodyLen : UInt64)
     (checked : Bool) : SolanaM Unit := do
   chkInitialized acc
-  requireA (← pubkeyEq (AccountView.ownerPtr acc) progId) AErr.accountOwnedByWrongProgram
+  requireSameKey (AccountView.ownerPtr acc) progId (aerr AErr.accountOwnedByWrongProgram)
   let dlen ← AccountView.dataLen acc
   if checked then
     requireA (dlen >= 8) AErr.accountDiscriminatorNotFound
@@ -91,7 +93,7 @@ namespace Sol2Lean
     (`AccountOwnedByWrongProgram`), then the discriminator (`AccountDiscriminatorNotFound` / `…Mismatch`,
     checked only). The value is checked where it is loaded. -/
 @[noinline] def chkLoader (acc : AccountView) (own : Ptr) (disc : UInt64) (checked : Bool) : SolanaM Unit := do
-  requireA (← pubkeyEq (AccountView.ownerPtr acc) own) AErr.accountOwnedByWrongProgram
+  requireSameKey (AccountView.ownerPtr acc) own (aerr AErr.accountOwnedByWrongProgram)
   if checked then
     requireA ((← AccountView.dataLen acc) >= 8) AErr.accountDiscriminatorNotFound
     requireA ((← AccountView.readDataU64 acc 0) == disc) AErr.accountDiscriminatorMismatch
@@ -132,10 +134,15 @@ namespace Sol2Lean
   chkCOptionTag data 129
   return st != 0
 
+/-- `T::owner()` of an SPL Token account, else `AccountOwnedByWrongProgram`. -/
+@[inline] def chkTokenOwned (acc : AccountView) : SolanaM Unit := do
+  requireKeyConst (AccountView.ownerPtr acc) Ids.tokenW0 Ids.tokenW1 Ids.tokenW2 Ids.tokenW3
+    (aerr AErr.accountOwnedByWrongProgram)
+
 /-- `Account<'info, anchor_spl::token::Mint>`: owner must be SPL Token, `len == 82`. -/
 @[noinline] def chkSplMint (acc : AccountView) : SolanaM Unit := do
   chkInitialized acc
-  requireA (← isTokenKey (AccountView.ownerPtr acc)) AErr.accountOwnedByWrongProgram
+  chkTokenOwned acc
   SolanaM.require ((← AccountView.dataLen acc) == 82) Err.invalidAccountData
   let ok ← unpackMintBase (AccountView.dataPtr acc)
   SolanaM.require ok Err.uninitializedAccount
@@ -143,7 +150,7 @@ namespace Sol2Lean
 /-- `Account<'info, anchor_spl::token::TokenAccount>`: owner SPL Token, `len == 165`. -/
 @[noinline] def chkSplTokenAccount (acc : AccountView) : SolanaM Unit := do
   chkInitialized acc
-  requireA (← isTokenKey (AccountView.ownerPtr acc)) AErr.accountOwnedByWrongProgram
+  chkTokenOwned acc
   SolanaM.require ((← AccountView.dataLen acc) == 165) Err.invalidAccountData
   let ok ← unpackTokenAccountBase (AccountView.dataPtr acc)
   SolanaM.require ok Err.uninitializedAccount
@@ -154,39 +161,48 @@ namespace Sol2Lean
   let dlen ← AccountView.dataLen acc
   SolanaM.require (dlen >= baseLen && dlen != 355) Err.invalidAccountData
 
+/-- The 83 bytes between a mint's base and its account type are zeroes (`type_and_tlv_indices`). -/
+@[inline] def tok22PadZero (d : Ptr) : SolanaM Bool := do
+  let x := (← loadU64 d 82) ||| (← loadU64 d 90)
+  let x := x ||| (← loadU64 d 98) ||| (← loadU64 d 106)
+  let x := x ||| (← loadU64 d 114) ||| (← loadU64 d 122)
+  let x := x ||| (← loadU64 d 130) ||| (← loadU64 d 138)
+  let x := x ||| (← loadU64 d 146) ||| (← loadU64 d 154) ||| (← loadU64 d 157)
+  return x == 0
+
 /-- `StateWithExtensions::unpack`, after the base (`unpack_tlv_data`): an account longer than its
     base of `baseLen` bytes needs the account type `acctType` (1 = Mint, 2 = Account) at offset
     165, else `InvalidAccountData`. The base comes first: a zeroed account is
-    `UninitializedAccount`, whatever its length.
-    APPROXIMATION: the mint's zero padding (bytes 82..165), the TLV area's minimum length (1 or 2
-    bytes, by spl-token-2022 version) and the TLV entries are not checked. Only Token-2022 writes
-    these bytes, after it has initialized the base (see docs/phase0/CATALOG.md). -/
-@[inline] def chkExtType (acc : AccountView) (baseLen acctType : UInt64) : SolanaM Unit := do
+    `UninitializedAccount`, whatever its length. Before spl-token-2022 9.0, 166 bytes are one too
+    few. `v`: the version of Token-2022's crate, as in `tok22Last`. The TLV entries are not walked. -/
+@[inline] def chkExtType (acc : AccountView) (baseLen acctType v : UInt64) : SolanaM Unit := do
   let dlen ← AccountView.dataLen acc
   if dlen > baseLen then
-    SolanaM.require (dlen > 165) Err.invalidAccountData
+    SolanaM.require (dlen > 166 || dlen == 166 && v >= 900) Err.invalidAccountData
     let t ← AccountView.readDataU8 acc 165
     SolanaM.require (t.toUInt64 == acctType) Err.invalidAccountData
 
 /-- `InterfaceAccount<'info, token_interface::Mint>`: owner ∈ {Token, Token-2022}. -/
-@[noinline] def chkIfaceMint (acc : AccountView) : SolanaM Unit := do
+@[noinline] def chkIfaceMint (acc : AccountView) (v : UInt64) : SolanaM Unit := do
   chkInitialized acc
   let o := AccountView.ownerPtr acc
   requireA ((← isTokenKey o) || (← isToken2022Key o)) AErr.accountOwnedByWrongProgram
   chkExtLen acc 82
   let ok ← unpackMintBase (AccountView.dataPtr acc)
   SolanaM.require ok Err.uninitializedAccount
-  chkExtType acc 82 1
+  chkExtType acc 82 1 v
+  if (← AccountView.dataLen acc) > 82 then
+    SolanaM.require (← tok22PadZero (AccountView.dataPtr acc)) Err.invalidAccountData
 
 /-- `InterfaceAccount<'info, token_interface::TokenAccount>`. -/
-@[noinline] def chkIfaceTokenAccount (acc : AccountView) : SolanaM Unit := do
+@[noinline] def chkIfaceTokenAccount (acc : AccountView) (v : UInt64) : SolanaM Unit := do
   chkInitialized acc
   let o := AccountView.ownerPtr acc
   requireA ((← isTokenKey o) || (← isToken2022Key o)) AErr.accountOwnedByWrongProgram
   chkExtLen acc 165
   let ok ← unpackTokenAccountBase (AccountView.dataPtr acc)
   SolanaM.require ok Err.uninitializedAccount
-  chkExtType acc 165 2
+  chkExtType acc 165 2 v
 
 /-! ### Field accessors of SPL state -/
 
@@ -199,8 +215,8 @@ namespace Sol2Lean
 /-- `#[account(token::mint = m, token::authority = a)]` on an already-deserialized token account:
     `ConstraintTokenOwner` first, then `ConstraintTokenMint` (anchor-lang codegen order). -/
 @[noinline] def chkTokenMintAuthority (tok mint authority : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq (tokOwnerPtr tok) (AccountView.keyPtr authority)) AErr.constraintTokenOwner
-  requireA (← pubkeyEq (tokMintPtr tok) (AccountView.keyPtr mint)) AErr.constraintTokenMint
+  requireSameKey (tokOwnerPtr tok) (AccountView.keyPtr authority) (aerr AErr.constraintTokenOwner)
+  requireSameKey (tokMintPtr tok) (AccountView.keyPtr mint) (aerr AErr.constraintTokenMint)
 
 /-- A bincode `Option<Pubkey>` at offset `at_` of `len` bytes at `dp` decodes: a tag 0, or a tag 1
     followed by 32 bytes. -/
@@ -227,7 +243,8 @@ namespace Sol2Lean
     `slot`, then `upgrade_authority_address` as an option (tag cell, key pointer cell). -/
 @[noinline] def chkProgramDataAcc (acc : AccountView) (rec : Ptr) : SolanaM Unit := do
   chkInitialized acc
-  requireA (← isUpgradeableLoaderKey (AccountView.ownerPtr acc)) AErr.accountOwnedByWrongProgram
+  requireKeyConst (AccountView.ownerPtr acc) Ids.upgradeableLoaderW0 Ids.upgradeableLoaderW1
+    Ids.upgradeableLoaderW2 Ids.upgradeableLoaderW3 (aerr AErr.accountOwnedByWrongProgram)
   let dp := AccountView.dataPtr acc
   let t ← loaderStateTag dp (← AccountView.dataLen acc)
   SolanaM.require (t != 4) Err.invalidAccountData
@@ -254,19 +271,19 @@ namespace Sol2Lean
 
 /-- `token::authority = authority` alone (`ConstraintTokenOwner`). -/
 @[noinline] def chkTokenAuthority (tok authority : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq (tokOwnerPtr tok) (AccountView.keyPtr authority)) AErr.constraintTokenOwner
+  requireSameKey (tokOwnerPtr tok) (AccountView.keyPtr authority) (aerr AErr.constraintTokenOwner)
 
 /-- `token::mint = mint` alone (`ConstraintTokenMint`). -/
 @[noinline] def chkTokenMint (tok mint : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq (tokMintPtr tok) (AccountView.keyPtr mint)) AErr.constraintTokenMint
+  requireSameKey (tokMintPtr tok) (AccountView.keyPtr mint) (aerr AErr.constraintTokenMint)
 
 /-- `token::token_program = tp`: the token account is owned by `tp` (`ConstraintTokenTokenProgram`),
     checked after `token::authority` and `token::mint`. -/
 @[noinline] def chkTokenTokenProgram (tok tp : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq (AccountView.ownerPtr tok) (AccountView.keyPtr tp)) AErr.constraintTokenTokenProgram
+  requireSameKey (AccountView.ownerPtr tok) (AccountView.keyPtr tp) (aerr AErr.constraintTokenTokenProgram)
 
 /-- `has_one = target`: the 32-byte field at `fieldPtr` equals `target`'s key. -/
 @[noinline] def chkHasOne (fieldPtr : Ptr) (target : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq fieldPtr (AccountView.keyPtr target)) AErr.constraintHasOne
+  requireSameKey fieldPtr (AccountView.keyPtr target) (aerr AErr.constraintHasOne)
 
 end Sol2Lean

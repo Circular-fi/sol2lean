@@ -264,8 +264,8 @@ abbrev poolBody  : UInt64 := 96
   storeU64 out 64 auth
 
 /-- The deposit amounts and shares, exactly as the Rust handler computes them (cells at `c`:
-    `[0] amount_a · [8] amount_b · [16] liquidity`). -/
-@[noinline] def depositMath (reqA reqB balA balB pa pb supply c : UInt64) : SolanaM Unit := do
+    `[0] amount_a · [8] amount_b · [16] liquidity`); `file`: `deposit_liquidity.rs`, for `require!`. -/
+@[noinline] def depositMath (reqA reqB balA balB pa pb supply c file : UInt64) : SolanaM Unit := do
   let a0 := if reqA > balA then balA else reqA
   let b0 := if reqB > balB then balB else reqB
   storeU64 c 0 a0
@@ -273,7 +273,7 @@ abbrev poolBody  : UInt64 := 96
   let t ← stackAlloc 32
   let creation := pa == 0 && pb == 0
   if !creation then
-    requireA (pa > 0 && pb > 0) errInvalidPoolState
+    SolanaM.require (pa > 0 && pb > 0) (errAt errInvalidPoolState file 35)
     mulDiv128 a0 pb 0 pa t
     let bqLo ← loadU64 t 0
     let bqHi ← loadU64 t 8
@@ -305,7 +305,7 @@ abbrev poolBody  : UInt64 := 96
     let mLo := if useA then shA_lo else shB_lo
     requireA (mHi == 0) errMathOverflow
     storeU64 c 16 mLo
-  requireA ((← loadU64 c 16) > 0) errDepositTooSmall
+  SolanaM.require ((← loadU64 c 16) > 0) (errAt errDepositTooSmall file 83)
 
 @[noinline] def handleDeposit (input progId ixPtr ixLen : Ptr) : SolanaM Unit := do
   LeanSVM.log "Instruction: DepositLiquidity"
@@ -326,7 +326,7 @@ abbrev poolBody  : UInt64 := 96
   let auth ← loadU64 a 64
   let c ← stackAlloc 24
   depositMath reqA reqB (← tokAmount depA) (← tokAmount depB) (← tokAmount poolA) (← tokAmount poolB)
-    (← mintSupply lpMint) c
+    (← mintSupply lpMint) c 0
   tokTransfer tok depA poolA depositor (← loadU64 c 0) 0 0
   tokTransfer tok depB poolB depositor (← loadU64 c 8) 0 0
   tokMintTo tok lpMint depLp auth (← loadU64 c 16) (sx + 104) 1
@@ -562,7 +562,7 @@ abbrev poolBody  : UInt64 := 96
 
 /-! ### Entrypoint -/
 
-def entrypoint (input : Ptr) : SolanaM Unit := do
+@[inline] def dispatch (input : Ptr) : SolanaM Unit := do
   let (ix, progId) ← Input.parse0 input
   requireA (← keyIs progId programW0 programW1 programW2 programW3) AErr.declaredProgramIdMismatch
   requireA (ix.len >= 8) AErr.instructionFallbackNotFound
@@ -581,5 +581,7 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     SolanaM.fail (aerr AErr.eventInstructionStub)
   else
     SolanaM.fail (aerr AErr.instructionFallbackNotFound)
+
+def entrypoint (input : Ptr) : SolanaM Unit := unreported (dispatch input)
 
 end Ports.TokenSwap

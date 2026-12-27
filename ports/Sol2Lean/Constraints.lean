@@ -15,23 +15,22 @@ namespace Sol2Lean
 /-- `associated_token::mint = mint, associated_token::authority = wallet,
     [associated_token::token_program = tok]` on an existing account (no `init`):
     owner program (`ConstraintAssociatedTokenTokenProgram`), token owner (`ConstraintTokenOwner`),
-    address (`ConstraintAssociated`). -/
+    address (`ConstraintAssociated`). Anchor's error for the first names no account. -/
 @[noinline] def chkAssociated (acc wallet mint tok : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq (AccountView.ownerPtr acc) (AccountView.keyPtr tok))
+  requireBare (← pubkeyEq (AccountView.ownerPtr acc) (AccountView.keyPtr tok))
     AErr.constraintAssociatedTokenTokenProgram
-  requireA (← pubkeyEq (tokOwnerPtr acc) (AccountView.keyPtr wallet)) AErr.constraintTokenOwner
+  requireSameKey (tokOwnerPtr acc) (AccountView.keyPtr wallet) (aerr AErr.constraintTokenOwner)
   let a ← stackAlloc 32
   ataAddress (AccountView.keyPtr wallet) (AccountView.keyPtr mint) (AccountView.keyPtr tok) a
-  requireA (← pubkeyEq (AccountView.keyPtr acc) a) AErr.constraintAssociated
+  requireSameKey (AccountView.keyPtr acc) a (aerr AErr.constraintAssociated)
 
 /-- The same constraint after `init_if_needed` (live checks): mint (`ConstraintTokenMint`),
     token owner (`ConstraintTokenOwner`), owner program (`ConstraintAssociatedTokenTokenProgram`),
     address (`AccountNotAssociatedTokenAccount`). -/
 @[noinline] def chkAssociatedInit (acc wallet mint tok : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq (tokMintPtr acc) (AccountView.keyPtr mint)) AErr.constraintTokenMint
-  requireA (← pubkeyEq (tokOwnerPtr acc) (AccountView.keyPtr wallet)) AErr.constraintTokenOwner
-  requireA (← pubkeyEq (AccountView.ownerPtr acc) (AccountView.keyPtr tok))
-    AErr.constraintAssociatedTokenTokenProgram
+  requireSameKey (tokMintPtr acc) (AccountView.keyPtr mint) (aerr AErr.constraintTokenMint)
+  requireSameKey (tokOwnerPtr acc) (AccountView.keyPtr wallet) (aerr AErr.constraintTokenOwner)
+  requireSameKey (AccountView.ownerPtr acc) (AccountView.keyPtr tok) (aerr AErr.constraintAssociatedTokenTokenProgram)
   let a ← stackAlloc 32
   ataAddress (AccountView.keyPtr wallet) (AccountView.keyPtr mint) (AccountView.keyPtr tok) a
   requireA (← pubkeyEq (AccountView.keyPtr acc) a) AErr.accountNotAssociatedTokenAccount
@@ -39,10 +38,10 @@ namespace Sol2Lean
 /-- `#[account(init_if_needed, payer, associated_token::…)]` on an `InterfaceAccount<TokenAccount>`:
     create through the ATA program when the account is System-owned, then
     `try_from_unchecked`, the live constraint checks, `mut` and rent exemption. -/
-@[noinline] def initIfNeededAta (ataProg payer acc wallet mint sys tok : AccountView) : SolanaM Unit := do
+@[noinline] def initIfNeededAta (ataProg payer acc wallet mint sys tok : AccountView) (v : UInt64) : SolanaM Unit := do
   if ← isSystemKey (AccountView.ownerPtr acc) then
     ataCreate ataProg payer acc wallet mint sys tok 0 0 0
-  chkIfaceTokenAccount acc
+  chkIfaceTokenAccount acc v
   chkAssociatedInit acc wallet mint tok
   chkMut acc
   chkRentExempt acc
@@ -57,11 +56,13 @@ theorem keyPtr_keyView (key : Ptr) : AccountView.keyPtr (keyView key) = key := b
 /-- `associated_token::token_program = tok` (`ConstraintAssociatedTokenTokenProgram`): the first check of
     `chkAssociated`, alone for when an operand after it can fail. -/
 @[noinline] def chkAssociatedProgram (acc tok : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq (AccountView.ownerPtr acc) (AccountView.keyPtr tok)) AErr.constraintAssociatedTokenTokenProgram
+  requireBare (← pubkeyEq (AccountView.ownerPtr acc) (AccountView.keyPtr tok))
+    AErr.constraintAssociatedTokenTokenProgram
 
 /-- `mint::decimals = d` (`ConstraintMintDecimals`). -/
 @[noinline] def chkMintDecimals (mint : AccountView) (d : UInt64) : SolanaM Unit := do
-  requireA ((← mintDecimals mint).toUInt64 == d) AErr.constraintMintDecimals
+  let m := (← mintDecimals mint).toUInt64
+  requireValues (m == d) m d (aerr AErr.constraintMintDecimals)
 
 /-- The `COption<Pubkey>` at `off` of a mint's data is `Some(key)`. -/
 @[noinline] def mintKeyIs (mint : AccountView) (off : UInt64) (key : Ptr) : SolanaM Bool := do
@@ -83,12 +84,32 @@ theorem keyPtr_keyView (key : Ptr) : AccountView.keyPtr (keyView key) = key := b
 
 /-- `mint::token_program = tok`: the mint's owner is `tok` (`ConstraintMintTokenProgram`). -/
 @[noinline] def chkMintTokenProgram (mint tok : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq (AccountView.ownerPtr mint) (AccountView.keyPtr tok)) AErr.constraintMintTokenProgram
+  requireSameKey (AccountView.ownerPtr mint) (AccountView.keyPtr tok) (aerr AErr.constraintMintTokenProgram)
 
 /-- Anchor ≥ 1.0 duplicate-mutable-account check over the listed keys, in insertion order
-    (`ConstraintDuplicateMutableAccount` on the first key already seen). -/
-@[inline] def dupPair (a b : AccountView) : SolanaM Unit := do
-  requireA (!(← pubkeyEq (AccountView.keyPtr a) (AccountView.keyPtr b))) AErr.constraintDuplicateMutableAccount
+    (`ConstraintDuplicateMutableAccount` on the first key already seen). The failure holds `j`, the
+    place of `b` in the list (see `onDuplicate`). -/
+@[inline] def dupPair (a b : AccountView) (j : UInt64 := 0) : SolanaM Unit := do
+  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr a) (AccountView.keyPtr b)))
+    (aerr AErr.constraintDuplicateMutableAccount ||| (j <<< 38))
+
+/-- Around the check of duplicates: `account j`, the index of the account at place `j`, is its origin. -/
+@[inline] def onDuplicate (account : UInt64 → UInt64) (m : SolanaM Unit) : SolanaM Unit := fun s =>
+  match m s with
+  | .ok v s' => .ok v s'
+  | .err e s' => .err ((e &&& resultMask) ||| originAccount ||| (account ((e >>> 38) &&& 0x3FFFFF) <<< 38)) s'
+
+/-- `onDuplicate`, where some are the accounts of a struct in the struct (`account` gives `byKey`):
+    Anchor names such a one by its key. `arr`: the list. -/
+@[inline] def onDuplicateIn (arr : Ptr) (account : UInt64 → UInt64) (m : SolanaM Unit) : SolanaM Unit := fun s =>
+  match m s with
+  | .ok v s' => .ok v s'
+  | .err e s' =>
+    let j := (e >>> 38) &&& 0x3FFFFF
+    let e := (e &&& resultMask) ||| originAccount ||| (account j <<< 38)
+    match keepKey arr j s' with
+    | .ok _ s'' => .err e s''
+    | .err _ s'' => .err e s''
 
 @[noinline] def chkNoDupMut3 (a b c : AccountView) : SolanaM Unit := do
   dupPair a b
@@ -137,21 +158,10 @@ theorem keyPtr_keyView (key : Ptr) : AccountView.keyPtr (keyView key) = key := b
   if cur == 0 then
     sysCreateAccount sys payer acc minBal space progId signers nSig
   else
-    let same ← pubkeyEq (AccountView.keyPtr payer) (AccountView.keyPtr acc)
-    requireA (!same) AErr.tryingToInitPayerAsProgramAccount
+    chkNotPayer payer acc
     let want := if minBal == 0 then 1 else minBal
     let req := if want > cur then want - cur else 0
     sysCreateAccountAllowPrefund sys payer acc req space progId signers nSig
-
-/-- `d[i..165]` all zeroes: the padding before a Token-2022 account type
-    (`type_and_tlv_indices`). -/
-def tok22PadZero (d i : UInt64) (fuel : UInt64) : SolanaM Bool := do
-  if h : fuel = 0 then return true
-  else if i >= 165 then return true
-  else if (← loadU8 d i) != 0 then return false
-  else tok22PadZero d (i + 1) (fuel - 1)
-termination_by fuel.toNat
-decreasing_by all_goals exact fuel_dec h
 
 /-- The last extension type Token-2022's crate knows. `v`: its version, `100 * major + minor`, and
     1000 more for `spl-token-2022-interface` (which anchor-spl uses from 1.0 on). -/
@@ -203,7 +213,7 @@ decreasing_by all_goals exact fuel_dec h
   SolanaM.require ok Err.uninitializedAccount
   if n == 82 then return 165
   SolanaM.require (n > 166 || n == 166 && v >= 900) Err.invalidAccountData
-  SolanaM.require (← tok22PadZero d 82 83) Err.invalidAccountData
+  SolanaM.require (← tok22PadZero d) Err.invalidAccountData
   SolanaM.require ((← loadU8 d 165) == 1) Err.invalidAccountData
   let req ← tok22MintRequired d n 166 0 v n
   if req == 0 then return 165
@@ -216,9 +226,8 @@ decreasing_by all_goals exact fuel_dec h
 /-- `tokAccountSpace mint` as the `init` of a token account evaluates it: after
     `TryingToInitPayerAsProgramAccount`, which `init` tests on an account that has lamports. -/
 @[inline] def newTokenSpace (payer acc mint : AccountView) (v : UInt64) : SolanaM UInt64 := do
-  if (← AccountView.lamports acc) != 0 then
-    requireA (!(← pubkeyEq (AccountView.keyPtr payer) (AccountView.keyPtr acc))) AErr.tryingToInitPayerAsProgramAccount
-  tokAccountSpace mint v
+  if (← AccountView.lamports acc) != 0 then chkNotPayer payer acc
+  unnamed (tokAccountSpace mint v)
 
 /-- `#[account(init, token::mint, token::authority)]` (Anchor 0.27–1.2.1): the account is created
     owned by the token program `tok` (`anchorInitAccount`), then `InitializeAccount3`. -/
@@ -265,11 +274,11 @@ namespace Sol2Lean
     (`ConstraintTokenOwner`), then the address against `get_associated_token_address(wallet, mint)`
     — derived with the classic Token program — (`ConstraintAssociated`). -/
 @[noinline] def chkAssociatedClassic (acc wallet mint : AccountView) : SolanaM Unit := do
-  requireA (← pubkeyEq (tokOwnerPtr acc) (AccountView.keyPtr wallet)) AErr.constraintTokenOwner
+  requireSameKey (tokOwnerPtr acc) (AccountView.keyPtr wallet) (aerr AErr.constraintTokenOwner)
   let b ← stackAlloc 64   -- Token program id 32 · derived 32
   storeKey b Ids.tokenW0 Ids.tokenW1 Ids.tokenW2 Ids.tokenW3
   ataAddress (AccountView.keyPtr wallet) (AccountView.keyPtr mint) b (b + 32)
-  requireA (← pubkeyEq (AccountView.keyPtr acc) (b + 32)) AErr.constraintAssociated
+  requireSameKey (AccountView.keyPtr acc) (b + 32) (aerr AErr.constraintAssociated)
 
 /-- `init_if_needed` associated token account typed `Account<TokenAccount>` (classic SPL Token). -/
 @[noinline] def initIfNeededAtaSpl (ataProg payer acc wallet mint sys tok : AccountView) : SolanaM Unit := do
@@ -289,7 +298,7 @@ def dupLoop (arr n i j : UInt64) (fuel : UInt64) : SolanaM Unit := do
   else
     let a ← loadU64 arr (8 * i)
     let b ← loadU64 arr (8 * j)
-    dupPair a b
+    dupPair a b j
     dupLoop arr n (i + 1) j (fuel - 1)
 termination_by fuel.toNat
 decreasing_by
@@ -321,20 +330,15 @@ end Sol2Lean
 
 namespace Sol2Lean
 
-/-- The sBPF heap region (32 KiB at `0x300000000`), used as a raw arena where Rust would
-    allocate (e.g. a `format!` buffer larger than the 4 KiB stack frame). lean-svm itself never
-    allocates; the region exists for every program. -/
-abbrev heapBase : Ptr := 0x300000000
-abbrev heapSize : UInt64 := 32768
-
 /-- `AccountInfo::resize(new_len)` (solana-account-info 3.x): `InvalidRealloc` beyond the
-    original length + 10 KiB, new length in the serialized header, zero-filled growth. -/
+    original length + 10 KiB, new length in the serialized header, zero-filled growth. Anchor's code
+    calls it with `?`: its error names no account. -/
 @[noinline] def acctResize (acc : AccountView) (newLen : UInt64) : SolanaM Unit := do
   let old ← AccountView.dataLen acc
   if newLen != old then
     let orig := (← loadU32 acc ABI.accOrigDataLenOffset).toUInt64
     let growth := if newLen > orig then newLen - orig else 0
-    SolanaM.require (growth <= ABI.maxPermittedDataIncrease) Err.invalidRealloc
+    SolanaM.require (growth <= ABI.maxPermittedDataIncrease) (Err.invalidRealloc ||| originNone)
     storeU64 acc ABI.accDataLenOffset newLen
     if newLen > old then
       memset (AccountView.dataPtr acc + old) 0 (newLen - old)
@@ -347,8 +351,8 @@ abbrev heapSize : UInt64 := 32768
 @[noinline] def anchorRealloc (sys payer acc : AccountView) (space : UInt64) : SolanaM Unit := do
   let cur ← AccountView.dataLen acc
   if space != cur then
-    let same ← pubkeyEq (AccountView.keyPtr payer) (AccountView.keyPtr acc)
-    SolanaM.require (!same) Err.invalidArgument
+    if ← pubkeyEq (AccountView.keyPtr payer) (AccountView.keyPtr acc) then
+      failKeys (AccountView.keyPtr payer) (AccountView.keyPtr acc) Err.invalidArgument
     let minBal ← rentMinBalance space
     let lam ← AccountView.lamports acc
     if space > cur then
@@ -360,7 +364,7 @@ abbrev heapSize : UInt64 := 32768
       if lam < minBal then rustPanic
       let amt := lam - minBal
       let pl ← AccountView.lamports payer
-      SolanaM.require (pl + amt >= pl) Err.arithmeticOverflow
+      SolanaM.require (pl + amt >= pl) (Err.arithmeticOverflow ||| originNone)
       AccountView.setLamports payer (pl + amt)
       AccountView.setLamports acc ((← AccountView.lamports acc) - amt)
     acctResize acc space
@@ -401,7 +405,7 @@ abbrev heapSize : UInt64 := 32768
       if lam < minBal then rustPanic
       let amt := lam - minBal
       let pl ← AccountView.lamports payer
-      SolanaM.require (pl + amt >= pl) Err.arithmeticOverflow
+      SolanaM.require (pl + amt >= pl) (Err.arithmeticOverflow ||| originNone)
       AccountView.setLamports payer (pl + amt)
       AccountView.setLamports acc ((← AccountView.lamports acc) - amt)
     acctResize acc space

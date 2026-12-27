@@ -145,7 +145,7 @@ decreasing_by exact fuel_dec h
   wrBytes wr colorPtr colorLen
   wrBytes wr vecPtr vecLen
 
-def entrypoint (input : Ptr) : SolanaM Unit := do
+@[inline] def dispatch (input : Ptr) : SolanaM Unit := do
   let (ix, progId) ← Input.parse0 input
   requireA (← keyIs progId programW0 programW1 programW2 programW3) AErr.declaredProgramIdMismatch
   requireA (ix.len >= 8) AErr.instructionFallbackNotFound
@@ -156,5 +156,7 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     SolanaM.fail (aerr AErr.eventInstructionStub)
   else
     SolanaM.fail (aerr AErr.instructionFallbackNotFound)
+
+def entrypoint (input : Ptr) : SolanaM Unit := unreported (dispatch input)
 
 end Ports.Favorites

@@ -69,6 +69,134 @@ abbrev errInvalidUserStateOwner : UInt32 := 6028
 abbrev errInvalidDestination : UInt32 := 6029
 abbrev errTreasuryDripRateMigrationNotNeeded : UInt32 := 6030
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+  (6000, "ProgramPaused", "New bond creation is paused"),
+  (6001, "Unauthorized", "Only the configured authority may perform this action"),
+  (6002, "InvalidMint", "Token account mint does not match the configured Bootstrap mint"),
+  (6003, "InvalidTokenProgram", "Token account program does not match the configured Bootstrap token program"),
+  (6004, "InvalidTokenOwner", "Token account owner does not match the expected owner"),
+  (6005, "BondAmountTooSmall", "Bond amount is below the configured minimum"),
+  (6006, "DurationTooShort", "Bond duration is below the configured minimum"),
+  (6007, "DurationTooLong", "Bond duration is above the configured maximum"),
+  (6008, "TooManyActiveBonds", "Wallet has reached the maximum active bond count"),
+  (6009, "MathOverflow", "Checked arithmetic failed"),
+  (6010, "InvalidBondStatus", "Bond is not in the required status"),
+  (6011, "BondNotMature", "Bond has not reached maturity"),
+  (6012, "BondAlreadyRewardEligible", "Bond has already been marked reward-eligible"),
+  (6013, "BondNotRewardEligible", "Bond is not reward-eligible yet"),
+  (6014, "AccountingNotCurrent", "Epoch accounting must be flushed before this action"),
+  (6015, "AccountingAlreadyCurrent", "Epoch accounting is already current"),
+  (6016, "EpochBucketMismatch", "Epoch bucket PDA does not match the expected epoch"),
+  (6017, "EpochBucketAlreadyProcessed", "Epoch bucket has already been processed"),
+  (6018, "EpochBucketNotProcessed", "Epoch bucket has not been processed yet"),
+  (6019, "InvalidPda", "PDA or bump does not match expected seeds"),
+  (6020, "InvalidConfig", "Config account is inconsistent"),
+  (6021, "InsufficientTokenBalance", "Source token account does not have enough tokens"),
+  (6022, "InvalidAmount", "Amount must be greater than zero"),
+  (6023, "InvalidBasisPoints", "Basis points value is invalid"),
+  (6024, "InvalidPenaltyBps", "Early-exit penalty basis points are invalid"),
+  (6025, "InvalidWeightState", "Aggregate reward weight is inconsistent"),
+  (6026, "PendingRewardsOverflow", "Pending reward amount exceeds supported token amount"),
+  (6027, "RewardVaultInsufficient", "Reward vault does not have enough tokens for the claim"),
+  (6028, "InvalidUserStateOwner", "User state owner does not match the signer"),
+  (6029, "InvalidDestination", "Destination token account is invalid"),
+  (6030, "TreasuryDripRateMigrationNotNeeded", "Treasury drip rate migration is not needed")]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "authority",
+  "bootstrap_token_mint",
+  "config",
+  "vault_authority",
+  "principal_vault",
+  "reward_vault",
+  "treasury_vault",
+  "token_program",
+  "system_program",
+  "rent",
+  "owner",
+  "user_state",
+  "bond",
+  "user_token_account",
+  "activation_bucket",
+  "maturity_bucket",
+  "contributor",
+  "contributor_token_account",
+  "payer",
+  "epoch_bucket",
+  "destination",
+  "caller",
+  "from",
+  "to",
+  "base",
+  "program",
+  "buffer",
+  "idl",
+  "account",
+  "sol_destination"]
+abbrev Acct.authority : UInt64 := 0
+abbrev Acct.bootstrap_token_mint : UInt64 := 1
+abbrev Acct.config : UInt64 := 2
+abbrev Acct.vault_authority : UInt64 := 3
+abbrev Acct.principal_vault : UInt64 := 4
+abbrev Acct.reward_vault : UInt64 := 5
+abbrev Acct.treasury_vault : UInt64 := 6
+abbrev Acct.token_program : UInt64 := 7
+abbrev Acct.system_program : UInt64 := 8
+abbrev Acct.rent : UInt64 := 9
+abbrev Acct.owner : UInt64 := 10
+abbrev Acct.user_state : UInt64 := 11
+abbrev Acct.bond : UInt64 := 12
+abbrev Acct.user_token_account : UInt64 := 13
+abbrev Acct.activation_bucket : UInt64 := 14
+abbrev Acct.maturity_bucket : UInt64 := 15
+abbrev Acct.contributor : UInt64 := 16
+abbrev Acct.contributor_token_account : UInt64 := 17
+abbrev Acct.payer : UInt64 := 18
+abbrev Acct.epoch_bucket : UInt64 := 19
+abbrev Acct.destination : UInt64 := 20
+abbrev Acct.caller : UInt64 := 21
+abbrev Acct.from : UInt64 := 22
+abbrev Acct.to : UInt64 := 23
+abbrev Acct.base : UInt64 := 24
+abbrev Acct.program : UInt64 := 25
+abbrev Acct.buffer : UInt64 := 26
+abbrev Acct.idl : UInt64 := 27
+abbrev Acct.account : UInt64 := 28
+abbrev Acct.sol_destination : UInt64 := 29
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+  "programs/bootstrap_bond_program/src/instructions/activate_bond.rs",
+  "programs/bootstrap_bond_program/src/instructions/bootstrap_treasury.rs",
+  "programs/bootstrap_bond_program/src/instructions/claim_rewards.rs",
+  "programs/bootstrap_bond_program/src/instructions/create_bond.rs",
+  "programs/bootstrap_bond_program/src/instructions/flush_epoch.rs",
+  "programs/bootstrap_bond_program/src/instructions/initialize_config.rs",
+  "programs/bootstrap_bond_program/src/instructions/migrate_treasury_drip_rate.rs",
+  "programs/bootstrap_bond_program/src/instructions/mod.rs",
+  "programs/bootstrap_bond_program/src/instructions/set_pause.rs",
+  "programs/bootstrap_bond_program/src/instructions/settle_mature_bond.rs",
+  "programs/bootstrap_bond_program/src/instructions/withdraw_bond.rs",
+  "programs/bootstrap_bond_program/src/lib.rs",
+  "programs/bootstrap_bond_program/src/math.rs"]
+abbrev Src.instructions_activate_bond : UInt64 := 0
+abbrev Src.instructions_bootstrap_treasury : UInt64 := 1
+abbrev Src.instructions_claim_rewards : UInt64 := 2
+abbrev Src.instructions_create_bond : UInt64 := 3
+abbrev Src.instructions_flush_epoch : UInt64 := 4
+abbrev Src.instructions_initialize_config : UInt64 := 5
+abbrev Src.instructions_migrate_treasury_drip_rate : UInt64 := 6
+abbrev Src.instructions : UInt64 := 7
+abbrev Src.instructions_set_pause : UInt64 := 8
+abbrev Src.instructions_settle_mature_bond : UInt64 := 9
+abbrev Src.instructions_withdraw_bond : UInt64 := 10
+abbrev Src.lib : UInt64 := 11
+abbrev Src.math : UInt64 := 12
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256

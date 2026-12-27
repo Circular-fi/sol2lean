@@ -12,6 +12,12 @@ open LeanSVM
 
 namespace Sol2Lean
 
+/-- The sBPF heap region (32 KiB at `0x300000000`), used as a raw arena where Rust would
+    allocate (e.g. a `format!` buffer larger than the 4 KiB stack frame). lean-svm itself never
+    allocates; the region exists for every program. -/
+abbrev heapBase : Ptr := 0x300000000
+abbrev heapSize : UInt64 := 32768
+
 /-- Anchor `ErrorCode` / user `#[error_code]` number as the program's `u64` result
     (`ProgramError::Custom(code)`). `Custom(0)` has its own value, 0 being a success. -/
 @[inline] def aerr (code : UInt32) : UInt64 := if code == 0 then Err.customBase else Err.custom code

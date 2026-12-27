@@ -30,6 +30,76 @@ abbrev errInvariantViolated : UInt32 := 6004
 abbrev errMathOverflow : UInt32 := 6005
 abbrev errInvalidPoolState : UInt32 := 6006
 
+/-! ### What the log says of an error (`Sol2Lean.ErrorLog`) -/
+
+/-- The program's errors: number, name, message. -/
+def errorTexts : List (UInt32 × String × String) := [
+  (6000, "InvalidFee", "Invalid fee value"),
+  (6001, "InvalidMint", "Invalid mint for the pool"),
+  (6002, "DepositTooSmall", "Depositing too little liquidity"),
+  (6003, "OutputTooSmall", "Output is below the minimum expected"),
+  (6004, "InvariantViolated", "Invariant does not hold"),
+  (6005, "MathOverflow", "Math overflowed"),
+  (6006, "InvalidPoolState", "Pool must have reserves of both tokens")]
+
+/-- The accounts' names. -/
+def accountNames : List String := [
+  "amm",
+  "admin",
+  "payer",
+  "system_program",
+  "pool",
+  "pool_authority",
+  "mint_liquidity",
+  "mint_a",
+  "mint_b",
+  "pool_account_a",
+  "pool_account_b",
+  "token_program",
+  "associated_token_program",
+  "depositor",
+  "depositor_account_liquidity",
+  "depositor_account_a",
+  "depositor_account_b",
+  "trader",
+  "trader_account_a",
+  "trader_account_b"]
+abbrev Acct.amm : UInt64 := 0
+abbrev Acct.admin : UInt64 := 1
+abbrev Acct.payer : UInt64 := 2
+abbrev Acct.system_program : UInt64 := 3
+abbrev Acct.pool : UInt64 := 4
+abbrev Acct.pool_authority : UInt64 := 5
+abbrev Acct.mint_liquidity : UInt64 := 6
+abbrev Acct.mint_a : UInt64 := 7
+abbrev Acct.mint_b : UInt64 := 8
+abbrev Acct.pool_account_a : UInt64 := 9
+abbrev Acct.pool_account_b : UInt64 := 10
+abbrev Acct.token_program : UInt64 := 11
+abbrev Acct.associated_token_program : UInt64 := 12
+abbrev Acct.depositor : UInt64 := 13
+abbrev Acct.depositor_account_liquidity : UInt64 := 14
+abbrev Acct.depositor_account_a : UInt64 := 15
+abbrev Acct.depositor_account_b : UInt64 := 16
+abbrev Acct.trader : UInt64 := 17
+abbrev Acct.trader_account_a : UInt64 := 18
+abbrev Acct.trader_account_b : UInt64 := 19
+
+/-- The source files, for `errAt`. -/
+def sourceFiles : List String := [
+  "programs/token-swap/src/instructions/create_amm.rs",
+  "programs/token-swap/src/instructions/create_pool.rs",
+  "programs/token-swap/src/instructions/deposit_liquidity.rs",
+  "programs/token-swap/src/instructions/swap_exact_tokens_for_tokens.rs",
+  "programs/token-swap/src/instructions/withdraw_liquidity.rs",
+  "programs/token-swap/src/lib.rs"]
+abbrev Src.instructions_create_amm : UInt64 := 0
+abbrev Src.instructions_create_pool : UInt64 := 1
+abbrev Src.instructions_deposit_liquidity : UInt64 := 2
+abbrev Src.instructions_swap_exact_tokens_for_tokens : UInt64 := 3
+abbrev Src.instructions_withdraw_liquidity : UInt64 := 4
+abbrev Src.lib : UInt64 := 5
+
 /-! ### Heap map (32 KiB): account walker, exit scratch, detached copies, handlers -/
 
 abbrev walkCap : UInt64 := 256

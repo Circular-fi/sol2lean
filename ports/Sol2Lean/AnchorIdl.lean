@@ -128,7 +128,8 @@ abbrev discIdlAccount : UInt64 := 0x9e7b903abf624618
   -- `&buffer.trailing_data()[..buffer_len]` panics past the buffer's end
   if 44 + bl > (← AccountView.dataLen buffer) then rustPanic
   -- `require_gte!(target.len(), buffer_len)`
-  requireA ((← AccountView.dataLen idl) - 44 >= bl) AErr.requireGteViolated
+  let room := (← AccountView.dataLen idl) - 44
+  requireValues (room >= bl) room bl (aerr AErr.requireGteViolated)
   memcpy (AccountView.dataPtr idl + 44) (AccountView.dataPtr buffer + 44) bl
 
 end Sol2Lean.Idl
