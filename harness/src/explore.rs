@@ -25,14 +25,23 @@
 //!
 //! It is then committed on both sides, so that the next round starts from the state it made.
 //!
+//! Against a generated skeleton (`--skeleton`), a call that its validation accepts stops at the
+//! sentinel, and must be one that the original's validation accepts; after a commit it takes the
+//! original's state. When no call of an instruction succeeds, the deepest one its validation
+//! accepts is varied and perturbed all the same (nothing is committed); when its validation accepts
+//! none, the accounts it lacks are made up (`explore/forge.rs`).
+//!
 //! There is no chain truth for these calls, only A = B. Signatures are not verified (the replay's
 //! LiteSVM), so any account can sign, as the program's authorities do on chain.
+
+mod forge;
+mod targeted;
 
 use {
     crate::{
         anchor::disc,
         diff_account,
-        replay::TxRec,
+        replay::{sync_to_a, Skeleton, TxRec},
         variants::{self, Registry, Variant, VariantRun},
         AccountDiff,
     },
@@ -293,6 +302,8 @@ pub struct Model {
     pub enums: BTreeMap<String, Vec<Vec<Ty>>>,
     /// account discriminator → type name
     pub account_types: BTreeMap<[u8; 8], String>,
+    /// the account types of another program → that program
+    pub foreign: BTreeMap<String, Address>,
     pub consts: BTreeMap<String, u64>,
     /// `pubkey!("…")` constants
     pub key_consts: BTreeMap<String, Address>,
@@ -332,6 +343,7 @@ impl Model {
         let mut structs = BTreeMap::new();
         let mut enums = BTreeMap::new();
         let mut account_types = BTreeMap::new();
+        let mut foreign = BTreeMap::new();
         for t in m["types"].as_array().into_iter().flatten() {
             let name = t["name"].as_str().unwrap_or("").to_string();
             if let Some(vs) = t["variants"].as_array() {
@@ -348,7 +360,12 @@ impl Model {
             if let Some(fs) = fields {
                 structs.insert(name.clone(), fs);
                 if t["attr"] == "account" {
-                    account_types.insert(disc("account", &name), name);
+                    // (a type of another crate may have been renamed)
+                    let theirs = t["of"]["name"].as_str().unwrap_or(&name);
+                    if let Some(k) = t["of"]["owner"].as_str().and_then(|o| key_consts.get(o)) {
+                        foreign.insert(name.clone(), *k);
+                    }
+                    account_types.insert(disc("account", theirs), name);
                 }
             }
         }
@@ -379,7 +396,7 @@ impl Model {
             })
             .collect();
         let user_errors = m["errors"]["offset"].as_u64().unwrap_or(6000) as u32;
-        Model { name: m["name"].as_str().unwrap_or("").to_string(), ixs, structs, enums, account_types, consts, key_consts, user_errors }
+        Model { name: m["name"].as_str().unwrap_or("").to_string(), ixs, structs, enums, account_types, foreign, consts, key_consts, user_errors }
     }
 
     pub fn enc(&self, ty: &Ty, v: &Val, out: &mut Vec<u8>) -> Option<()> {
@@ -698,7 +715,11 @@ fn classify(result: &str, logs: &[String], user_errors: u32) -> (Out, Option<(St
     let i = logs.iter().rposition(|l| l.starts_with("Program log: AnchorError"));
     let lr = i.and_then(|i| {
         let rest = &logs[i + 1..];
-        let at = |tag: &str| rest.iter().position(|l| l == &format!("Program log: {tag}:")).and_then(|j| rest.get(j + 1)).map(|l| l.trim_start_matches("Program log: ").to_string());
+        // two keys: each on its own line; two other values: `Left: 41`
+        let at = |tag: &str| {
+            let (j, v) = rest.iter().enumerate().find_map(|(j, l)| Some((j, l.strip_prefix(&format!("Program log: {tag}:"))?)))?;
+            if v.is_empty() { rest.get(j + 1).map(|l| l.trim_start_matches("Program log: ").to_string()) } else { Some(v.trim().to_string()) }
+        };
         Some((at("Left")?, at("Right")?))
     });
     let Some(i) = i else {
@@ -719,6 +740,25 @@ fn classify(result: &str, logs: &[String], user_errors: u32) -> (Out, Option<(St
         Out::Body { code }
     };
     (out, lr)
+}
+
+/// How far the call got: validation runs the accounts in order; an error after a CPI the program
+/// made (an `init`, a transfer) comes from the handler or the account it creates. In the handler,
+/// a later line of the source (`thrown in <file>:<line>`) counts as deeper.
+fn depth(def: &IxDef, o: &Out, logs: &[String]) -> i32 {
+    match o {
+        Out::Ok => 1000,
+        Out::Body { code } => 500 + code.rsplit(':').next().and_then(|l| l.parse::<i32>().ok()).unwrap_or(0).min(400),
+        // Anchor deserializes every account first (`Account…`, `InvalidProgram…` errors), then
+        // checks the constraints: a constraint error is deeper than any of the first pass
+        Out::Acct { name, code } => {
+            let pass = if code.starts_with("Account") || code.starts_with("InvalidProgram") { 0 } else { def.fields.len() as i32 };
+            100 + pass + def.fields.iter().position(|f| &f.name == name).unwrap_or(0) as i32
+        }
+        Out::Other(_) if logs.iter().any(|l| l.ends_with(" invoke [2]")) => 450,
+        Out::Other(_) => 60,
+        Out::Decode => 10,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -745,15 +785,21 @@ pub struct IxReport {
     pub ab_match: usize,
     /// rounds in which a call succeeded
     pub ok_rounds: Vec<usize>,
+    /// against a skeleton: rounds in which no call succeeded and one got past the validation
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reached_rounds: Vec<usize>,
+    /// against a skeleton: only with accounts made up (`forge.rs`) did a call get past it
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub forged: bool,
     /// how the original ended, over every probe
     pub outcomes: BTreeMap<String, usize>,
     /// the deepest outcome reached, over every round
     pub deepest: String,
     #[serde(skip)]
     deepest_depth: i32,
-    /// variants of the successful calls: run, A = B, known gaps
+    /// variants of the successful calls (or of `reached_rounds`'): run, A = B, known gaps
     pub variants: (usize, usize, usize),
-    /// state perturbations of the successful calls: run, A = B, known gaps
+    /// state perturbations of the same calls: run, A = B, known gaps
     pub state: (usize, usize, usize),
     /// why the instruction was not explored
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -792,6 +838,8 @@ pub struct ExploreReport {
     /// Token-2022 mints made (decimals 0 to 9, the explorer's key as authority): a call wants a
     /// Token-2022 mint and the state has none
     pub mints_made: usize,
+    /// against a skeleton: calls that are no instruction of the model, and A = B among them
+    pub entry: (usize, usize),
 }
 
 impl ExploreReport {
@@ -842,6 +890,8 @@ pub struct Explorer<'a> {
     token_info: BTreeMap<Address, (Address, Address)>,
     /// the clock's time when the round's state was read
     now: i64,
+    /// B is a skeleton: judged by its rule
+    pub skeleton: Option<&'a Skeleton>,
     pub report: ExploreReport,
 }
 
@@ -883,6 +933,7 @@ impl<'a> Explorer<'a> {
             leaves: BTreeMap::new(),
             token_info: BTreeMap::new(),
             now: 0,
+            skeleton: None,
             report,
         }
     }
@@ -1273,7 +1324,7 @@ impl<'a> Explorer<'a> {
         let old = Self::set_clock(a, b, clock.0, clock.1);
         let (program, programdata) = (self.program, self.programdata());
         let ignored = |k: &Address| *k == program || *k == programdata;
-        let r = variants::run_with(a, b, var, self.payer, seed, &ignored, None, &ignored);
+        let r = variants::run_with(a, b, var, self.payer, seed, &ignored, self.skeleton, &ignored, None);
         if let Some(c) = old {
             a.set_sysvar(&c);
             b.set_sysvar(&c);
@@ -1307,6 +1358,12 @@ impl<'a> Explorer<'a> {
                 ..Default::default()
             })
             .collect();
+        if self.skeleton.is_some() {
+            let fund = Account { lamports: 1_000_000_000_000, data: vec![], owner: Address::default(), executable: false, rent_epoch: 0 };
+            forge::set(a, self.payer, Some(fund.clone()));
+            forge::set(b, self.payer, Some(fund));
+            self.entry(a, b);
+        }
         for round in 1..=self.rounds {
             let fund = Account { lamports: 1_000_000_000_000, data: vec![], owner: Address::default(), executable: false, rent_epoch: 0 };
             a.set_account(self.payer, fund.clone()).unwrap();
@@ -1341,33 +1398,19 @@ impl<'a> Explorer<'a> {
         let after: BTreeSet<usize> = (0..tso.len()).filter(|&k| tso[k].is_some_and(|x| !self.hpool.times.contains(&x) && !self.spool.times.contains(&x))).collect();
         let debug = std::env::var("S2L_EXPLORE_DEBUG").is_ok_and(|v| v == def.name || v == "*");
         let field_index = |name: &str| def.fields.iter().position(|f| f.name == name);
-        // how far the call got: validation runs the accounts in order; an error after a CPI the
-        // program made (an `init`, a transfer) comes from the handler or the account it creates
-        // in the handler, a later line of the source (`thrown in <file>:<line>`) counts as deeper
-        let depth = |o: &Out, logs: &[String]| match o {
-            Out::Ok => 1000,
-            Out::Body { code } => 500 + code.rsplit(':').next().and_then(|l| l.parse::<i32>().ok()).unwrap_or(0).min(400),
-            // Anchor deserializes every account first (`Account…`, `InvalidProgram…` errors),
-            // then checks the constraints: a constraint error is deeper than any of the first pass
-            Out::Acct { name, code } => {
-                let pass = if code.starts_with("Account") || code.starts_with("InvalidProgram") { 0 } else { def.fields.len() as i32 };
-                100 + pass + field_index(name).unwrap_or(0) as i32
-            }
-            Out::Other(_) if logs.iter().any(|l| l.ends_with(" invoke [2]")) => 450,
-            Out::Other(_) => 60,
-            Out::Decode => 10,
-        };
         // the most recent call of the history, else the likeliest candidates
         let first = hist.first().cloned().unwrap_or(Assign { acc: cands.iter().map(|c| c[0]).collect(), args: argc.iter().map(|c| c[0].clone()).collect(), ts: 0, slot: 0 });
-        let mut best_depth = -1;
+        let (mut best_depth, mut best) = (-1, first.clone());
         let mut visited: BTreeSet<Assign> = BTreeSet::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
         // the handler errors whose later instants went first
         let mut timed: BTreeSet<String> = BTreeSet::new();
         let mut neighbors: Vec<Assign> = vec![];
         // tried before the neighbors: the first call, then each correction the original asks for
-        let mut pending: Vec<Assign> = vec![first];
+        let mut pending: Vec<Assign> = vec![first.clone()];
         let (mut probes, mut oks) = (0, 0);
+        // against a skeleton: the deepest call the validation accepts and the handler refuses
+        let mut reached: Option<(i32, Assign, Instruction)> = None;
         while probes < self.budget {
             let repairing = !pending.is_empty();
             let Some(s) = pending.pop().or_else(|| neighbors.pop()) else { break };
@@ -1386,7 +1429,7 @@ impl<'a> Explorer<'a> {
             if self.note(round, &def.name, &r) {
                 self.report.instructions[i].ab_match += 1;
             }
-            let d = depth(&out, &r.logs_a);
+            let d = depth(def, &out, &r.logs_a);
             let novel = seen.insert(out.key());
             if debug {
                 let acc: Vec<String> = s.acc.iter().map(|k| k.to_string()[..6].to_string()).collect();
@@ -1397,12 +1440,15 @@ impl<'a> Explorer<'a> {
                     }
                 }
             }
+            if out != Out::Ok && r.ab_match && self.skeleton.is_some_and(|k| k.reached(&r.b)) && reached.as_ref().is_none_or(|x| d > x.0) {
+                reached = Some((d, s.clone(), ix.clone()));
+            }
             if out == Out::Ok {
                 oks += 1;
                 if oks == 1 {
                     self.perturb(a, b, def, i, round, &s, &ix, registry);
                 }
-                self.commit(a, b, def, i, round, &s, ix, owned);
+                self.commit(a, b, def, i, round, (tso[s.ts], slo[s.slot]), ix, owned);
                 self.harvest_state(a, owned);
                 if oks >= MAX_OK {
                     break;
@@ -1411,7 +1457,7 @@ impl<'a> Explorer<'a> {
             // a new best: deeper, as deep with another outcome, or a correction as deep (it moves
             // the search to another account: another user, another position)
             if d > best_depth || (d == best_depth && (novel || repairing)) {
-                best_depth = d;
+                (best_depth, best) = (d, s.clone());
                 let rep = &mut self.report.instructions[i];
                 if rep.deepest.is_empty() || d >= rep.deepest_depth {
                     rep.deepest = out.key();
@@ -1446,26 +1492,7 @@ impl<'a> Explorer<'a> {
             // associated token account `init_if_needed` creates), in place of an account to
             // create or one that does not exist
             pending.extend(lr.as_ref().and_then(|lr| Self::repair(def, &s, &out, lr)));
-            let unknown = r.logs_a.iter().find_map(|l| l.strip_prefix("Instruction references an unknown account ")).and_then(|k| Address::from_str(k.trim()).ok());
-            if let Some(k) = unknown {
-                let n = pending.len();
-                for j in (0..def.fields.len()).rev() {
-                    // an account to create, one that does not exist, or an unchecked one (the
-                    // accounts a program passes on to its CPIs: an ATA it creates in its handler)
-                    let unchecked = matches!(def.fields[j].kind.as_str(), "UncheckedAccount" | "AccountInfo");
-                    if def.fields[j].init().is_some() || a.get_account(&s.acc[j]).is_none() || (unchecked && s.acc[j] != k) {
-                        let mut t = s.clone();
-                        t.acc[j] = k;
-                        pending.push(t);
-                    }
-                }
-                // no field fits: passed after the struct's accounts (`remaining_accounts`)
-                if pending.len() == n && !s.acc.contains(&k) {
-                    let mut t = s.clone();
-                    t.acc.push(k);
-                    pending.push(t);
-                }
-            }
+            pending.extend(self.unknown(a, def, &s, &r.logs_a));
             // a token constraint failed on a token account: the account the model says it must be
             // (the owner's associated account, or one the explorer makes), tried first
             if let Out::Acct { name, .. } = &out {
@@ -1481,6 +1508,15 @@ impl<'a> Explorer<'a> {
                 }
             }
             pending.retain(|t| !visited.contains(t));
+        }
+        // a skeleton is judged on its validation: a call that gets past it is enough
+        if let Some((_, s, ix)) = reached.filter(|_| oks == 0) {
+            self.report.instructions[i].reached_rounds.push(round);
+            self.perturb(a, b, def, i, round, &s, &ix, registry);
+        }
+        let rep = &self.report.instructions[i];
+        if self.skeleton.is_some() && round == self.rounds && rep.ok_rounds.is_empty() && rep.reached_rounds.is_empty() {
+            self.forge(a, b, def, i, round, vec![first, best], &cands, &argc, registry);
         }
     }
 
@@ -1568,6 +1604,29 @@ impl<'a> Explorer<'a> {
                     v.push(t);
                 }
             }
+        }
+        v
+    }
+
+    /// The account a CPI needed and the call did not pass, in each place it may go.
+    fn unknown(&self, a: &LiteSVM, def: &IxDef, s: &Assign, logs: &[String]) -> Vec<Assign> {
+        let Some(k) = logs.iter().find_map(|l| l.strip_prefix("Instruction references an unknown account ")).and_then(|k| Address::from_str(k.trim()).ok()) else { return vec![] };
+        let mut v = vec![];
+        for j in (0..def.fields.len()).rev() {
+            // an account to create, one that does not exist, or an unchecked one (the accounts a
+            // program passes on to its CPIs: an ATA it creates in its handler)
+            let unchecked = matches!(def.fields[j].kind.as_str(), "UncheckedAccount" | "AccountInfo");
+            if def.fields[j].init().is_some() || a.get_account(&s.acc[j]).is_none() || (unchecked && s.acc[j] != k) {
+                let mut t = s.clone();
+                t.acc[j] = k;
+                v.push(t);
+            }
+        }
+        // no field fits: passed after the struct's accounts (`remaining_accounts`)
+        if v.is_empty() && !s.acc.contains(&k) {
+            let mut t = s.clone();
+            t.acc.push(k);
+            v.push(t);
         }
         v
     }
@@ -1780,7 +1839,7 @@ impl<'a> Explorer<'a> {
             let Some((tname, v, used)) = self.model.decode_account(&acc.data) else { continue };
             let mut leaves = vec![];
             leaf_paths(&self.model, &Ty::Def(tname.clone()), &v, &mut vec![], &snake(&tname), &mut leaves);
-            for (path, label, ty, cur) in leaves.into_iter().take(32) {
+            for (path, label, ty, cur) in leaves.into_iter().filter(|l| l.2 != Ty::Key).take(32) {
                 for new in scalar_alternatives(&ty, &cur) {
                     let mut v2 = v.clone();
                     set_at(&mut v2, &path, new.clone());
@@ -1813,13 +1872,16 @@ impl<'a> Explorer<'a> {
                 }
             }
         }
+        if self.skeleton.is_some() {
+            self.targeted(a, b, def, i, round, s, ix);
+        }
     }
 
-    /// Run the successful call for good on both sides: the next round starts from its state.
+    /// Run the successful call for good on both sides, at the time and slot it succeeded with (the options
+    /// change with the state): the next round starts from its state.
     #[allow(clippy::too_many_arguments)]
-    fn commit(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, i: usize, round: usize, s: &Assign, ix: Instruction, owned: &mut BTreeSet<Address>) {
-        let (tso, slo) = self.clock_options();
-        let old = Self::set_clock(a, b, tso[s.ts], slo[s.slot]);
+    fn commit(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, i: usize, round: usize, (at, slot): (Option<i64>, Option<u64>), ix: Instruction, owned: &mut BTreeSet<Address>) {
+        let old = Self::set_clock(a, b, at, slot);
         self.seq += 1;
         let msg = Message::new_with_blockhash(std::slice::from_ref(&ix), Some(&self.payer), &a.latest_blockhash());
         let keys = msg.account_keys.clone();
@@ -1832,31 +1894,32 @@ impl<'a> Explorer<'a> {
             })
             .collect();
         let tx = Transaction { signatures: sigs, message: msg };
-        let ra = a.send_transaction(tx.clone()).map(|_| ()).map_err(|e| format!("{:?}", e.err));
-        let rb = b.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}", e.err));
-        a.expire_blockhash();
-        b.expire_blockhash();
+        let ((ra, la), (rb, lb)) = (variants::exec(a, tx.clone().into()), variants::exec(b, tx.into()));
+        let verdict = self.skeleton.and_then(|sk| sk.verdict(&ra, &rb, &la, &lb));
         if let Some(c) = old {
             a.set_sysvar(&c);
             b.set_sysvar(&c);
         }
         let mut diffs = vec![];
         let programdata = self.programdata();
-        for k in keys.iter().filter(|k| **k != self.program && **k != programdata) {
+        let keys: Vec<Address> = keys.into_iter().filter(|k| *k != self.program && *k != programdata).collect();
+        if verdict.is_some() {
+            sync_to_a(a, b, &keys, &self.program);
+        }
+        for k in &keys {
             diff_account(k, a.get_account(k), b.get_account(k), &mut diffs);
             if a.get_account(k).is_some_and(|x| x.owner == self.program) && owned.insert(*k) {
                 self.created.push(*k);
             }
         }
-        let fmt = |r: &Result<(), String>| r.clone().err().unwrap_or("ok".into());
-        if ra != rb || !diffs.is_empty() {
-            self.report.divergences.push(Divergence { round, instruction: def.name.clone(), label: "commit".into(), a: fmt(&ra), b: fmt(&rb), account_diffs: diffs });
+        if !verdict.unwrap_or(ra == rb) || !diffs.is_empty() {
+            self.report.divergences.push(Divergence { round, instruction: def.name.clone(), label: "commit".into(), a: ra, b: rb, account_diffs: diffs });
         }
         let rep = &mut self.report.instructions[i];
         rep.ok_rounds.push(round);
         if rep.calls.len() < 2 {
             let accs: Vec<String> = def.fields.iter().zip(&ix.accounts).map(|(f, m)| format!("{}={}", f.name, m.pubkey)).collect();
-            let clock = match (tso[s.ts], slo[s.slot]) {
+            let clock = match (at, slot) {
                 (None, None) => String::new(),
                 (t, sl) => format!(" clock(ts={t:?}, slot={sl:?})"),
             };
@@ -1886,7 +1949,7 @@ impl<'a> Explorer<'a> {
                 x.deepest
             );
         }
-        let probes: usize = r.instructions.iter().map(|x| x.probes + x.variants.0 + x.state.0).sum();
+        let probes = r.entry.0 + r.instructions.iter().map(|x| x.probes + x.variants.0 + x.state.0).sum::<usize>();
         let never: Vec<&str> = r.instructions.iter().filter(|x| x.history == 0).map(|x| x.name.as_str()).collect();
         let never_ok = r.instructions.iter().filter(|x| x.history == 0 && !x.ok_rounds.is_empty()).count();
         let ok = r.instructions.iter().filter(|x| !x.ok_rounds.is_empty()).count();
@@ -1901,6 +1964,12 @@ impl<'a> Explorer<'a> {
             r.zeroed_accounts_made,
             r.mints_made
         );
+        if self.skeleton.is_some() {
+            let past = |f: fn(&IxReport) -> bool| r.instructions.iter().filter(|x| f(x)).map(|x| x.name.as_str()).collect::<Vec<_>>();
+            let (reached, forged) = (past(|x| !x.reached_rounds.is_empty() && x.ok_rounds.is_empty()), past(|x| x.forged));
+            let none = past(|x| x.skipped.is_none() && x.ok_rounds.is_empty() && x.reached_rounds.is_empty() && !x.forged);
+            println!("explore: past the validation only: {}; with accounts made up: {}; never past it: {} ({})", reached.len(), forged.len(), none.len(), none.join(", "));
+        }
         if !r.known_gaps.is_empty() {
             println!("explore: explained by a known gap: {:?}", r.known_gaps);
         }
@@ -1979,7 +2048,7 @@ fn subst_num(v: &mut Val, from: &Val, to: &Val) -> bool {
 /// and the elements of a list after its first two are left out.
 fn leaf_paths(m: &Model, ty: &Ty, v: &Val, path: &mut Vec<usize>, label: &str, out: &mut Vec<(Vec<usize>, String, Ty, Val)>) {
     match (ty, v) {
-        (Ty::U(_) | Ty::I(_) | Ty::Bool, _) => out.push((path.clone(), label.to_string(), ty.clone(), v.clone())),
+        (Ty::U(_) | Ty::I(_) | Ty::Bool | Ty::Key, _) => out.push((path.clone(), label.to_string(), ty.clone(), v.clone())),
         (Ty::Def(n), Val::L(xs)) => {
             if let Some(fs) = m.structs.get(n) {
                 for (j, ((f, t), x)) in fs.iter().zip(xs).enumerate() {
@@ -2064,6 +2133,7 @@ mod tests {
             // `enum S { A, B(u16, Pubkey) }`
             enums: BTreeMap::from([("S".to_string(), vec![vec![], vec![Ty::U(2), Ty::Key]])]),
             account_types: BTreeMap::new(),
+            foreign: BTreeMap::new(),
             consts: BTreeMap::from([("N".to_string(), 4)]),
             key_consts: BTreeMap::new(),
             user_errors: 6000,
@@ -2134,6 +2204,8 @@ mod tests {
         let body = ["Program log: AnchorError thrown in programs/x/src/lib.rs:84. Error Code: VotingNotExpired. Error Number: 6004. Error Message: Voting not expired.".to_string()];
         assert_eq!(classify("InstructionError(0, Custom(6004))", &body, 6000).0, Out::Body { code: "VotingNotExpired at programs/x/src/lib.rs:84".into() });
         assert_eq!(classify("InstructionError(0, Custom(6001))", &[], 6000).0, Out::Body { code: "Custom(6001)".into() });
+        let space = ["Program log: AnchorError caused by account: board. Error Code: ConstraintSpace. Error Number: 2019. Error Message: A space constraint was violated.", "Program log: Left: 41", "Program log: Right: 49"].map(String::from);
+        assert_eq!(classify("InstructionError(0, Custom(2019))", &space, 6000).1, Some(("41".into(), "49".into())));
         // Anchor 0.14: no log; its constraint codes are below the program's
         assert_eq!(classify("InstructionError(0, Custom(305))", &[], 300).0, Out::Body { code: "Custom(305)".into() });
         assert_eq!(classify("InstructionError(0, Custom(141))", &[], 300).0, Out::Other("InstructionError(0, Custom(141))".into()));

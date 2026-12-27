@@ -19,6 +19,9 @@ Usage:
                                                               its history (a bare System CreateAccount
                                                               in another transaction): owner and size
                                                               today, for the replay to recreate them
+  capture.py others <txs.jsonl> <program_id> <out.json>       accounts of other programs that the
+                                                              program's instructions receive: owner and
+                                                              bytes today, for the replay to show them
   capture.py elf <program_id> <out.so> --expect <sha256>      … refused unless its hash is that one
   capture.py earlier-elf <program_id> <signatures.json> <txs.jsonl> <outdir>
                                                               each version of the program that ran
@@ -84,7 +87,7 @@ def signatures(pid, out):
 def fetch_tx(sig):
     # The public RPC sometimes answers null for a transaction it does have: retry before marking it.
     for i in range(4):
-        t = rpc("getTransaction", [sig["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 0,
+        t = rpc("getTransaction", [sig["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 1,
                                                     "commitment": "confirmed"}])
         if t is not None:
             break
@@ -97,6 +100,8 @@ def fetch_tx(sig):
         # what the signers signed: all signatures and the blockhash (`verify`)
         "signatures": t["transaction"]["signatures"], "recentBlockhash": m["recentBlockhash"],
         "version": t.get("version"), "header": m["header"], "accountKeys": m["accountKeys"],
+        # a version 1 message (SIMD-0385) carries its compute budget
+        "transactionConfig": m.get("transactionConfig"),
         "addressTableLookups": m.get("addressTableLookups"), "loadedAddresses": meta.get("loadedAddresses"),
         "instructions": m["instructions"], "err": meta["err"], "fee": meta["fee"],
         "preBalances": meta["preBalances"], "postBalances": meta["postBalances"],
@@ -251,7 +256,7 @@ def earlier_elf(pid, sig_file, txs, outdir):
                 time.sleep(max(0.0, start[0] - time.monotonic()))
                 start[0] = time.monotonic() + 1.05
             try:
-                return rpc("getTransaction", [s["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 0}])
+                return rpc("getTransaction", [s["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 1}])
             except Exception as e:
                 print(f"{s['signature']}: {e}", flush=True)
                 return None
@@ -340,7 +345,7 @@ def clock(txs, out):
     print(f"{len(res)} slots known, {len(slots)} to fetch", flush=True)
     for n, s in enumerate(slots):
         b = rpc("getBlock", [s, {"encoding": "json", "transactionDetails": "none", "rewards": False,
-                                 "maxSupportedTransactionVersion": 0, "commitment": "confirmed"}])
+                                 "maxSupportedTransactionVersion": 1, "commitment": "confirmed"}])
         res[str(s)] = {"blockTime": b["blockTime"], "parentSlot": b["parentSlot"],
                        "parentBlockTime": rpc("getBlockTime", [b["parentSlot"]])}
         if n % 20 == 19:
@@ -440,6 +445,41 @@ def external(sig_file, txs, pid, out, dry=None):
     print(f"{len(res) - n_mints} of them owned by the program today, {n_mints} mints no token balance shows")
 
 
+# what the replay has or rebuilds: System accounts, builtins, sysvars, token accounts and mints
+REBUILT = {"11111111111111111111111111111111", "NativeLoader1111111111111111111111111111111",
+           "Sysvar1111111111111111111111111111111111111", *TOKEN_PROGRAMS}
+
+
+def others(txs, pid, out):
+    """The accounts of other programs that the program's instructions receive, at the top level or
+    through CPI: owner and bytes today, or only that it is a program (replay rule 30)."""
+    keys_of = lambda r: r["accountKeys"] + (r.get("loadedAddresses") or {}).get("writable", []) + (r.get("loadedAddresses") or {}).get("readonly", [])
+    given = set()
+    for r in records(txs):
+        if "accountKeys" in r:
+            keys = keys_of(r)
+            for ix in list(r["instructions"]) + [ix for s in (r.get("innerInstructions") or []) for ix in s["instructions"]]:
+                if keys[ix["programIdIndex"]] == pid:
+                    given.update(keys[a] for a in ix["accounts"])
+    given, res, small = sorted(given - {pid}), {}, []
+    for i in range(0, len(given), 90):
+        r = rpc("getMultipleAccounts", [given[i:i + 90], {"encoding": "base64", "dataSlice": {"offset": 0, "length": 0}}])
+        for k, v in zip(given[i:i + 90], r["value"]):
+            if v is None or v["owner"] in REBUILT or v["owner"] == pid:
+                continue
+            if v["executable"]:
+                res[k] = {"owner": v["owner"], "executable": True}
+            elif v.get("space", 0) <= 1 << 18:  # larger ones are left out: the RPC would refuse the page
+                small.append(k)
+    for i in range(0, len(small), 20):
+        for k, v in zip(small[i:i + 20], rpc("getMultipleAccounts", [small[i:i + 20], {"encoding": "base64"}])["value"]):
+            if v is not None:
+                res[k] = {"owner": v["owner"], "data": base64.b64decode(v["data"][0]).hex()}
+    json.dump(res, open(out, "w"), indent=0)
+    print(f"{len(given)} accounts given to the program: {sum(1 for v in res.values() if 'data' in v)} of other programs, "
+          f"{sum(1 for v in res.values() if 'executable' in v)} programs")
+
+
 def cu16(n):
     """Solana's compact-u16 (shortvec) length prefix."""
     out = b""
@@ -452,10 +492,19 @@ def cu16(n):
 
 
 def message_bytes(r):
-    """The serialized message the signers signed, rebuilt from a captured record (legacy or v0)."""
+    """The serialized message the signers signed, rebuilt from a captured record (legacy, v0 or v1)."""
     h = r["header"]
     out = b"" if r.get("version") in (None, "legacy") else bytes([0x80 | int(r["version"])])
     out += bytes([h["numRequiredSignatures"], h["numReadonlySignedAccounts"], h["numReadonlyUnsignedAccounts"]])
+    if r.get("version") == 1:  # SIMD-0385: which budget fields are set, their values, the instructions' headers first
+        c, keys, ixs = r["transactionConfig"], r["accountKeys"], [(ix, b58dec(ix["data"])) for ix in r["instructions"]]
+        fields = [(c.get(k), mask, size) for k, mask, size in (("priorityFee", 3, 8), ("computeUnitLimit", 4, 4),
+                  ("loadedAccountsDataSizeLimit", 8, 4), ("heapSize", 16, 4)) if c.get(k) is not None]
+        out += sum(m for _, m, _ in fields).to_bytes(4, "little") + b58dec(r["recentBlockhash"]).rjust(32, b"\0")
+        out += bytes([len(ixs), len(keys)]) + b"".join(b58dec(k).rjust(32, b"\0") for k in keys)
+        out += b"".join(v.to_bytes(n, "little") for v, _, n in fields)
+        out += b"".join(bytes([ix["programIdIndex"], len(ix["accounts"])]) + len(d).to_bytes(2, "little") for ix, d in ixs)
+        return out + b"".join(bytes(ix["accounts"]) + d for ix, d in ixs)
     out += cu16(len(r["accountKeys"])) + b"".join(b58dec(k).rjust(32, b"\0") for k in r["accountKeys"])
     out += b58dec(r["recentBlockhash"]).rjust(32, b"\0")
     out += cu16(len(r["instructions"]))
@@ -504,7 +553,7 @@ def ottersec(pid):
         raise SystemExit(1)
 
 
-SAME = ("slot", "blockTime", "version", "header", "accountKeys", "addressTableLookups", "loadedAddresses",
+SAME = ("slot", "blockTime", "version", "header", "accountKeys", "transactionConfig", "addressTableLookups", "loadedAddresses",
         "instructions", "err", "fee", "preBalances", "postBalances", "innerInstructions", "logMessages")
 # compared only when the stored record has them (older records were captured without)
 SAME_IF_STORED = ("preTokenBalances", "postTokenBalances")
@@ -546,5 +595,5 @@ def verify(txs, *opts):
 if __name__ == "__main__":
     cmd = sys.argv[1]
     {"signatures": signatures, "transactions": transactions, "elf": elf, "accounts": accounts,
-     "clock": clock, "prefix": prefix, "external": external, "verify": verify,
+     "clock": clock, "prefix": prefix, "external": external, "others": others, "verify": verify,
      "ottersec": ottersec, "programdata": programdata, "earlier-elf": earlier_elf}[cmd](*sys.argv[2:])

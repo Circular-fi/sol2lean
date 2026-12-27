@@ -36,7 +36,7 @@ for p in "${PROGRAMS[@]}"; do
   (cd ports && lake build "Gen.$mod.Proofs" "Gen.$mod.Skeleton" 2>&1 | grep -E "error|warning: declaration uses 'sorry'" && exit 1 || true)
   (cd ports && lake exe lean-svm build "Gen.$mod.Skeleton" "Gen.$mod.Skeleton.entrypoint" -o "../programs/elf/gen/$name.skeleton.so" | grep "ELF .so size")
   profile=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['profile'])" "ports/Gen/$mod/Report.json")
-  vcodes=$(python3 -I -c "import json,sys; c=json.load(open(sys.argv[1])).get('validation_codes',[]); print(','.join(map(str,c)) if c else '0')" "ports/Gen/$mod/Report.json")
+  vcodes=$(python3 -I -c "import json,sys; c=json.load(open(sys.argv[1])).get('validation_codes',[]); print(','.join(map(str,c)))" "ports/Gen/$mod/Report.json")
   has_handlers=$(grep -q "SolanaM.fail (aerr 999999)  -- TODO" "ports/Gen/$mod/Handlers.lean" && echo no || echo yes)
   if [ "$has_handlers" = yes ]; then
     (cd ports && lake build "Gen.$mod.Program" 2>&1 | grep -E "error" && exit 1 || true)

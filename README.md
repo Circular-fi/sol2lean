@@ -38,7 +38,8 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
 | 1c | Optional backend: recent transactions on their exact mainnet state ([Circular Replay](https://docs.circular.fi/v2/replay)), no history and no replay-context rule | a lending protocol (Anchor 1.1.2): its 76 most recent transactions, every snapshot checked against the chain (signatures, balances, clock, bytecode); 76/76 reproduced, with every loaded account ending as recorded; its generated skeleton equal on 76/76 and 8 380 variants ([report](docs/circular/REPORT.md)) |
 | 2 | Generate the Anchor layer from the source, with proofs | 7 programs, 3 Anchor versions, no hand-written constraint; 312 of 367 check removals are caught by the differential, the other 55 checks cannot fail; theorems for 34 of 94 field-constraint functions ([report](docs/phase2/REPORT.md)) |
 | 2b | A codegen profile for Anchor 0.27–0.29, from anchor-syn 0.29's sources | Aquadoge presale (deployed, Anchor 0.29.0): the generated skeleton matches the deployed ELF on all 1 206 mainnet transactions and 31 873 variants, no divergence (3 774 known `rust-heap` gaps); anchor-vault built with 0.29: 40/40 steps, 694 variants, skeleton and whole program. Also fixes 0.30's short-instruction error ([report](docs/phase2/REPORT.md#anchor-029-and-02x-profiles)) |
-| 2c | Translate what published programs use, or refuse it by name; a small program for each construct, built with Anchor and compared | of 261 published Anchor programs, 195 are accepted and compile to an ELF, not compared with the deployed ones; 68 small programs equal on 4 052 transactions and 100 889 variants, but for known `rust-heap` gaps, and 6 refused as expected ([coverage](docs/COVERAGE.md)) |
+| 2c | Translate what published programs use, or refuse it by name; a small program for each construct, built with Anchor and compared | of 261 published Anchor programs, 195 are accepted and compile to an ELF; 68 small programs equal on 4 062 transactions and 100 932 variants, but for known `rust-heap` gaps, and 6 refused as expected ([coverage](docs/COVERAGE.md)) |
+| 2d | Compare the generated validation of accepted programs with the deployed ones: history, variants, invented calls | 40 programs, 0 divergence on 3 930 transactions, 350 607 variants and 130 687 invented calls, but for known gaps; one program had shown a mistake of the generator, since corrected; 80 of 100 generated checks removed at random are noticed ([report](docs/phase2/DEPLOYED.md)) |
 | 3 | Agents write the handlers, gated by lean-svm and the differential | 5/5 programs accepted with no human edit ([report](docs/phase3/REPORT.md)) |
 | 3b | Blind trial: a deployed program nobody had ported, its history as the only oracle | truth-net (Anchor 0.30.1): 6/6 agent runs equal to the deployed ELF, each leaving the program's 152 accounts identical to mainnet; the 3 isolated runs passed on their first gate run, ~7 min each ([report](docs/blind/REPORT.md)). Trial 2, orrery (Anchor 1.2.0) and ncn-snapshot (0.31.1): 6/6 runs equal on 214/214 and 4 462/4 473 transactions (11 `cu-budget` spam), every owned account identical to mainnet ([report](docs/blind/REPORT-2.md)). Trial 3, walien-pool (Anchor 0.32.1, Orca Whirlpools math, Token-2022): 3/3 runs equal on 731/738 transactions (7 `cu-budget`), 1 272 accounts identical to mainnet; its history runs 4 of its 12 instructions, and one run's first passing version had a bug in the other 8 ([report](docs/blind/REPORT-3.md)). Trial 4, bootstrap-bond (Anchor 0.31.1, upgraded during its history, its first version rebuilt from the loader's writes): 3/3 runs equal on 117/129 transactions (12 `cu-budget`) on their first gate run, 113 accounts identical to mainnet; the new 256-bit library (`Sol2Lean.U256`) used by all three ([report](docs/blind/REPORT-4.md)). Trial 5, holderscan-dca (Anchor 1.0.0, in use during the trial): the 1.x profile first corrected for 1.0–1.2.1, including a `Program<System>` difference no changelog mentions; 3/3 runs equal on 3 101/3 114 transactions (13 `cu-budget`) on their first gate run, 146 accounts identical to the mainnet snapshot ([report](docs/blind/REPORT-5.md)) |
 | 3c | Calls the history never made: built from the model and the replayed state, steered by the original's own errors, no code per program | the 16 blind-trial ports equal to the deployed ELF on every call (1 764 to 3 475 per port), and the Serum multisig's port (Anchor 0.14, 1 305); 25 of the 26 instructions the trials' histories never run succeed; 9 of the 11 bugs put in those instructions are found, though each passes the whole history, and 5 of the 7 phase-1 mutants the multisig's history misses. Frozen before trial 3, it reached 1 of walien-pool's 8; improved on that program, it reaches all 8 and finds the bug the gate missed. Frozen before trial 4, it made `set_pause` succeed on bootstrap-bond, not `claim_rewards`; improved on that program, it runs `claim_rewards` and finds the 3 bugs put into it. Frozen before trial 5, it made holderscan-dca's 3 never-run instructions succeed, and found 2 of the 4 bugs put into them blind ([report](docs/explore/REPORT.md)) |
@@ -56,7 +57,8 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
     (`scripts/phase0.sh originals`); the built ELFs are versioned in `programs/elf/v0`;
   - an RPC endpoint (`RPC_URL`) for new captures. The public mainnet endpoint works but is slow
     (≈0.5 `getTransaction`/s);
-  - a Circular Pro key with Replay access (`CIRCULAR_API_KEY`), only for the Circular backend.
+  - a Circular Pro key with Replay access (`CIRCULAR_API_KEY`), only for the Circular backend;
+  - the Python package `cryptography`, only for `scripts/verify.sh`.
 
 ## Setup
 
@@ -81,7 +83,8 @@ Builds go to `S2L_WORK` (default `~/.cache/sol2lean`); see `scripts/env.sh`.
 Port a deployed Anchor program (the blind-trial workflow, `docs/blind/REPORT.md`):
 
 ```sh
-./sol2lean port <program id>         # source → capture → replay check → generated Anchor layer
+./sol2lean port <program id> --generate-only    # can it be translated? every construct that cannot, in a minute
+./sol2lean port <program id>         # source → generated Anchor layer → capture → replay check → comparison
 # write ports/Gen/<Module>/Handlers.lean (the Rust handlers are the specification), then:
 ./sol2lean check <name>              # your program vs the deployed ELF: whole history, variants, final state
 ```
@@ -90,14 +93,18 @@ Port a deployed Anchor program (the blind-trial workflow, `docs/blind/REPORT.md`
 
 1. finds the source in OtterSec's verified-build registry, or takes `--repo URL --commit SHA`;
 2. finds the crate that declares the program id, or takes `--crate PATH`;
-3. captures the history (`$RPC_URL`, else the public endpoint);
-4. checks that the replay reproduces the chain (the deployed ELF against itself, with the final
-   state compared to mainnet);
-5. generates the Anchor layer and compares it on the whole history.
+3. generates the Anchor layer, or stops with everything it refuses and where; a constraint it leaves
+   to you is a function to write in `Holes.lean`;
+4. captures the history (`$RPC_URL`, else the public endpoint) and checks that the replay reproduces
+   the chain (the deployed ELF against itself, with the final state compared to mainnet);
+5. compares the generated layer with the deployed ELF on the whole history.
+
+`--features`, `--event-cpi` and `--missing-optionals` say how the deployed program was built, when it
+is not the crate's default or the generator asks.
 
 With `--agents K` it also prepares K isolated workspaces for agents:
 `./sol2lean evaluate <name> K` then checks their handlers, and exits 1 unless all of them pass. The steps are also available one by
-one: `scripts/blind.sh setup|capture|replay|skeleton|check|explore|prepare|evaluate`.
+one: `scripts/blind.sh setup|generate|capture|replay|skeleton|check|explore|prepare|evaluate`.
 
 Two replay backends:
 
@@ -232,6 +239,8 @@ Research code; nothing produced here is audited.
 - The generator translates a subset of Anchor. What it does not know it refuses (an error that names
   the construct) or, inside a `constraint = …`, leaves as a hole to write by hand; `gen/cases` holds
   one program per construct. [What it translates, and how many published programs it accepts](docs/COVERAGE.md).
+  It can still translate something wrongly without refusing: [the comparison with 40 deployed
+  programs](docs/phase2/DEPLOYED.md) found one such mistake. Compare a port before trusting it.
 - The model describes one build of the crate: its default features, or those of `s2l-model`'s
   `--features` and `--no-default-features`. Give the ones the compared ELF was built with. Whether
   anchor-lang has its features `event-cpi` and `allow-missing-optionals` can depend on another crate:
@@ -252,11 +261,10 @@ Research code; nothing produced here is audited.
 
 ## Next
 
-1. Compare generated programs with more deployed ones: most of the 195 accepted programs only compile so far.
-2. The command line: clear errors, and every refusal of a program at once instead of the first.
-3. Upgrade a program in place on devnet, from Anchor to its port, with its accounts and clients kept.
-4. A newer lean-svm. The first trial stopped on code it refuses, while its handling of the stack is changing.
-5. More proofs: 123 of the 373 field-constraint functions of the ports have a theorem, and no handler has one.
+1. Compare more of the 195 accepted programs with the deployed ones: 40 are, those with the shortest histories.
+2. Upgrade a program in place on devnet, from Anchor to its port, with its accounts and clients kept.
+3. A newer lean-svm. The first trial stopped on code it refuses, while its handling of the stack is changing.
+4. More proofs: 123 of the 373 field-constraint functions of the ports have a theorem, and no handler has one.
 
 ## Related work
 

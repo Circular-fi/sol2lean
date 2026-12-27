@@ -16,6 +16,22 @@ pub mod messages {
     /// Not SPL's.
     pub struct TokenAccount { pub amount: [u8; 32] }
 }
+/// The name of a module of Anchor's, with an `ID` that is not the System program's.
+pub mod system_program {
+    use super::*;
+    use anchor_lang::system_program::ID as SYSTEM;
+    pub const ID: Pubkey = anchor_spl::token::ID;
+    #[derive(Accounts)]
+    pub struct Both<'info> {
+        /// CHECK: the System program
+        #[account(address = SYSTEM)]
+        pub system: UncheckedAccount<'info>,
+        /// CHECK: the System program, or the Token program
+        #[account(constraint = either.key() == anchor_lang::system_program::ID || either.key() == crate::system_program::ID @ Wrong::Either)]
+        pub either: UncheckedAccount<'info>,
+    }
+}
+use crate::system_program::*;
 #[program]
 pub mod known_names {
     use super::*;
@@ -28,6 +44,7 @@ pub mod known_names {
     pub fn mint(_ctx: Context<Mint>) -> Result<()> { Ok(()) }
     pub fn sizes(_ctx: Context<Sizes>) -> Result<()> { Ok(()) }
     pub fn token(_ctx: Context<TokenAccounts>) -> Result<()> { Ok(()) }
+    pub fn both(_ctx: Context<Both>) -> Result<()> { Ok(()) }
 }
 #[derive(Accounts)]
 pub struct Look<'info> {
@@ -60,4 +77,4 @@ pub struct TokenAccounts<'info> {
     pub token: Account<'info, anchor_spl::token::TokenAccount>,
 }
 #[error_code]
-pub enum Wrong { Slot, At, Space, Decimals, Amount }
+pub enum Wrong { Slot, At, Space, Decimals, Amount, Either }

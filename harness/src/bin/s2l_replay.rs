@@ -2,7 +2,7 @@
 //!
 //! s2l-replay --program <ID> --corpus <txs.jsonl> --signatures <sigs.json> --a <orig.so> --b <cand.so>
 //!            --stub <noop.so> [--names ix1,ix2,…] [--limit N] [--json out.json] [--final <current.json>] [--dump-final <out.json>]
-//!            [--variants | --variants-all] [--skeleton 0.14|0.29|0.32|1.2] [--external <external.json>]
+//!            [--variants | --variants-all] [--skeleton 0.14|0.29|0.32|1.2] [--external <external.json>] [--others <others.json>]
 //!            [--token-programs auto|real|stub] [--token-elf[-b] <program id>=<elf> …] [--clock <clock.json>]
 //!            [--explore <model.json> [--explore-budget N] [--explore-rounds N] [--explore-json <out.json>]]
 //!
@@ -15,7 +15,8 @@
 //! CreateAccount, replay the transaction right after itself), compared A vs B and undone.
 //!
 //! `--external` lists the program's accounts created outside its history (`capture.py external`:
-//! key → owner and size): they are created zeroed at their first appearance.
+//! key → owner and size): they are created zeroed at their first appearance. `--others`, the
+//! accounts of other programs it receives (`capture.py others`): they hold today's bytes (rule 30).
 //!
 //! `--token-programs`: `real` runs the Token, Token-2022 and associated-token programs and applies
 //! the token rules (synthesized accounts and mints, amounts synced from `preTokenBalances`, the
@@ -29,7 +30,7 @@
 //! instruction of the program built from its model, the history's values and the state the
 //! replay left, steered by the original's errors, compared A vs B (`explore.rs`).
 //! `--explore-budget N` (probes per instruction and round, 150), `--explore-rounds N` (2),
-//! `--explore-json <out.json>`.
+//! `--explore-json <out.json>`. With `--skeleton`, B's validation alone is compared on these calls.
 //!
 //! `--names` maps Anchor instruction discriminators back to names for the report.
 //! `--final` compares, at the end, the replayed state (side A) of every account owned by the
@@ -48,6 +49,10 @@ use {
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).map(|i| args[i + 1].clone())
+}
+
+fn unhex(h: &str) -> Vec<u8> {
+    (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect()
 }
 
 fn main() -> ExitCode {
@@ -75,8 +80,16 @@ fn main() -> ExitCode {
         let m: std::collections::BTreeMap<String, serde_json::Value> = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
         for (k, v) in m {
             let owner = Address::from_str(v["owner"].as_str().unwrap()).unwrap();
-            let data = v["data"].as_str().map(|h| (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect());
+            let data = v["data"].as_str().map(unhex);
             r.external.insert(Address::from_str(&k).unwrap(), (owner, v["space"].as_u64().unwrap() as usize, data));
+        }
+    }
+    // `--others <others.json>` (`capture.py others`): accounts of other programs (rule 30)
+    if let Some(p) = arg(&args, "--others") {
+        let m: BTreeMap<String, serde_json::Value> = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        for (k, v) in m {
+            let state = v["data"].as_str().map(|h| (Address::from_str(v["owner"].as_str().unwrap()).unwrap(), unhex(h)));
+            r.others.insert(Address::from_str(&k).unwrap(), state);
         }
     }
     // `--program-data <programdata.json>` (`capture.py programdata`): the target's ProgramData
@@ -248,6 +261,9 @@ fn main() -> ExitCode {
     if r.clock_parent + r.clock_own_after_alpenglow > 0 {
         println!("clock after Alpenglow's activation: {} transactions with their parent block's time (rule 23), {} with their own (no --clock)", r.clock_parent, r.clock_own_after_alpenglow);
     }
+    if r.others_created > 0 {
+        println!("accounts of other programs with today's bytes (rule 30): {}", r.others_created);
+    }
     println!("stubbed programs: {}; synthesized loader accounts: {}; accounts under today's rent minimum topped up: {}; accounts created outside the history: {}; mints no token balance shows, from today's chain: {}; durable-nonce accounts initialized: {}; accounts credited by stubbed programs: {}", rep.stubs.len(), r.synthesized, r.topped_up.len(), r.external_created, r.external_mints, r.nonces_synthesized, r.credited.len());
     println!("{:<44} {:>6} {:>22}", "CU B / A, successful", "txs", "median [min..max]");
     for (k, v) in &rep.cu {
@@ -330,14 +346,11 @@ fn main() -> ExitCode {
     // calls the history never made (explore.rs): last, as they change the state
     let mut explore_ok = true;
     if let Some(m) = arg(&args, "--explore") {
-        if r.skeleton.is_some() {
-            eprintln!("--explore compares whole programs: not with --skeleton");
-            return ExitCode::from(2);
-        }
         let budget = arg(&args, "--explore-budget").map(|x| x.parse().unwrap()).unwrap_or(150);
         let rounds = arg(&args, "--explore-rounds").map(|x| x.parse().unwrap()).unwrap_or(2);
         let mut owned = r.owned.clone();
         let mut x = Explorer::new(Model::load(&m), program, &recs, budget, rounds, &m);
+        x.skeleton = r.skeleton.as_ref();
         x.run(&mut r.a, &mut r.b, &mut owned, &r.registry);
         x.print();
         explore_ok = x.report.hard_divergences() == 0;

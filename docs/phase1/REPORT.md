@@ -124,11 +124,17 @@ protected-reserve ([Token state](#token-state-rules-19-to-23)), and rule 21 was 
 of any miss. Rules 24 and 25 were found by fidelity and final-state misses on orrery, the second
 blind trial's first program, rules 26 and 27 by fidelity and final-state misses on its second, ncn-snapshot
 (`docs/blind/`), rule 28 by counting which of ncn-snapshot's transactions the replay ran, rule 29 by
-fidelity, token-balance and final-state misses on bootstrap-bond, the fourth trial's program. Every such miss occurred on A = A as much as on A = B, so none of them is about the
+fidelity, token-balance and final-state misses on bootstrap-bond, the fourth trial's program, rule 30 by fidelity
+misses on published programs whose generated validation was compared with the deployed one. Every such miss occurred on A = A as much as on A = B, so none of them is about the
 port. Rules 19 to 22 apply only to corpora captured with
 token balances, rule 23 only with `capture.py clock`'s file; the Serum multisig's and
 truth-net's corpora have neither, and replay as before. Rule 29 applies only with `capture.py earlier-elf`'s file
-(`<name>-earlier.json`), which only bootstrap-bond's corpus has.
+(`<name>-earlier.json`), which only bootstrap-bond's corpus has, and rule 30 only with `capture.py others`'s
+(`<name>-others.json`), which none of these corpora has: their results are those of the replay without it.
+
+Version 1 transactions (SIMD-0385, active on mainnet from slot 447 120 000) carry their compute budget in the message instead of
+ComputeBudget instructions. The capture stores it, `capture.py verify` rebuilds that message layout for the signatures,
+and the replay and its variants run such a transaction as version 1 with the same budget. None of the corpora below has one.
 
 | # | Rule | Why | Found by |
 |---|---|---|---|
@@ -161,6 +167,7 @@ truth-net's corpora have neither, and replay as before. Rule 29 applies only wit
 | 27 | **Clock epoch.** After warping to a transaction's slot, the `Clock`'s `epoch` is `slot / 432 000` (mainnet's epochs have been 432 000 slots since genesis) and `leader_schedule_epoch` is `epoch + 1`, on both sides. LiteSVM's warp moves `slot` only, so `epoch` stayed at today's | a program that stores `Clock::get()?.epoch` | ncn-snapshot: final state 539 / 540, one `BallotBox` whose stored `epoch` was today's, not its creation's; with the rule, 540 / 540 |
 | 28 | **Calls at any depth.** Rule 17 replaced a stubbed top-level instruction with its direct calls only (stack height 2). The calls that stubbed programs make deeper, to the target or to builtins, are now made too, in order; not those under a call to the target, which the target makes itself | a program reached through a chain of programs (a vault, then a governance program, then the target) | ncn-snapshot: 882 `verify_merkle_proof` at stack height 3 (`jtogvBNH…` → `svmgov` → ncn-snapshot) never ran, counted as `cpi-only`; with the rule they run: A = A 4 473 / 4 473, final state 540 / 540; truth-net, protected-reserve, aquadoge, orrery and phase 1 unchanged |
 | 29 | **Earlier versions of the target.** The replay ran today's ELF on the whole history. When the history deploys the target more than once, the transactions before its last deployment ran another version. `capture.py earlier-elf` rebuilds each one from its loader buffer: the buffer's `CreateAccount` gives its size, and its `Write` instructions, applied in order up to the deployment that consumed it, give its bytes. The replay (`--earlier`) runs those transactions on that version, on both sides, without variants or skeleton: they rebuild the state and are counted apart, not compared. At each deployment in the history the next version takes over, before rule 24 sets the header | a program upgraded during its history (a fix shipped after launch) | bootstrap-bond: its first version (deployed at slot 420 180 449; 602 writes, 550 848 bytes) ran 21 transactions before the upgrade at 420 471 288. On today's ELF, 3 `withdraw_bond` of them failed (3012) where they had succeeded, and the state they left drifted: fidelity 146 / 150, token balances 49 / 150, final state 12 / 113. With the rule: 21 / 21 on the first version (fidelity, lamports, token balances), then fidelity 129 / 129, token balances 129 / 129, final state 113 / 113 |
+| 30 | **Accounts of other programs.** The programs the target calls are stubs, and the replay held nothing of the accounts they own: an account the target reads was empty. `capture.py others` lists the accounts of other programs that an instruction of the target receives, at the top level or through CPI, with their owner and bytes today (up to 256 KiB), and the programs among them. The replay (`--others`) creates each at its first appearance with lamports, on both sides, unless an instruction it ran gave the account a state; a program the target only receives as an account is a stub too, hence executable. Token accounts and mints keep rules 20 to 22 and 25. The bytes are today's, not those of the time: fidelity says when that matters, and A = B compares two programs that read the same | a program that reads a pool, a config or a feed of another one | the comparison of generated programs with deployed ones: holdnow, fidelity 12 / 14 → 14 / 14; cbob-vault-gov, 1 / 2 → 2 / 2; aggregator-prover, 1 → 9 of 12 transactions reach the handler |
 
 ## Results by instruction
 

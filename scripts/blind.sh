@@ -7,6 +7,8 @@
 #                                       config → blind/<name>.json; the Cargo workspace (its profile:
 #                                       `overflow-checks`) defaults to the crate's nearest ancestor
 #                                       whose Cargo.toml has `[workspace]`, else the repository root
+#   scripts/blind.sh generate <name>    model → generated Lean, without compiling it or reading the
+#                                       chain: lists what is refused and what is left to Holes.lean
 #   scripts/blind.sh fetch <name>       the source at the recorded commit and the deployed ELF, for a
 #                                       target set up before (blind/<name>.json): reproduce its trial
 #   scripts/blind.sh capture <name>     signatures, transactions with their token balances (resumable),
@@ -17,7 +19,8 @@
 #                                       the replay context), then the final state vs mainnet now
 #                                       (KEEP_SNAPSHOT=1: vs the snapshot already taken)
 #   scripts/blind.sh skeleton <name>    model → generated Lean skeleton → sBPF → skeleton differential
-#                                       on the history (validates the generator on this program)
+#                                       on the history, then on calls the history never made, guided by
+#                                       the original's errors (validates the generator on this program)
 #   scripts/blind.sh check <name>       compile ports/Gen/<Module>/Handlers.lean and compare the program
 #                                       with the deployed ELF on the whole history, every variant
 #                                       family, and the final state
@@ -116,19 +119,24 @@ PY
   python3 -I tools/capture.py ottersec "$pid" || true
 }
 
-# model → generated Lean → sBPF: the skeleton (handlers replaced by a sentinel)
-build_skeleton() {
+# model → generated Lean (ports/Gen/<Module>)
+generate() {
   (cd gen && CARGO_TARGET_DIR="$S2L_GEN_TARGET" cargo build -q --release)
   # `model_args`: the build's `--features`, when it has other ones than the crate's default
   # shellcheck disable=SC2046
   "$S2L_GEN_TARGET/release/s2l-model" "$(cfg crate)" -o "gen/models/$name.json" $(python3 -I -c "import json,sys; print(' '.join(json.load(open(sys.argv[1])).get('model_args', [])))" "$CFG")
   # shellcheck disable=SC2046
   python3 -I tools/s2l_gen.py "gen/models/$name.json" "$mod" $(python3 -I -c "import json,sys; print(' '.join(json.load(open(sys.argv[1]))['gen_args']))" "$CFG")
+}
+
+# … → sBPF: the skeleton (handlers replaced by a sentinel)
+build_skeleton() {
+  generate
   (cd ports && lake build "Gen.$mod.Proofs" "Gen.$mod.Skeleton" 2>&1 | grep -E "error|warning: declaration uses 'sorry'" && exit 1 || true)
   mkdir -p programs/elf/gen
   (cd ports && lake exe lean-svm build "Gen.$mod.Skeleton" "Gen.$mod.Skeleton.entrypoint" -o "../programs/elf/gen/$name.skeleton.so" | grep "ELF .so size")
   profile=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['profile'])" "ports/Gen/$mod/Report.json")
-  vcodes=$(python3 -I -c "import json,sys; c=json.load(open(sys.argv[1])).get('validation_codes',[]); print(','.join(map(str,c)) if c else '0')" "ports/Gen/$mod/Report.json")
+  vcodes=$(python3 -I -c "import json,sys; c=json.load(open(sys.argv[1])).get('validation_codes',[]); print(','.join(map(str,c)))" "ports/Gen/$mod/Report.json")
 }
 
 # the whole program: the generated layer and ports/Gen/<Module>/Handlers.lean
@@ -169,6 +177,11 @@ if [ "$cmd" = circular ]; then
   exit "${PIPESTATUS[0]}"
 fi
 
+if [ "$cmd" = generate ]; then
+  generate
+  exit 0
+fi
+
 if [ "$cmd" = capture ]; then
   mkdir -p phase1/corpus
   [ -s "$C-signatures.json" ] || python3 -I tools/capture.py signatures "$pid" "$C-signatures.json"
@@ -176,6 +189,7 @@ if [ "$cmd" = capture ]; then
   rm -f "$ORIG"  # read it again from the chain, against the recorded hash when there is one
   fetch_elf
   python3 -I tools/capture.py external "$C-signatures.json" "$C-transactions.jsonl" "$pid" "$C-external.json"
+  python3 -I tools/capture.py others "$C-transactions.jsonl" "$pid" "$C-others.json"
   python3 -I tools/capture.py clock "$C-transactions.jsonl" "$C-clock.json"
   python3 -I tools/capture.py programdata "$pid" "$C-programdata.json"
   # the versions that ran before the last deployment, when the history has more than one (rule 29):
@@ -203,6 +217,7 @@ TOTAL=$(python3 -I -c "import json,sys; print(len(json.load(open(sys.argv[1]))))
 echo "captured without a gap: $N / $TOTAL transactions"
 ARGS=(--program "$pid" --corpus "$C-transactions.jsonl" --signatures "$C-signatures.json" --a "$ORIG" --stub "$STUB" --limit "$N")
 [ -f "$C-external.json" ] && ARGS+=(--external "$C-external.json")
+[ -f "$C-others.json" ] && ARGS+=(--others "$C-others.json")
 [ -f "$C-clock.json" ] && ARGS+=(--clock "$C-clock.json")
 [ -f "$C-programdata.json" ] && ARGS+=(--program-data "$C-programdata.json")
 [ -f "$C-earlier.json" ] && ARGS+=(--earlier "$C-earlier.json")
@@ -226,7 +241,8 @@ case "$cmd" in
   skeleton)
     build_skeleton
     "$REPLAY" "${ARGS[@]}" --b "programs/elf/gen/$name.skeleton.so" --variants-all --skeleton "$profile" --validation-codes "$vcodes" \
-      --json "$RUNS/skeleton.json" | grep -E "^A = B|^skeleton|DIVERGE|known gap" ;;
+      --explore "gen/models/$name.json" --explore-json "$RUNS/explore-skeleton.json" \
+      --json "$RUNS/skeleton.json" | grep -E "^A = B|^skeleton|DIVERGE|known gap|^explore: ([0-9]|past)" ;;
   check)
     # the handlers (ports/Gen/<Module>/Handlers.lean) against the deployed ELF: the whole history,
     # every variant family, and the final state against mainnet when the history is complete

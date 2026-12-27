@@ -181,7 +181,7 @@ impl Pair {
             let program = self.program_id;
             let skip = |k: &Address| *k == program;
             for var in crate::variants::generate(&self.a, ixs, payer.pubkey(), program, &self.registry, &rent, self.variants > 1) {
-                vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, self.skeleton.as_ref()));
+                vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, self.skeleton.as_ref(), None));
             }
         }
         let before: Vec<(Address, Option<Account>, Option<Account>)> =
@@ -240,10 +240,10 @@ impl Pair {
             let program = self.program_id;
             let skip = |k: &Address| *k == program;
             let var = crate::variants::Variant { label: "replay".into(), setup: vec![], ixs: ixs.to_vec(), payer: None };
-            vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, self.skeleton.as_ref()));
+            vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, self.skeleton.as_ref(), None));
             if self.variants > 1 {
                 for var in crate::variants::promoted(&self.a, &oa.inner, payer.pubkey(), program, &self.registry) {
-                    vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, self.skeleton.as_ref()));
+                    vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, self.skeleton.as_ref(), None));
                 }
             }
         }

@@ -139,6 +139,8 @@ def main(name, root, strict_logs=False, label=None):
                               "--a", cfg["original"], "--stub", os.path.join(ROOT, "programs/elf/stub/noop.so"), "--limit", n]
         if os.path.exists(c + "-external.json"):
             cfg["replay_args"] += ["--external", c + "-external.json"]
+        if os.path.exists(c + "-others.json"):
+            cfg["replay_args"] += ["--others", c + "-others.json"]
         if os.path.exists(c + "-clock.json"):
             cfg["replay_args"] += ["--clock", c + "-clock.json"]
         if os.path.exists(c + "-programdata.json"):

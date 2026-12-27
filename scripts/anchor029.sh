@@ -37,7 +37,7 @@ status=0
 for rent in default mainnet; do
   echo "   skeleton ($rent rent) + every variant family:"
   "$CARGO_TARGET_DIR/debug/s2l-diff" anchor-vault "$ORIG" programs/elf/gen/anchor-vault-029.skeleton.so --rent "$rent" \
-    --variants-all --skeleton "$profile" --validation-codes 0 --json "docs/phase2/runs/anchor-vault-029.skeleton.$rent-rent.json" \
+    --variants-all --skeleton "$profile" --json "docs/phase2/runs/anchor-vault-029.skeleton.$rent-rent.json" \
     | grep -E "steps match|^skeleton|DIVERGE" | sed 's/^/   /' || status=1
   echo "   skeleton + handlers ($rent rent):"
   "$CARGO_TARGET_DIR/debug/s2l-diff" anchor-vault "$ORIG" programs/elf/gen/anchor-vault-029.so --rent "$rent" \

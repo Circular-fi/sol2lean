@@ -268,6 +268,38 @@ in a vote record that cannot reclaim. Every later instant first lost ncn-snapsho
 `init_ballot_box` and the five instructions that need its ballot box: v2 makes it succeed only
 after 129 of its 150 calls.
 
+## Against a generated skeleton
+
+`--explore` also runs with `--skeleton`: side B is then the validation the generator writes, with a
+sentinel where the handler would start ([the rule](../phase2/REPORT.md#the-skeleton-differential)).
+After a commit, B takes A's state.
+
+Only the validation is judged, so a call does not have to succeed. When no call of an instruction
+does, two more steps look for one that its validation accepts:
+
+- **A call the handler refuses** will do: the deepest one is varied and perturbed like a successful
+  one, without a commit.
+- **The accounts it lacks are made up** (`explore/forge.rs`). An `initialize` fails because its account
+  exists; a `cancel` because the listing was closed long ago. The first account is taken away, the
+  second is written with the type its field declares and the keys the call passes. It is then changed
+  one value at a time, as the original's errors ask: the address the seeds give, the bump, the target
+  of a `has_one`, the mint of a token account. Mints, token accounts and the accounts of another
+  program whose type the model knows are made the same way. On the escrow, from an empty chain, this
+  gets `take_offer` and its 12 accounts through to the end of the swap
+  (`explore::forge::tests::accounts_made_up`).
+
+From the accepted call, `explore/targeted.rs` then writes what each constraint of the model exists to refuse:
+the same account at another address, another key in each field that holds one, each value of a token account
+or a mint, the account of an `init_if_needed` that is there already (read-only, another owner, another
+size, a lamport short of the rent). Last, calls that are no instruction of the model: short data, an
+unknown discriminator, Anchor's IDL and event instructions.
+
+Everything made up is on both sides, and is put back after the instruction. A state no chain ever held
+can only tell whether the two validations agree on it, which is the question here.
+
+[The comparison with deployed programs](../phase2/DEPLOYED.md) gives what this reaches, and how many
+removed checks it notices.
+
 ## What it does not reach
 
 These instructions did not succeed. The deepest point each one reached is in the run's table.
@@ -340,4 +372,4 @@ ports are `docs/blind/<name>/Handlers-run<i>.lean`. Copy one into `ports/Gen/<Mo
 `blind.sh check` needs too. The report is written to `docs/blind/<name>/explore.json`, which git
 ignores.
 
-Code: [`harness/src/explore.rs`](../../harness/src/explore.rs).
+Code: [`harness/src/explore.rs`](../../harness/src/explore.rs), and `harness/src/explore/` for the skeletons.
