@@ -1,8 +1,9 @@
 # Upgrading a program in place
 
 [PLAN](../PLAN.md) promises that a deployed program can be upgraded to its port: same program id, same
-accounts, same clients. This report tests it in LiteSVM (Agave 4.3), with the upgradeable loader's own
-instructions. It has not been done on a cluster yet: [what is left](#what-is-left).
+accounts, same clients. This report tests it with the upgradeable loader's own instructions: twelve programs in
+LiteSVM (Agave 4.3), then one on a local Agave 4.4.2 validator, under Anchor's TypeScript client. Not on devnet yet:
+[what is left](#what-is-left).
 
 **The accounts are kept.** Twelve programs were upgraded 1,104 times, at every step of a scenario or at ten points of
 their mainnet history. From the upgrade on, the port gives the original's results and accounts, but for the known gaps.
@@ -10,9 +11,10 @@ their mainnet history. From the upgrade on, the port gives the original's result
 **Two things are not kept:**
 
 - [the way back](#there-is-no-way-back-to-an-old-elf): a cluster now refuses the original ELF if it is SBPF v0, v1 or v2;
-- [the names of errors in the logs](#clients): the codes are the same, the `AnchorError` lines are missing.
+- [errors, as Anchor's client reads them](#clients): the transaction fails with the same code, but the port does not log
+  the `AnchorError` line, and the client then gives the application neither the name nor the number.
 
-## The test
+## In LiteSVM
 
 Side A runs the original from start to end. Side B starts on the original too. At one point, the port's ELF goes
 into a buffer, transaction by transaction, and `Upgrade` puts it in the original's place
@@ -44,35 +46,62 @@ Their state on 2026-12-27, read from each cluster's public RPC:
 - Before an upgrade, build the original's source as SBPF v3 (`cargo build-sbf --arch v3`) and test that ELF: it is the only way back.
 
 [`tests/upgrade.rs`](../../harness/tests/upgrade.rs) checks both: refused with the feature, accepted without it.
-LiteSVM 0.18.2 does not list SIMD-0500 among mainnet's features, so the test turns it on.
+LiteSVM 0.18.2 does not list SIMD-0500 among mainnet's features, so the test turns it on. The validator below has it, and
+refuses the v0 original too.
+
+## On a validator
+
+[`upgrade-cluster.sh`](../../scripts/upgrade-cluster.sh) starts a local Agave 4.4.2 validator. The program is anchor-vault, built again as
+SBPF v3 with an id of ours, and its port with the same id. Solana's command line deploys the original, then the port over it, then the
+original again. One Anchor client (0.32.1) stays open throughout.
+
+Three users go through the same twelve calls, seven of which fail: one on the original, one across the upgrade, one on the port.
+Results, error codes, decoded accounts, balances and events are the same for the three, and the client's event listener, opened before the
+upgrade, hears all 16 events. The vaults that the port wrote are then used by the original again.
+
+| Call | Original, SBPF v3 | Port |
+| --- | --- | --- |
+| `deposit` | 7,259 CU | 4,471 CU |
+| `withdraw` | 7,302 CU | 4,505 CU |
+| `initialize` | 25,738 CU | 28,218 CU |
+
+`initialize` varies with the bumps of its addresses, which are the user's.
 
 ## Clients
 
-A client that sends instructions, reads accounts, events, return data and error codes sees no difference: the comparison covers all of these.
+Instructions, accounts, events, return data and error codes do not change. What a client makes of an error does.
 
-A client that reads the logs does. On the eight scenarios, 213 of the original's 256 failing steps log a line such as
+On the eight scenarios, 213 of the original's 256 failing steps log a line such as
 
 ```
 Program log: AnchorError caused by account: vault. Error Code: ConstraintSeeds. Error Number: 2006. Error Message: A seeds constraint was violated.
 ```
 
-and the port logs none of them. The error code of the transaction (`Custom(2006)`) is the same. Anchor's TypeScript client
-builds its `AnchorError` from that line: code that tests `err.error.errorCode.code` should then stop recognizing the error,
-while code that tests the number keeps working. This was not run with that client.
+The port logs none of them. Anchor's client builds its `AnchorError` from that line. Without it, it looks for the code in the text of the
+error; but `@solana/web3.js` (1.99.0 here) puts the last logs in that text, where the code appears again, and the client gives up when it finds two.
+On the validator, for the same failure:
+
+| | Original | Port |
+| --- | --- | --- |
+| The transaction | `Custom(2006)` | `Custom(2006)` |
+| What the application receives | `AnchorError`, `ConstraintSeeds`, 2006 | `SendTransactionError`, no name, no number |
+
+The original has the same weakness for errors that come from another program, such as the Token program's. **An application that tests
+Anchor's errors would no longer recognize them after an upgrade to a port**, until the generator writes these lines.
 
 ## What is left
 
-- **On a cluster.** The original has to be built again: with an id of ours, since nobody else can deploy at a mainnet
-  program's address, and as SBPF v3, since v0 is refused. Then the same steps: create accounts, upgrade, go on, and go back to the v3 original.
-  Solana's tools must be recent: the 1.18 CLI and its test validator do not know SBPF v3 and refuse the ports.
-- **With Anchor's own client**, before and after the upgrade.
-- **The `AnchorError` lines**, for the generator to write.
+- **The `AnchorError` lines**, for the generator to write. Before any upgrade that has clients.
+- **Devnet**: `scripts/upgrade-cluster.sh devnet`, with 4 SOL of devnet. Not run yet.
+
+Solana's tools must be recent: the 1.18 command line and its test validator do not know SBPF v3 and refuse the ports.
 
 ## Reproduce
 
 ```sh
 scripts/phase2.sh     # builds six of the ports
-scripts/upgrade.sh    # 76 runs, two at a time (JOBS=2)
+scripts/upgrade.sh    # LiteSVM: 76 runs, two at a time (JOBS=2)
+scripts/upgrade-cluster.sh    # a local validator, with node and Solana's tools ≥ 4
 s2l-diff <scenario> <original.so> <port.so> --upgrade-at <step>|each
 s2l-replay … --a <original.so> --b <port.so> --upgrade-at <number of transactions>
 ```

@@ -40,7 +40,7 @@ mainnet history ──capture.py──▶ corpus ──s2l-replay──▶ origi
 | 2b | A codegen profile for Anchor 0.27–0.29, from anchor-syn 0.29's sources | Aquadoge presale (deployed, Anchor 0.29.0): the generated skeleton matches the deployed ELF on all 1 206 mainnet transactions and 31 873 variants, no divergence (3 774 known `rust-heap` gaps); anchor-vault built with 0.29: 40/40 steps, 694 variants, skeleton and whole program. Also fixes 0.30's short-instruction error ([report](docs/phase2/REPORT.md#anchor-029-and-02x-profiles)) |
 | 2c | Translate what published programs use, or refuse it by name; a small program for each construct, built with Anchor and compared | of 261 published Anchor programs, 195 are accepted and compile to an ELF; 68 small programs equal on 4 062 transactions and 100 932 variants, but for known `rust-heap` gaps, and 6 refused as expected ([coverage](docs/COVERAGE.md)) |
 | 2d | Compare the generated validation of accepted programs with the deployed ones: history, variants, invented calls | 40 programs, 0 divergence on 3 930 transactions, 350 607 variants and 130 687 invented calls, but for known gaps; one program had shown a mistake of the generator, since corrected; 80 of 100 generated checks removed at random are noticed ([report](docs/phase2/DEPLOYED.md)) |
-| 2e | Upgrade a program in place with the loader's own instructions, in LiteSVM: the port goes on from the original's accounts | 12 programs, 1 104 upgrades, at every step of a scenario or at ten points of a mainnet history, 0 divergence but for known gaps; an SBPF v0 original cannot be put back, and the ports do not write the `AnchorError` log lines ([report](docs/upgrade/REPORT.md)) |
+| 2e | Upgrade a program in place with the loader's own instructions: the port goes on from the original's accounts | 12 programs, 1 104 upgrades, at every step of a scenario or at ten points of a mainnet history, 0 divergence but for known gaps, in LiteSVM; one of them on a local validator too, under Anchor's client. An SBPF v0 original cannot be put back, and Anchor's client no longer recognizes the errors ([report](docs/upgrade/REPORT.md)) |
 | 3 | Agents write the handlers, gated by lean-svm and the differential | 5/5 programs accepted with no human edit ([report](docs/phase3/REPORT.md)) |
 | 3b | Blind trial: a deployed program nobody had ported, its history as the only oracle | truth-net (Anchor 0.30.1): 6/6 agent runs equal to the deployed ELF, each leaving the program's 152 accounts identical to mainnet; the 3 isolated runs passed on their first gate run, ~7 min each ([report](docs/blind/REPORT.md)). Trial 2, orrery (Anchor 1.2.0) and ncn-snapshot (0.31.1): 6/6 runs equal on 214/214 and 4 462/4 473 transactions (11 `cu-budget` spam), every owned account identical to mainnet ([report](docs/blind/REPORT-2.md)). Trial 3, walien-pool (Anchor 0.32.1, Orca Whirlpools math, Token-2022): 3/3 runs equal on 731/738 transactions (7 `cu-budget`), 1 272 accounts identical to mainnet; its history runs 4 of its 12 instructions, and one run's first passing version had a bug in the other 8 ([report](docs/blind/REPORT-3.md)). Trial 4, bootstrap-bond (Anchor 0.31.1, upgraded during its history, its first version rebuilt from the loader's writes): 3/3 runs equal on 117/129 transactions (12 `cu-budget`) on their first gate run, 113 accounts identical to mainnet; the new 256-bit library (`Sol2Lean.U256`) used by all three ([report](docs/blind/REPORT-4.md)). Trial 5, holderscan-dca (Anchor 1.0.0, in use during the trial): the 1.x profile first corrected for 1.0–1.2.1, including a `Program<System>` difference no changelog mentions; 3/3 runs equal on 3 101/3 114 transactions (13 `cu-budget`) on their first gate run, 146 accounts identical to the mainnet snapshot ([report](docs/blind/REPORT-5.md)) |
 | 3c | Calls the history never made: built from the model and the replayed state, steered by the original's own errors, no code per program | the 16 blind-trial ports equal to the deployed ELF on every call (1 764 to 3 475 per port), and the Serum multisig's port (Anchor 0.14, 1 305); 25 of the 26 instructions the trials' histories never run succeed; 9 of the 11 bugs put in those instructions are found, though each passes the whole history, and 5 of the 7 phase-1 mutants the multisig's history misses. Frozen before trial 3, it reached 1 of walien-pool's 8; improved on that program, it reaches all 8 and finds the bug the gate missed. Frozen before trial 4, it made `set_pause` succeed on bootstrap-bond, not `claim_rewards`; improved on that program, it runs `claim_rewards` and finds the 3 bugs put into it. Frozen before trial 5, it made holderscan-dca's 3 never-run instructions succeed, and found 2 of the 4 bugs put into them blind ([report](docs/explore/REPORT.md)) |
@@ -158,6 +158,7 @@ scripts/gen-cases.sh         # one small program per construct (gen/cases): tran
 scripts/phase3.sh prepare    # agent workspaces; then `scripts/phase3.sh evaluate`
 scripts/blind-ports.sh       # the agents' ports of the blind trials: whole history, variants, explorer
 scripts/upgrade.sh           # programs upgraded in place, at every step of the scenarios and ten points of the histories
+scripts/upgrade-cluster.sh   # one of them on a local validator, under Anchor's TypeScript client (node, Solana's tools ≥ 4)
 # each blind trial's report (docs/blind/REPORT*.md) ends with the commands that reproduce it
 ```
 
@@ -252,7 +253,8 @@ Research code; nothing produced here is audited.
   refused, but for the few of `anchor-spl` and Solana the generator knows.
 - The differential tests what its transactions reach.
 - [An upgrade to a port cannot be undone with the former ELF](docs/upgrade/REPORT.md) when that ELF is SBPF v0,
-  v1 or v2: clusters no longer accept them. Clients that read Anchor's error names in the logs no longer find them.
+  v1 or v2: clusters no longer accept them. After one, Anchor's client no longer recognizes the program's errors: the
+  ports do not log them as Anchor does.
 - The replay runs the real Token, Token-2022 and associated-token programs, and rebuilds the token
   accounts and mints its history does not create from the chain's token balances (rules 19 to 22
   of the phase-1 report). It needs a corpus captured with token balances; older corpora keep the
@@ -266,7 +268,7 @@ Research code; nothing produced here is audited.
 ## Next
 
 1. Compare more of the 195 accepted programs with the deployed ones: 40 are, those with the shortest histories.
-2. Upgrade a program in place on devnet, with Anchor's own client; so far it is [tested in LiteSVM](docs/upgrade/REPORT.md).
+2. Write the `AnchorError` log lines, which [Anchor's client needs](docs/upgrade/REPORT.md#clients), then upgrade a program in place on devnet.
 3. A newer lean-svm. The first trial stopped on code it refuses, while its handling of the stack is changing.
 4. More proofs: 123 of the 373 field-constraint functions of the ports have a theorem, and no handler has one.
 
