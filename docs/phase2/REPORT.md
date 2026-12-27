@@ -659,6 +659,65 @@ lending-protocol and protected-reserve (local only, unlicensed) pin 1.1.2: their
 from `CreateAccountAllowPrefund` to transfer + allocate + assign. Their skeletons still pass their
 histories (76/76 from Circular's snapshots, 268/268); no transaction pre-funds an account.
 
+## What a failure logs
+
+Anchor writes a line for every error that its code returns, and its clients read the error's name and number from it
+([why it matters](../upgrade/REPORT.md#clients)):
+
+```
+Program log: AnchorError caused by account: vault. Error Code: ConstraintSeeds. Error Number: 2006. Error Message: A seeds constraint was violated.
+Program log: Left:
+Program log: 7iMETCcFQpfpZPPVx7Sf9C4KMqP79gD2xUDf9HHDNNTV
+Program log: Right:
+Program log: 2iAXcc71Uz9fgoNZaBpsTBqXZHioL5vNVRMXSgmC6P6z
+```
+
+The generated programs write the same lines, to the byte. They say where the error comes from, which depends on the
+construct and on Anchor's version:
+
+| Origin | Errors |
+|---|---|
+| `caused by account: <field>` | an account that does not deserialize, its constraints, `exit`. A field of a struct in another gives its own name, but in `exit` that of the struct |
+| `caused by account: <address>` | an account of a struct in another, given twice and mutable (from 1.0) |
+| `thrown in <file>:<line>` | `require!`, `err!`, `error!`, in a handler or in a function that a constraint calls; an `init` whose payer is the account itself, at the line of `#[derive(Accounts)]` |
+| `occurred` | the dispatch, the arguments, `mint::…`, `token::…` before 1.2, `associated_token::token_program`, a missing account that `init` creates, and `?` on an error made without a macro |
+
+`Left:` and `Right:` follow for the constraints that compare two keys, and on one line each for two numbers (a bump,
+decimals, a space). `require_keys_eq!`, `require_eq!` and the like do the same. Anchor 0.14 logs the number alone, `Custom program error: 0x92`.
+
+**How.** A failure of lean-svm is a 64-bit word, of which the program's result takes 38 bits. The others hold the origin: the
+account's index, or the file and the line ([`Errors.lean`](../../ports/Sol2Lean/Errors.lean)). The two compared
+values wait at the end of the heap. The entrypoint alone writes the line, then takes the origin off
+([`ErrorLog.lean`](../../ports/Sol2Lean/ErrorLog.lean)). Its texts are only those of the errors that the program
+can return, found by following its definitions when Lean compiles it. `s2l-model` gives the names, the files and the lines.
+In a handler, whoever writes it gives the line: `errAt errTooMuch Src.lib 50`.
+
+**The check.** `--errors exact`, for `s2l-diff` and `s2l-replay`, makes these lines part of what must not differ, on
+every step, variant and call of the explorer. The scripts of this phase use it, and `gen/cases` too.
+The blind trials' handlers were written before, without the lines of their errors: `--errors text` compares the rest of the line.
+
+**The cost**, in the scenarios:
+
+| Program | ELF before → with the lines | CU / Anchor, median, when it succeeds |
+|---|---|---|
+| anchor-vault | 32 280 → 51 408 B | 0.616 → 0.624 |
+| escrow | 24 944 → 41 784 B | 0.832 → 0.833 |
+| token-swap | 48 480 → 70 016 B | 0.748 → 0.750 |
+| favorites | 16 232 → 25 744 B | 0.622 → 0.624 |
+| realloc | 12 072 → 22 664 B | 0.481 → 0.487 |
+| multisig | 20 136 → 31 712 B | 0.474 → 0.479 |
+
+A failure costs more than before, and still about 1 000 CU less than Anchor's at least.
+
+**Not reproduced:**
+
+- the line of a panic (`panicked at src/lib.rs:…`), whose text is Rust's;
+- the line of a `require!` in a function whose name another of the crate has too, and the values of a `require_eq!` that are
+  not integers of 64 bits or less, nor keys: the generator says so in its notes;
+- the hand ports of `ports/Ports`, which log no line.
+
+1.2.0 and 1.2.1 were not at hand: they are taken to name the account of `token::…` as 1.2.2 does.
+
 ## Lessons for phase 3
 
 1. **The parser of the program's Anchor version is the spec reader.** No hand parser; one adapter

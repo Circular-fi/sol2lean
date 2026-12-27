@@ -8,11 +8,9 @@ LiteSVM (Agave 4.3), then one on a local Agave 4.4.2 validator, under Anchor's T
 **The accounts are kept.** Twelve programs were upgraded 1,104 times, at every step of a scenario or at ten points of
 their mainnet history. From the upgrade on, the port gives the original's results and accounts, but for the known gaps.
 
-**Two things are not kept:**
+**Clients see no change.** [Errors included](#clients): the port writes the line from which Anchor's client reads them.
 
-- [the way back](#there-is-no-way-back-to-an-old-elf): a cluster now refuses the original ELF if it is SBPF v0, v1 or v2;
-- [errors, as Anchor's client reads them](#clients): the transaction fails with the same code, but the port does not log
-  the `AnchorError` line, and the client then gives the application neither the name nor the number.
+**The way back is not kept**: a cluster now [refuses the original ELF](#there-is-no-way-back-to-an-old-elf) if it is SBPF v0, v1 or v2.
 
 ## In LiteSVM
 
@@ -56,20 +54,20 @@ SBPF v3 with an id of ours, and its port with the same id. Solana's command line
 original again. One Anchor client (0.32.1) stays open throughout.
 
 Three users go through the same twelve calls, seven of which fail: one on the original, one across the upgrade, one on the port.
-Results, error codes, decoded accounts, balances and events are the same for the three, and the client's event listener, opened before the
+Results, errors as the client reads them, decoded accounts, balances and events are the same for the three, and the client's event listener, opened before the
 upgrade, hears all 16 events. The vaults that the port wrote are then used by the original again.
 
 | Call | Original, SBPF v3 | Port |
 | --- | --- | --- |
-| `deposit` | 7,259 CU | 4,471 CU |
-| `withdraw` | 7,302 CU | 4,505 CU |
-| `initialize` | 25,738 CU | 28,218 CU |
+| `deposit` | 7,259 CU | 4,532 CU |
+| `withdraw` | 7,302 CU | 4,566 CU |
+| `initialize` | 30,238 CU | 28,274 CU |
 
 `initialize` varies with the bumps of its addresses, which are the user's.
 
 ## Clients
 
-Instructions, accounts, events, return data and error codes do not change. What a client makes of an error does.
+Instructions, accounts, events, return data and error codes do not change. What a client makes of an error depends on the log.
 
 On the eight scenarios, 213 of the original's 256 failing steps log a line such as
 
@@ -77,21 +75,21 @@ On the eight scenarios, 213 of the original's 256 failing steps log a line such 
 Program log: AnchorError caused by account: vault. Error Code: ConstraintSeeds. Error Number: 2006. Error Message: A seeds constraint was violated.
 ```
 
-The port logs none of them. Anchor's client builds its `AnchorError` from that line. Without it, it looks for the code in the text of the
+Anchor's client builds its `AnchorError` from that line. Without it, it looks for the code in the text of the
 error; but `@solana/web3.js` (1.99.0 here) puts the last logs in that text, where the code appears again, and the client gives up when it finds two.
-On the validator, for the same failure:
+The first ports logged none of these lines. On the validator, for the same failure:
 
-| | Original | Port |
-| --- | --- | --- |
-| The transaction | `Custom(2006)` | `Custom(2006)` |
-| What the application receives | `AnchorError`, `ConstraintSeeds`, 2006 | `SendTransactionError`, no name, no number |
+| | Original | Port without the line | Port today |
+| --- | --- | --- | --- |
+| The transaction | `Custom(2006)` | `Custom(2006)` | `Custom(2006)` |
+| What the application receives | `AnchorError`, `ConstraintSeeds`, 2006 | `SendTransactionError`, no name, no number | `AnchorError`, `ConstraintSeeds`, 2006 |
 
-The original has the same weakness for errors that come from another program, such as the Token program's. **An application that tests
-Anchor's errors would no longer recognize them after an upgrade to a port**, until the generator writes these lines.
+The generated ports now [write the original's lines, to the byte](../phase2/REPORT.md#what-a-failure-logs), and these runs compare them
+(`--errors exact`). The handlers of the five blind trials were written before: they do not say the source line of their
+`require!`s, which the client does not need (`--errors text`).
 
 ## What is left
 
-- **The `AnchorError` lines**, for the generator to write. Before any upgrade that has clients.
 - **Devnet**: `scripts/upgrade-cluster.sh devnet`, with 4 SOL of devnet. Not run yet.
 
 Solana's tools must be recent: the 1.18 command line and its test validator do not know SBPF v3 and refuse the ports.
