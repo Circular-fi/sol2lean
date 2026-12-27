@@ -818,6 +818,30 @@
     "function": "conIdlCreateBuffer_buffer",
     "why": "chkZeroDiscPanic a0"
    }
+  ],
+  "instructions_with_theorem": 15,
+  "instructions": 20,
+  "instructions_not_covered": [
+   {
+    "instruction": "init_program_config",
+    "why": "conInitProgramConfig_program_config has no theorem"
+   },
+   {
+    "instruction": "init_ballot_box",
+    "why": "conInitBallotBox_ballot_box has no theorem"
+   },
+   {
+    "instruction": "finalize_ballot",
+    "why": "conFinalizeBallot_consensus_result has no theorem"
+   },
+   {
+    "instruction": "init_meta_merkle_proof",
+    "why": "conInitMetaMerkleProof_merkle_proof has no theorem"
+   },
+   {
+    "instruction": "idl_create_buffer",
+    "why": "conIdlCreateBuffer_buffer has no theorem"
+   }
   ]
  },
  "validation_codes": []

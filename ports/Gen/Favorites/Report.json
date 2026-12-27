@@ -81,6 +81,14 @@
     "function": "conSetFavorites_favorites",
     "why": "storeU8 (sd + 88) 0 bump"
    }
+  ],
+  "instructions_with_theorem": 0,
+  "instructions": 1,
+  "instructions_not_covered": [
+   {
+    "instruction": "set_favorites",
+    "why": "conSetFavorites_favorites has no theorem"
+   }
   ]
  },
  "validation_codes": []
