@@ -369,12 +369,7 @@ namespace Gen.HolderScanDca
 @[noinline] def conCreateOrder_input_mint (ctx progId : Ptr) : SolanaM Unit := do
   let a2 ← loadU64 ctx 16
   -- check CreateOrder.input_mint.raw
-  let kc0 ← stackAlloc 32
-  storeU64 kc0 0 0x8481abfe57889b06
-  storeU64 kc0 8 0x35c01846637f68fb
-  storeU64 kc0 16 0x553beb1adc39c4da
-  storeU64 kc0 24 0x0100000000f0a098
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr a2) kc0) (aerr 6002)
+  SolanaM.require (← keyIs (AccountView.keyPtr a2) 0x8481abfe57889b06 0x35c01846637f68fb 0x553beb1adc39c4da 0x0100000000f0a098) (aerr 6002)
 
 /-- `escrow_authority`: its constraints, in codegen order. -/
 @[noinline] def conCreateOrder_escrow_authority (ctx progId : Ptr) : SolanaM Unit := do

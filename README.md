@@ -270,7 +270,9 @@ Research code; nothing produced here is audited.
 
 1. Compare more of the 195 accepted programs with the deployed ones: 40 are, those with the shortest histories.
 2. A newer lean-svm. It works, with two of its checks relaxed and one off: [what the trial says](docs/COMPILER-AUDIT.md#the-newer-version-tried).
-3. More proofs: 123 of the 373 field-constraint functions of the ports have a theorem, and no handler has one.
+3. More proofs: 317 of the 373 field-constraint functions of the ports have a theorem that says exactly when they accept, seeds and
+   derived addresses included ([what one says](docs/phase2/REPORT.md#theorems-sol2leanspec-genpproofs)). The others create or decode an account. No handler has one,
+   and no theorem covers a whole instruction yet.
 
 ## Related work
 

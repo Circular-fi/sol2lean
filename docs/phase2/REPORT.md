@@ -361,6 +361,20 @@ account is writable and its stored `multisig` key is the `multisig` account's ke
   needs the same frame lemmas: the walker and the records write the stack and heap while account
   headers stay unchanged.
 
+**Since this report**, a theorem says when the function succeeds, not only what follows (`↔`): a check that is too strict
+fails the proof too. Functions that derive an address have theirs (`Sol2Lean.Pda`), about the state they start from:
+
+```lean
+theorem conDeposit_vault_accepts … (h : Pda s create find) (at_ : Placed s ctx) (ps : Points s ctx [0, 8, 16, 48, 56]) … :
+    Accepts (conDeposit_vault ctx progId) s ↔
+    create [text "vault", <key of mint>, <key of owner>, [<bump>]] <program id> = some <key of vault> ∧
+    isWritable s <vault> ∧ keyEq s <vault.owner> <key of owner> ∧ keyEq s <vault.mint> <key of mint>
+```
+
+They take as given that the stack, the context and the accounts are apart in memory, and that the two address syscalls are functions
+of the seeds and of the program (`create`, `find`). 317 of the 373 field constraint functions of the 12 ports have a theorem. The other
+56: 46 create an account (`init`), 8 decode a new one (`zero`), one reallocates and one reads an upgradeable program's state.
+
 That the generated validation *matches Anchor* is not proven. It is tested by the differential
 above, and the check-removal mutants measure how much of it the tests exercise.
 

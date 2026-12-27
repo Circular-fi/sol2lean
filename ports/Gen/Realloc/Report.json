@@ -100,11 +100,11 @@
   "not_covered": [
    {
     "function": "conInitialize_message_account",
-    "first_statement": "let space := ((8 + 4) + (\u2190 loadU64 ctx 64))"
+    "why": "let space := ((8 + 4) + (\u2190 loadU64 ctx 64))"
    },
    {
     "function": "conUpdate_message_account",
-    "first_statement": "anchorRealloc a2 a0 a1 (((8 + 4) + (\u2190 loadU64 ctx 64)))"
+    "why": "anchorRealloc a2 a0 a1 (((8 + 4) + (\u2190 loadU64 ctx 64)))"
    }
   ]
  },

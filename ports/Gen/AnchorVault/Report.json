@@ -585,64 +585,20 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 13,
+  "fields_with_theorem": 24,
   "fields": 27,
   "not_covered": [
    {
     "function": "conInitialize_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conInitialize_vault_tokens",
-    "first_statement": "ataCreate a5 a0 a3 a2 a1 a6 a4 0 0 0"
-   },
-   {
-    "function": "conDeposit_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conWithdraw_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conIdlCreateAccount_base",
-    "first_statement": "let sd \u2190 stackAlloc 64"
-   },
-   {
-    "function": "conIdlCreateAccount_program",
-    "first_statement": "requireA (\u2190 AccountView.isExecutable a4) AErr.constraintExecutable"
+    "why": "ataCreate a5 a0 a3 a2 a1 a6 a4 0 0 0"
    },
    {
     "function": "conIdlCreateBuffer_buffer",
-    "first_statement": "chkZeroDiscPanic a0"
-   },
-   {
-    "function": "conIdlCreateBuffer_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlWrite_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlSetBuffer_buffer",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (\u2190 loadU64 ctx (24 + 0)) (\u2190 loadU64 ctx (40 + 0))) (aerr AErr.constraintRaw)"
-   },
-   {
-    "function": "conIdlSetBuffer_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlSetAuthority_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlCloseAccount_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlResizeAccount_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
+    "why": "chkZeroDiscPanic a0"
    }
   ]
  },

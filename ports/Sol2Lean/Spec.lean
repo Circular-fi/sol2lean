@@ -1,10 +1,11 @@
 /-
-  Sol2Lean.Spec — what each account-validation check of the library guarantees when it succeeds.
+  Sol2Lean.Spec — what each account-validation check of the library accepts, exactly.
 
-  Every lemma has the shape `chk … s = .ok v s' → s' = s ∧ P s`: the check leaves the state
-  unchanged and its Anchor predicate `P` holds. They are the building blocks of the per-field
-  theorems `tools/s2l_gen.py` emits (Gen.<Program>.Proofs).
+  Every lemma has the shape `chk … s = .ok v s' ↔ P s ∧ s' = s`: the check succeeds when its Anchor predicate
+  `P` holds and only then, and leaves the state unchanged. `read_only` runs a function made of such checks: it
+  proves the per-field theorems `tools/s2l_gen.py` writes (Gen.<Program>.Proofs).
 -/
+import Sol2Lean.SpecAttr
 import Sol2Lean.Accounts
 import Sol2Lean.Anchor014
 import Sol2Lean.Constraints
@@ -18,202 +19,193 @@ def keyEq (s : SvmState) (p q : Ptr) : Prop :=
   s.readU64 p = s.readU64 q ∧ s.readU64 (p + 8) = s.readU64 (q + 8) ∧
   s.readU64 (p + 16) = s.readU64 (q + 16) ∧ s.readU64 (p + 24) = s.readU64 (q + 24)
 
+/-- The 32 bytes at `p` are the constant key `w0..w3`. -/
+def keyConst (s : SvmState) (p : Ptr) (w0 w1 w2 w3 : UInt64) : Prop :=
+  s.readU64 p = w0 ∧ s.readU64 (p + 8) = w1 ∧ s.readU64 (p + 16) = w2 ∧ s.readU64 (p + 24) = w3
+
+instance (s : SvmState) (p q : Ptr) : Decidable (keyEq s p q) := inferInstanceAs (Decidable (_ ∧ _))
+instance (s : SvmState) (p : Ptr) (w0 w1 w2 w3 : UInt64) : Decidable (keyConst s p w0 w1 w2 w3) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
 /-- Account header flags. -/
 def isSigner (s : SvmState) (acc : AccountView) : Prop := s.readU8 (acc + ABI.accIsSignerOffset) ≠ 0
 def isWritable (s : SvmState) (acc : AccountView) : Prop := s.readU8 (acc + ABI.accIsWritableOffset) ≠ 0
+def isExecutable (s : SvmState) (acc : AccountView) : Prop := s.readU8 (acc + ABI.accIsExecutableOffset) ≠ 0
 
-theorem bind_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {s s' : SvmState} {v : β}
-    (h : (m >>= f) s = .ok v s') : ∃ a s1, m s = .ok a s1 ∧ f a s1 = .ok v s' := by
-  change SolanaM.bind m f s = .ok v s' at h
-  unfold SolanaM.bind at h
-  cases hm : m s with
-  | ok a s1 => rw [hm] at h; exact ⟨a, s1, rfl, h⟩
-  | err c s1 => rw [hm] at h; cases h
+/-! ### Statements -/
 
-theorem pure_ok {α : Type} {a v : α} {s s' : SvmState} (h : (pure a : SolanaM α) s = .ok v s') : v = a ∧ s' = s := by
-  cases h; exact ⟨rfl, rfl⟩
+theorem ok_iff {α : Type} {a v : α} {s0 s' : SvmState} : (SvmStep.ok a s0 : SvmStep α) = .ok v s' ↔ v = a ∧ s' = s0 :=
+  ⟨fun h => by cases h; exact ⟨rfl, rfl⟩, fun ⟨h1, h2⟩ => by rw [h1, h2]⟩
 
-theorem require_ok {c : Bool} {code : UInt64} {s s' : SvmState} {v : Unit}
-    (h : SolanaM.require c code s = .ok v s') : c = true ∧ s' = s := by
-  unfold SolanaM.require at h
-  cases c with
-  | false => cases h
-  | true => cases h; exact ⟨rfl, rfl⟩
+@[checks] theorem bind_iff {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {s s' : SvmState} {v : β} :
+    (m >>= f) s = .ok v s' ↔ ∃ a s1, m s = .ok a s1 ∧ f a s1 = .ok v s' := by
+  change SolanaM.bind m f s = _ ↔ _
+  unfold SolanaM.bind
+  cases m s with
+  | ok a s1 => exact ⟨fun h => ⟨a, s1, rfl, h⟩, fun ⟨_, _, h1, h2⟩ => by cases h1; exact h2⟩
+  | err c s1 => exact ⟨nofun, fun ⟨_, _, h, _⟩ => nomatch h⟩
 
-theorem requireA_ok {c : Bool} {code : UInt32} {s s' : SvmState} {v : Unit}
-    (h : requireA c code s = .ok v s') : c = true ∧ s' = s := require_ok h
+@[checks] theorem ite_iff {α : Type} {c : Prop} [Decidable c] {m n : SolanaM α} {s s' : SvmState} {v : α} :
+    (if c then m else n) s = .ok v s' ↔ (c ∧ m s = .ok v s') ∨ (¬ c ∧ n s = .ok v s') := by
+  by_cases h : c <;> simp [h]
 
-theorem requireBare_ok {c : Bool} {code : UInt32} {s s' : SvmState} {v : Unit}
-    (h : requireBare c code s = .ok v s') : c = true ∧ s' = s := require_ok h
+@[checks] theorem pure_iff {α : Type} {a v : α} {s s' : SvmState} : (pure a : SolanaM α) s = .ok v s' ↔ v = a ∧ s' = s := ok_iff
+
+@[checks] theorem fail_iff {α : Type} {e : UInt64} {s s' : SvmState} {v : α} : (SolanaM.fail e : SolanaM α) s = .ok v s' ↔ False :=
+  ⟨nofun, False.elim⟩
+
+@[checks] theorem require_iff {c : Bool} {e : UInt64} {s s' : SvmState} {v : Unit} :
+    SolanaM.require c e s = .ok v s' ↔ c = true ∧ s' = s := by
+  cases c
+  · exact ⟨nofun, fun h => nomatch h.1⟩
+  · exact ⟨fun h => by cases h; exact ⟨rfl, rfl⟩, fun h => by rw [h.2]; rfl⟩
+
+@[checks] theorem requireA_iff {c : Bool} {e : UInt32} {s s' : SvmState} {v : Unit} : requireA c e s = .ok v s' ↔ c = true ∧ s' = s :=
+  require_iff
+
+@[checks] theorem requireBare_iff {c : Bool} {e : UInt32} {s s' : SvmState} {v : Unit} : requireBare c e s = .ok v s' ↔ c = true ∧ s' = s :=
+  require_iff
 
 /-- What gives an error its origin leaves success as it is. -/
-theorem unnamed_ok {α : Type} {m : SolanaM α} {s s' : SvmState} {v : α} (h : unnamed m s = .ok v s') :
-    m s = .ok v s' := by
-  unfold unnamed at h
-  cases hm : m s with
-  | ok a s1 => rw [hm] at h; exact h
-  | err e s1 => rw [hm] at h; cases h
+@[checks] theorem unnamed_iff {α : Type} {m : SolanaM α} {s s' : SvmState} {v : α} : unnamed m s = .ok v s' ↔ m s = .ok v s' := by
+  unfold unnamed
+  cases m s with
+  | ok a s1 => exact Iff.rfl
+  | err e s1 => exact ⟨nofun, nofun⟩
 
-theorem fail_ok {α : Type} {e : UInt64} {s s' : SvmState} {v : α} (h : (SolanaM.fail e : SolanaM α) s = .ok v s') :
-    False := by cases h
+@[checks] theorem loadU8_iff {p off : UInt64} {s s' : SvmState} {v : UInt8} : loadU8 p off s = .ok v s' ↔ v = s.readU8 (p + off) ∧ s' = s :=
+  ok_iff
 
-theorem loadU8_ok {p off : UInt64} {s s' : SvmState} {v : UInt8} (h : loadU8 p off s = .ok v s') :
-    v = s.readU8 (p + off) ∧ s' = s := by
-  cases h; exact ⟨rfl, rfl⟩
+@[checks] theorem loadU32_iff {p off : UInt64} {s s' : SvmState} {v : UInt32} :
+    loadU32 p off s = .ok v s' ↔ v = s.readU32 (p + off) ∧ s' = s := ok_iff
 
-theorem loadU64_ok {p off : UInt64} {s s' : SvmState} {v : UInt64} (h : loadU64 p off s = .ok v s') :
-    v = s.readU64 (p + off) ∧ s' = s := by
-  cases h; exact ⟨rfl, rfl⟩
+@[checks] theorem loadU64_iff {p off : UInt64} {s s' : SvmState} {v : UInt64} :
+    loadU64 p off s = .ok v s' ↔ v = s.readU64 (p + off) ∧ s' = s := ok_iff
+@[checks] theorem dataLen_iff {a : AccountView} {s s' : SvmState} {v : UInt64} :
+    AccountView.dataLen a s = .ok v s' ↔ v = s.readU64 (a + ABI.accDataLenOffset) ∧ s' = s := ok_iff
 
-theorem pubkeyEq_ok {p q : Ptr} {s s' : SvmState} {b : Bool} (h : pubkeyEq p q s = .ok b s') :
-    s' = s ∧ (b = true ↔ keyEq s p q) := by
-  unfold pubkeyEq at h
-  simp only [Bind.bind, Pure.pure, SolanaM.bind, rawLoadU64] at h
-  by_cases h0 : s.readU64 p = s.readU64 q <;>
-  by_cases h1 : s.readU64 (p + 8) = s.readU64 (q + 8) <;>
-  by_cases h2 : s.readU64 (p + 16) = s.readU64 (q + 16) <;>
-  by_cases h3 : s.readU64 (p + 24) = s.readU64 (q + 24) <;>
-  simp_all [keyEq, SolanaM.bind, rawLoadU64] <;>
-  (cases h; subst_vars; simp_all)
+/-! ### Reads -/
 
-theorem failKeys_ok {a b : Ptr} {e : UInt64} {s s' : SvmState} {v : Unit} (h : failKeys a b e s = .ok v s') :
-    False := by
-  unfold failKeys at h
-  iterate 10 obtain ⟨_, _, _, h⟩ := bind_ok h
-  exact fail_ok h
+@[checks] theorem pubkeyEq_iff {p q : Ptr} {s s' : SvmState} {b : Bool} : pubkeyEq p q s = .ok b s' ↔ b = decide (keyEq s p q) ∧ s' = s := by
+  have run : pubkeyEq p q s = .ok (decide (keyEq s p q)) s := by
+    unfold pubkeyEq
+    simp only [Bind.bind, Pure.pure, SolanaM.bind, rawLoadU64]
+    by_cases h0 : s.readU64 p = s.readU64 q <;>
+    by_cases h1 : s.readU64 (p + 8) = s.readU64 (q + 8) <;>
+    by_cases h2 : s.readU64 (p + 16) = s.readU64 (q + 16) <;>
+    by_cases h3 : s.readU64 (p + 24) = s.readU64 (q + 24) <;>
+    simp_all [keyEq, SolanaM.bind, SolanaM.pure, rawLoadU64]
+  rw [run]
+  exact ok_iff
 
-theorem failValues_ok {a b e : UInt64} {s s' : SvmState} {v : Unit} (h : failValues a b e s = .ok v s') : False := by
-  unfold failValues at h
-  iterate 2 obtain ⟨_, _, _, h⟩ := bind_ok h
-  exact fail_ok h
+@[checks] theorem keyIs_iff {p : Ptr} {w0 w1 w2 w3 : UInt64} {s s' : SvmState} {b : Bool} :
+    keyIs p w0 w1 w2 w3 s = .ok b s' ↔ b = decide (keyConst s p w0 w1 w2 w3) ∧ s' = s := by
+  have run : keyIs p w0 w1 w2 w3 s = .ok (decide (keyConst s p w0 w1 w2 w3)) s := by
+    change SvmStep.ok _ s = _
+    congr 1
+    rw [Bool.eq_iff_iff, decide_eq_true_iff]
+    simp [keyConst, and_assoc]
+  rw [run]
+  exact ok_iff
 
-/-- Two keys an error would show. -/
-theorem requireSameKey_ok {a b : Ptr} {e : UInt64} {s s' : SvmState} {v : Unit} (h : requireSameKey a b e s = .ok v s') :
-    s' = s ∧ keyEq s a b := by
-  unfold requireSameKey at h
-  obtain ⟨c, s1, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := pubkeyEq_ok h1
-  cases c with
-  | false => exact (failKeys_ok h2).elim
-  | true => obtain ⟨_, rfl⟩ := pure_ok h2; exact ⟨rfl, hb.mp rfl⟩
+@[checks] theorem isSigner_iff {acc : AccountView} {s s' : SvmState} {b : Bool} :
+    AccountView.isSigner acc s = .ok b s' ↔ b = (s.readU8 (acc + ABI.accIsSignerOffset) != 0) ∧ s' = s := ok_iff
 
-/-- Two numbers an error would show. -/
-theorem requireValues_ok {c : Bool} {a b e : UInt64} {s s' : SvmState} {v : Unit}
-    (h : requireValues c a b e s = .ok v s') : c = true ∧ s' = s := by
-  unfold requireValues at h
-  cases c with
-  | false => exact (failValues_ok h).elim
-  | true => obtain ⟨_, rfl⟩ := pure_ok h; exact ⟨rfl, rfl⟩
+@[checks] theorem isWritable_iff {acc : AccountView} {s s' : SvmState} {b : Bool} :
+    AccountView.isWritable acc s = .ok b s' ↔ b = (s.readU8 (acc + ABI.accIsWritableOffset) != 0) ∧ s' = s := ok_iff
 
-theorem isWritable_ok {acc : AccountView} {s s' : SvmState} {b : Bool} (h : AccountView.isWritable acc s = .ok b s') :
-    s' = s ∧ (b = true → isWritable s acc) := by
-  unfold AccountView.isWritable at h
-  simp only [Bind.bind, Pure.pure, SolanaM.bind, SolanaM.pure, rawLoadU8] at h
-  cases h
-  exact ⟨rfl, fun hb => by simpa [isWritable] using hb⟩
+@[checks] theorem isExecutable_iff {acc : AccountView} {s s' : SvmState} {b : Bool} :
+    AccountView.isExecutable acc s = .ok b s' ↔ b = (s.readU8 (acc + ABI.accIsExecutableOffset) != 0) ∧ s' = s := ok_iff
 
-theorem isSigner_ok {acc : AccountView} {s s' : SvmState} {b : Bool} (h : AccountView.isSigner acc s = .ok b s') :
-    s' = s ∧ (b = true → isSigner s acc) := by
-  unfold AccountView.isSigner at h
-  simp only [Bind.bind, Pure.pure, SolanaM.bind, SolanaM.pure, rawLoadU8] at h
-  cases h
-  exact ⟨rfl, fun hb => by simpa [isSigner] using hb⟩
+/-! ### Failures -/
+
+@[checks] theorem rustPanic_iff {s s' : SvmState} {v : Unit} : rustPanic s = .ok v s' ↔ False := by
+  simp only [rustPanic, bind_iff, fail_iff, and_false, exists_false]
+
+@[checks] theorem failKeys_iff {a b : Ptr} {e : UInt64} {s s' : SvmState} {v : Unit} : failKeys a b e s = .ok v s' ↔ False := by
+  simp only [failKeys, bind_iff, fail_iff, and_false, exists_false]
+
+@[checks] theorem failKeyConst_iff {a : Ptr} {w0 w1 w2 w3 e : UInt64} {s s' : SvmState} {v : Unit} :
+    failKeyConst a w0 w1 w2 w3 e s = .ok v s' ↔ False := by
+  simp only [failKeyConst, bind_iff, fail_iff, and_false, exists_false]
+
+@[checks] theorem failValues_iff {a b e : UInt64} {s s' : SvmState} {v : Unit} : failValues a b e s = .ok v s' ↔ False := by
+  simp only [failValues, bind_iff, fail_iff, and_false, exists_false]
 
 /-! ### Checks -/
 
-/-- `mut` (1.x / 0.32: `ConstraintMut` 2000). -/
-theorem chkMut_ok {acc : AccountView} {s s' : SvmState} {v : Unit} (h : chkMut acc s = .ok v s') :
-    s' = s ∧ isWritable s acc := by
-  unfold chkMut at h
-  obtain ⟨b, s1, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := isWritable_ok h1
-  obtain ⟨hc, rfl⟩ := requireA_ok h2
-  exact ⟨rfl, hb hc⟩
+/-- The negation of a test as a proposition, whatever the test is made of. -/
+@[checks] theorem not_iff {b : Bool} : (!b) = true ↔ ¬b = true := by simp
 
-/-- `has_one = target` (1.x / 0.32: `ConstraintHasOne` 2001): the stored key equals the target's key. -/
-theorem chkHasOne_ok {p : Ptr} {acc : AccountView} {s s' : SvmState} {v : Unit} (h : chkHasOne p acc s = .ok v s') :
-    s' = s ∧ keyEq s p (AccountView.keyPtr acc) := by
-  unfold chkHasOne at h
-  exact requireSameKey_ok h
+attribute [checks] and_assoc exists_and_left exists_eq_left exists_const exists_false decide_eq_true_eq decide_eq_false_iff_not bne_iff_ne beq_iff_eq ne_eq
+  Bool.not_eq_false Bool.false_eq_true Bool.and_eq_true Bool.or_eq_true Decidable.not_not and_false false_and true_and or_false false_or
+
+/-- Closes `f … s = .ok v s' ↔ P s ∧ s' = s` for `f` made of read-only checks: unfolds `f` and replaces each check by
+    what it says. -/
+macro "read_only" f:ident : tactic => `(tactic| simp only [$f:ident, isSigner, isWritable, isExecutable, checks])
+
+/-- Two keys an error would show. -/
+@[checks] theorem requireSameKey_iff {a b : Ptr} {e : UInt64} {s s' : SvmState} {v : Unit} :
+    requireSameKey a b e s = .ok v s' ↔ keyEq s a b ∧ s' = s := by read_only requireSameKey
+
+@[checks] theorem requireKeyConst_iff {a : Ptr} {w0 w1 w2 w3 e : UInt64} {s s' : SvmState} {v : Unit} :
+    requireKeyConst a w0 w1 w2 w3 e s = .ok v s' ↔ keyConst s a w0 w1 w2 w3 ∧ s' = s := by read_only requireKeyConst
+
+/-- Two numbers an error would show. -/
+@[checks] theorem requireValues_iff {c : Bool} {a b e : UInt64} {s s' : SvmState} {v : Unit} :
+    requireValues c a b e s = .ok v s' ↔ c = true ∧ s' = s := by read_only requireValues
+
+/-- `mut` (1.x / 0.32: `ConstraintMut` 2000). -/
+@[checks] theorem chkMut_iff {acc : AccountView} {s s' : SvmState} {v : Unit} : chkMut acc s = .ok v s' ↔ isWritable s acc ∧ s' = s := by
+  read_only chkMut
 
 /-- `Signer<'info>` (`AccountNotSigner` 3010). -/
-theorem chkSigner_ok {acc : AccountView} {s s' : SvmState} {v : Unit} (h : chkSigner acc s = .ok v s') :
-    s' = s ∧ isSigner s acc := by
-  unfold chkSigner at h
-  obtain ⟨b, s1, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := isSigner_ok h1
-  obtain ⟨hc, rfl⟩ := requireA_ok h2
-  exact ⟨rfl, hb hc⟩
+@[checks] theorem chkSigner_iff {acc : AccountView} {s s' : SvmState} {v : Unit} : chkSigner acc s = .ok v s' ↔ isSigner s acc ∧ s' = s := by
+  read_only chkSigner
 
 /-- `signer` constraint (1.x / 0.32: `ConstraintSigner` 2002). -/
-theorem chkSignerConstraint_ok {acc : AccountView} {s s' : SvmState} {v : Unit}
-    (h : chkSignerConstraint acc s = .ok v s') : s' = s ∧ isSigner s acc := by
-  unfold chkSignerConstraint at h
-  obtain ⟨b, s1, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := isSigner_ok h1
-  obtain ⟨hc, rfl⟩ := requireA_ok h2
-  exact ⟨rfl, hb hc⟩
+@[checks] theorem chkSignerConstraint_iff {acc : AccountView} {s s' : SvmState} {v : Unit} :
+    chkSignerConstraint acc s = .ok v s' ↔ isSigner s acc ∧ s' = s := by read_only chkSignerConstraint
+
+/-- `has_one = target` (1.x / 0.32: `ConstraintHasOne` 2001): the stored key equals the target's key. -/
+@[checks] theorem chkHasOne_iff {p : Ptr} {acc : AccountView} {s s' : SvmState} {v : Unit} :
+    chkHasOne p acc s = .ok v s' ↔ keyEq s p (AccountView.keyPtr acc) ∧ s' = s := by read_only chkHasOne
 
 /-- Anchor 0.14 `mut` (`ConstraintMut` 140). -/
-theorem A014_chkMut_ok {acc : AccountView} {s s' : SvmState} {v : Unit} (h : A014.chkMut acc s = .ok v s') :
-    s' = s ∧ isWritable s acc := by
-  unfold A014.chkMut at h
-  obtain ⟨b, s1, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := isWritable_ok h1
-  obtain ⟨hc, rfl⟩ := requireA_ok h2
-  exact ⟨rfl, hb hc⟩
+@[checks] theorem A014_chkMut_iff {acc : AccountView} {s s' : SvmState} {v : Unit} :
+    A014.chkMut acc s = .ok v s' ↔ isWritable s acc ∧ s' = s := by read_only A014.chkMut
 
 /-- Anchor 0.14 `signer` (`ConstraintSigner` 142). -/
-theorem A014_chkSigner_ok {acc : AccountView} {s s' : SvmState} {v : Unit} (h : A014.chkSigner acc s = .ok v s') :
-    s' = s ∧ isSigner s acc := by
-  unfold A014.chkSigner at h
-  obtain ⟨b, s1, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := isSigner_ok h1
-  obtain ⟨hc, rfl⟩ := requireA_ok h2
-  exact ⟨rfl, hb hc⟩
+@[checks] theorem A014_chkSigner_iff {acc : AccountView} {s s' : SvmState} {v : Unit} :
+    A014.chkSigner acc s = .ok v s' ↔ isSigner s acc ∧ s' = s := by read_only A014.chkSigner
 
 /-- Anchor 0.14 `has_one` (`ConstraintHasOne` 141). -/
-theorem A014_chkHasOne_ok {p : Ptr} {acc : AccountView} {s s' : SvmState} {v : Unit}
-    (h : A014.chkHasOne p acc s = .ok v s') : s' = s ∧ keyEq s p (AccountView.keyPtr acc) := by
-  unfold A014.chkHasOne at h
-  obtain ⟨b, s1, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := pubkeyEq_ok h1
-  obtain ⟨hc, rfl⟩ := requireA_ok h2
-  exact ⟨rfl, hb.mp hc⟩
+@[checks] theorem A014_chkHasOne_iff {p : Ptr} {acc : AccountView} {s s' : SvmState} {v : Unit} :
+    A014.chkHasOne p acc s = .ok v s' ↔ keyEq s p (AccountView.keyPtr acc) ∧ s' = s := by read_only A014.chkHasOne
 
 /-- `token::mint = m, token::authority = a` (`ConstraintTokenOwner` 2015, then `ConstraintTokenMint` 2014):
     the token account's owner field is `a`'s key and its mint field is `m`'s key. -/
-theorem chkTokenMintAuthority_ok {tok mint auth : AccountView} {s s' : SvmState} {v : Unit}
-    (h : chkTokenMintAuthority tok mint auth s = .ok v s') :
-    s' = s ∧ keyEq s (tokOwnerPtr tok) (AccountView.keyPtr auth) ∧ keyEq s (tokMintPtr tok) (AccountView.keyPtr mint) := by
-  unfold chkTokenMintAuthority at h
-  obtain ⟨_, _, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, ho⟩ := requireSameKey_ok h1
-  obtain ⟨rfl, hm⟩ := requireSameKey_ok h2
-  exact ⟨rfl, ho, hm⟩
+@[checks] theorem chkTokenMintAuthority_iff {tok mint auth : AccountView} {s s' : SvmState} {v : Unit} :
+    chkTokenMintAuthority tok mint auth s = .ok v s' ↔
+    keyEq s (tokOwnerPtr tok) (AccountView.keyPtr auth) ∧ keyEq s (tokMintPtr tok) (AccountView.keyPtr mint) ∧ s' = s := by
+  read_only chkTokenMintAuthority
 
-/-- `mint::token_program = tok` (`ConstraintMintTokenProgram` 2022): the mint is owned by `tok`. -/
-theorem chkMintTokenProgram_ok {mint tok : AccountView} {s s' : SvmState} {v : Unit}
-    (h : chkMintTokenProgram mint tok s = .ok v s') : s' = s ∧ keyEq s (AccountView.ownerPtr mint) (AccountView.keyPtr tok) := by
-  unfold chkMintTokenProgram at h
-  exact requireSameKey_ok h
+/-- `token::authority = a` alone (`ConstraintTokenOwner` 2015). -/
+@[checks] theorem chkTokenAuthority_iff {tok auth : AccountView} {s s' : SvmState} {v : Unit} :
+    chkTokenAuthority tok auth s = .ok v s' ↔ keyEq s (tokOwnerPtr tok) (AccountView.keyPtr auth) ∧ s' = s := by read_only chkTokenAuthority
 
-/-- A raw constraint `x == y` on two decoded scalars. -/
-theorem requireA_beq_ok {x y : UInt64} {code : UInt32} {s s' : SvmState} {v : Unit}
-    (h : requireA (x == y) code s = .ok v s') : s' = s ∧ x = y := by
-  obtain ⟨hc, rfl⟩ := requireA_ok h
-  exact ⟨rfl, beq_iff_eq.mp hc⟩
+/-- `token::mint = m` alone (`ConstraintTokenMint` 2014). -/
+@[checks] theorem chkTokenMint_iff {tok mint : AccountView} {s s' : SvmState} {v : Unit} :
+    chkTokenMint tok mint s = .ok v s' ↔ keyEq s (tokMintPtr tok) (AccountView.keyPtr mint) ∧ s' = s := by read_only chkTokenMint
 
-/-- A raw constraint with a custom error (`SolanaM.require (x == y) (aerr code)`). -/
-theorem require_beq_ok {x y : UInt64} {code : UInt64} {s s' : SvmState} {v : Unit}
-    (h : SolanaM.require (x == y) code s = .ok v s') : s' = s ∧ x = y := by
-  obtain ⟨hc, rfl⟩ := require_ok h
-  exact ⟨rfl, beq_iff_eq.mp hc⟩
+/-- `token::token_program = tp` (`ConstraintTokenTokenProgram` 2021): the token account is owned by `tp`. -/
+@[checks] theorem chkTokenTokenProgram_iff {tok tp : AccountView} {s s' : SvmState} {v : Unit} :
+    chkTokenTokenProgram tok tp s = .ok v s' ↔ keyEq s (AccountView.ownerPtr tok) (AccountView.keyPtr tp) ∧ s' = s := by
+  read_only chkTokenTokenProgram
 
-/-- `close = dest` (validation part): the account is not its own destination. -/
-theorem requireA_notKey_ok {b : Bool} {code : UInt32} {s s' : SvmState} {v : Unit}
-    (h : requireA (!b) code s = .ok v s') : s' = s ∧ b = false := by
-  obtain ⟨hc, rfl⟩ := requireA_ok h
-  exact ⟨rfl, by simpa using hc⟩
+/-- `mint::token_program = tp` (`ConstraintMintTokenProgram` 2022): the mint is owned by `tp`. -/
+@[checks] theorem chkMintTokenProgram_iff {mint tp : AccountView} {s s' : SvmState} {v : Unit} :
+    chkMintTokenProgram mint tp s = .ok v s' ↔ keyEq s (AccountView.ownerPtr mint) (AccountView.keyPtr tp) ∧ s' = s := by
+  read_only chkMintTokenProgram
 
 end Sol2Lean.Spec

@@ -1432,176 +1432,44 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 14,
+  "fields_with_theorem": 47,
   "fields": 56,
   "not_covered": [
    {
     "function": "conInitialize_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "storeU8 (sd + 72) 0 bump"
    },
    {
     "function": "conInitialize_program",
-    "first_statement": "let pda0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conInitialize_program_data",
-    "first_statement": "let oe0 \u2190 if (\u2190 loadU64 ctx (48 + 8)) == 1 then do"
-   },
-   {
-    "function": "conSetParams_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conSetBondMint_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conProposeAdmin_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conAcceptAdmin_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "programDataAddress a1 pda0"
    },
    {
     "function": "conRegisterProvider_provider",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conRegisterProvider_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conUpdateProvider_provider",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conAttest_provider",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conBond_bond_vault",
-    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a5) then"
-   },
-   {
-    "function": "conBond_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conBond_provider",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conBond_authority_tokens",
-    "first_statement": "chkTokenTokenProgram a4 a6"
-   },
-   {
-    "function": "conUnbond_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conUnbond_provider",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "if \u2190 isSystemKey (AccountView.ownerPtr a5) then"
    },
    {
     "function": "conWithdrawBond_authority_tokens",
-    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a4) then"
-   },
-   {
-    "function": "conWithdrawBond_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conWithdrawBond_provider",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conWithdrawBond_bond_vault",
-    "first_statement": "chkAssociated a5 a2 a3 a6"
+    "why": "if \u2190 isSystemKey (AccountView.ownerPtr a4) then"
    },
    {
     "function": "conOpenChannel_channel",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "storeU8 (sd + 120) 0 bump"
    },
    {
     "function": "conOpenChannel_vault",
-    "first_statement": "ataCreate a8 a0 a6 a3 a4 a9 a7 0 0 0"
-   },
-   {
-    "function": "conOpenChannel_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conOpenChannel_provider",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conOpenChannel_payer_tokens",
-    "first_statement": "chkTokenTokenProgram a5 a7"
-   },
-   {
-    "function": "conTopUp_channel",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conTopUp_payer_tokens",
-    "first_statement": "chkTokenTokenProgram a3 a5"
-   },
-   {
-    "function": "conTopUp_vault",
-    "first_statement": "chkAssociated a4 a1 a2 a5"
+    "why": "ataCreate a8 a0 a6 a3 a4 a9 a7 0 0 0"
    },
    {
     "function": "conRedeem_payout",
-    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a7) then"
-   },
-   {
-    "function": "conRedeem_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conRedeem_provider",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conRedeem_channel",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conRedeem_vault",
-    "first_statement": "chkAssociated a5 a3 a4 a9"
-   },
-   {
-    "function": "conRedeem_provider_authority",
-    "first_statement": "requireSameKey (AccountView.keyPtr a6) (\u2190 loadU64 ctx (184 + 0)) (aerr AErr.constraintAddress)"
-   },
-   {
-    "function": "conRedeem_instructions",
-    "first_statement": "requireKeyConst (AccountView.keyPtr a8) 0x66d17b1817d5a706 0xc0c2fd5504d4da35 0xa57556218fc624c1 0x000000085fcbbadb (aerr AErr.constraintAddress)"
-   },
-   {
-    "function": "conRequestClose_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conRequestClose_channel",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "if \u2190 isSystemKey (AccountView.ownerPtr a7) then"
    },
    {
     "function": "conCloseChannel_payer_tokens",
-    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a6) then"
-   },
-   {
-    "function": "conCloseChannel_provider",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conCloseChannel_channel",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conCloseChannel_vault",
-    "first_statement": "chkAssociated a5 a2 a4 a7"
+    "why": "if \u2190 isSystemKey (AccountView.ownerPtr a6) then"
    }
   ]
  },

@@ -1222,140 +1222,40 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 24,
+  "fields_with_theorem": 49,
   "fields": 57,
   "not_covered": [
    {
     "function": "conJoinNetwork_user_record",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conJoinNetwork_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conLeaveNetwork_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conLeaveNetwork_user_record",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conCreateQuestion_question",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conCreateQuestion_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conCreateQuestion_question_counter",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conDeleteExpiredQuestion_question",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conDeleteExpiredQuestion_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conInitializeCounter_question_counter",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conCreateVoterRecord_voter_record",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conCommitVote_voter_record",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conCommitVote_user_record",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conRevealVote_voter_record",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conRevealVote_user_record",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conClaimReward_question",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conClaimReward_user_record",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conClaimReward_fee_receiver",
-    "first_statement": "requireKeyConst (AccountView.keyPtr a5) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66 (aerr AErr.constraintAddress)"
-   },
-   {
-    "function": "conDrainUnclaimedReward_question",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conDrainUnclaimedReward_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conDrainUnclaimedReward_fee_receiver",
-    "first_statement": "requireKeyConst (AccountView.keyPtr a2) 0xd9f72692a50cec02 0xfdc028b5c7d1b27d 0x023f012922930c2f 0xf1f73d626186fa66 (aerr AErr.constraintAddress)"
-   },
-   {
-    "function": "conReclaimCommitOrLoserRent_voter_record",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conReclaimCommitOrLoserRent_question",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conIdlCreateAccount_base",
-    "first_statement": "let sd \u2190 stackAlloc 64"
-   },
-   {
-    "function": "conIdlCreateAccount_program",
-    "first_statement": "requireA (\u2190 AccountView.isExecutable a4) AErr.constraintExecutable"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conIdlCreateBuffer_buffer",
-    "first_statement": "chkZeroDiscPanic a0"
-   },
-   {
-    "function": "conIdlCreateBuffer_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlWrite_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlSetBuffer_buffer",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (\u2190 loadU64 ctx (24 + 0)) (\u2190 loadU64 ctx (40 + 0))) (aerr AErr.constraintRaw)"
-   },
-   {
-    "function": "conIdlSetBuffer_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlSetAuthority_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlCloseAccount_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlResizeAccount_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
+    "why": "chkZeroDiscPanic a0"
    }
   ]
  },
