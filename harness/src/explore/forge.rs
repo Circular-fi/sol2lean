@@ -14,7 +14,7 @@ const MAX_PROBES: usize = 400;
 enum Made {
     /// taken away
     Gone,
-    /// an account of the program: its type and value
+    /// an account of a type of the model: that type and its value
     Typed(String, Val),
     /// its supply and decimals
     Mint(u64, u8),
@@ -38,6 +38,11 @@ pub(super) fn set(svm: &mut LiteSVM, k: Address, acc: Option<Account>) {
     svm.set_account(k, acc.unwrap_or(gone)).unwrap();
 }
 
+/// The compute units the program used.
+fn units(logs: &[String]) -> u64 {
+    logs.iter().rev().find_map(|l| l.split(" consumed ").nth(1)?.split(' ').next()?.parse().ok()).unwrap_or(0)
+}
+
 impl Over {
     fn put_back(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, k: &Address) {
         if let Some((x, y)) = self.saved.remove(k) {
@@ -49,13 +54,14 @@ impl Over {
 }
 
 impl Explorer<'_> {
-    /// Look for a call of `def` that its validation accepts, from `start`, the best call of the
-    /// search; then vary and perturb it.
+    /// Look for a call of `def` that its validation accepts, from `starts` (the last first: the best
+    /// call of the search); then vary and perturb it.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn forge(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, i: usize, round: usize, start: Assign, cands: &[Vec<Address>], argc: &[Vec<Val>], registry: &Registry) {
+    pub(super) fn forge(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, i: usize, round: usize, starts: Vec<Assign>, cands: &[Vec<Address>], argc: &[Vec<Val>], registry: &Registry) {
         let mut over = Over::default();
         let mints = self.mints.len();
-        if let Some((s, ix)) = self.forge_search(a, b, def, i, round, start, cands, argc, &mut over) {
+        let found = [false, true].into_iter().find_map(|fine| self.forge_search(a, b, def, i, round, &starts, cands, argc, &mut over, fine));
+        if let Some((s, ix)) = found {
             self.report.instructions[i].forged = true;
             self.perturb(a, b, def, i, round, &s, &ix, registry);
         }
@@ -66,14 +72,15 @@ impl Explorer<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn forge_search(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, i: usize, round: usize, start: Assign, cands: &[Vec<Address>], argc: &[Vec<Val>], over: &mut Over) -> Option<(Assign, Instruction)> {
+    fn forge_search(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, i: usize, round: usize, starts: &[Assign], cands: &[Vec<Address>], argc: &[Vec<Val>], over: &mut Over, fine: bool) -> Option<(Assign, Instruction)> {
         let (tso, slo) = self.clock_options();
         let debug = std::env::var("S2L_EXPLORE_DEBUG").is_ok_and(|v| v == def.name || v == "*");
         let mut visited: BTreeSet<(Assign, State)> = BTreeSet::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut neighbors: Vec<(Assign, State)> = vec![];
-        let mut pending = vec![(start, State::new())];
-        let (mut best, mut probes) = (-1, 0);
+        let mut pending: Vec<(Assign, State)> = starts.iter().map(|s| (s.clone(), State::new())).collect();
+        let (mut best, mut probes) = ((-1, 0), 0);
+        let mut best_acc: Vec<Address> = vec![];
         while probes < MAX_PROBES {
             let (s, mut st) = pending.pop().or_else(|| neighbors.pop())?;
             self.write(a, b, over, &st);
@@ -101,16 +108,18 @@ impl Explorer<'_> {
                     return Some((s, ix));
                 }
             }
-            let d = depth(def, &out, &r.logs_a);
+            // `fine`: of two calls with the same accounts that stop at the same error, the one that
+            // ran longer passed one more check before it
+            let d = (if out == Out::Other("InstructionError(0, PrivilegeEscalation)".into()) { 0 } else { depth(def, &out, &r.logs_a) }, units(&r.logs_a));
             if debug {
                 if std::env::var("S2L_EXPLORE_DEBUG_LOGS").is_ok() {
                     r.logs_a.iter().rev().take(8).rev().for_each(|l| eprintln!("      {l}"));
                 }
-                eprintln!("[forge {} #{probes}] depth {d} {} | lr {lr:?} | acc {:?} | made {st:?}", def.name, out.key(), s.acc);
+                eprintln!("[forge {} #{probes}] depth {d:?} {} | lr {lr:?} | acc {:?} | made {st:?}", def.name, out.key(), s.acc);
             }
-            if d > best || (d == best && seen.insert(out.key())) {
-                best = d;
-                seen.insert(out.key());
+            let novel = seen.insert(out.key());
+            if d.0 > best.0 || (d.0 == best.0 && (novel || (fine && d.1 > best.1 && s.acc == best_acc))) {
+                (best, best_acc) = (d, s.acc.clone());
                 neighbors = self.neighbors(def, &s, &out, cands, argc, &[], 1, 1).into_iter().map(|t| (t, st.clone())).collect();
                 neighbors.extend(self.changes(a, def, &s, &st));
             }
@@ -148,7 +157,8 @@ impl Explorer<'_> {
                     }
                     let n = data.len().max(self.type_len.get(t).copied().unwrap_or(0));
                     data.resize(n, 0);
-                    Some(crate::spl::account(a, self.program, data))
+                    let owner = self.model.foreign.get(t).copied().unwrap_or(self.program);
+                    Some(crate::spl::account(a, owner, data))
                 }
             };
             over.saved.entry(*k).or_insert_with(|| (a.get_account(k), b.get_account(k)));
@@ -219,7 +229,10 @@ impl Explorer<'_> {
             }
             v.push((s.clone(), st2));
         }
-        v.extend(self.unknown(a, def, s, logs).into_iter().map(|t| (t, st.clone())));
+        // the account of an `init` first
+        let mut unknown = self.unknown(a, def, s, logs);
+        unknown.sort_by_key(|t| def.fields.iter().zip(t.acc.iter().zip(&s.acc)).any(|(f, (x, y))| x != y && f.init().is_some()));
+        v.extend(unknown.into_iter().map(|t| (t, st.clone())));
         let Out::Acct { name, code } = out else { return v };
         let Some(j) = def.fields.iter().position(|f| &f.name == name) else { return v };
         let (f, k) = (&def.fields[j], s.acc[j]);
@@ -257,7 +270,16 @@ impl Explorer<'_> {
                 v.push((t, st));
             }
             "ConstraintDuplicateMutableAccount" => {
-                // two accounts are one because two wallets are: a wallet of its own
+                // the state has one account of the kind: a copy
+                for (j, f) in def.fields.iter().enumerate().rev().filter(|(j, f)| s.acc[..*j].contains(&s.acc[*j]) && !f.seeded() && f.init().is_none() && !f.has("associated_token")) {
+                    let made = st.get(&s.acc[j]).cloned().or_else(|| self.token_at(a, &s.acc[j]).map(|(m, o)| Made::Token(m, o)));
+                    let Some(made) = made.filter(|m| *m != Made::Gone) else { continue };
+                    let (mut t, mut st2) = (s.clone(), st.clone());
+                    t.acc[j] = self.fresh(&f.name);
+                    st2.insert(t.acc[j], made);
+                    v.push((t, st2));
+                }
+                // or two accounts are one because two wallets are: a wallet of its own
                 for (j, f) in def.fields.iter().enumerate().rev() {
                     let wallet = matches!(f.kind.as_str(), "Signer" | "SystemAccount" | "UncheckedAccount" | "AccountInfo") && !f.seeded() && !f.has("address");
                     if wallet && s.acc[..j].contains(&s.acc[j]) {
@@ -306,8 +328,11 @@ impl Explorer<'_> {
                     for (from, to) in [(l, r), (r, l)] {
                         for (k, m) in st {
                             let Made::Typed(t, x) = m else { continue };
-                            let mut x2 = x.clone();
-                            if subst(&mut x2, &Val::K(from.to_bytes()), &Val::K(to.to_bytes())) {
+                            let mut leaves = vec![];
+                            leaf_paths(&self.model, &Ty::Def(t.clone()), x, &mut vec![], "", &mut leaves);
+                            for (path, ..) in leaves.iter().rev().filter(|l| l.3 == Val::K(from.to_bytes())) {
+                                let mut x2 = x.clone();
+                                set_at(&mut x2, path, Val::K(to.to_bytes()));
                                 let mut st2 = st.clone();
                                 st2.insert(*k, Made::Typed(t.clone(), x2));
                                 v.push((s.clone(), st2));
@@ -380,6 +405,16 @@ impl Explorer<'_> {
                 }
             };
             for (p, (_, ty)) in self.model.structs.get(t).into_iter().flatten().enumerate() {
+                // a list of roles, of flags: every variant
+                if let Ty::Vec(e) = ty {
+                    if let Some(vs) = match &**e { Ty::Def(n) => self.model.enums.get(n), _ => None } {
+                        if vs.iter().all(|fs| fs.is_empty()) {
+                            put(&mut v, &[p], Val::L((0..vs.len()).map(|i| Val::L(vec![Val::N(i as u128)])).collect()));
+                        }
+                    } else if let Some(y) = self.first_value(def, s, &self.model.structs[t][p].0, e, 1) {
+                        put(&mut v, &[p], Val::L(vec![y]));
+                    }
+                }
                 if let Ty::Opt(e) = ty {
                     if let Some(y) = self.first_value(def, s, &self.model.structs[t][p].0, e, 1) {
                         put(&mut v, &[p], Val::O(Some(Box::new(y))));

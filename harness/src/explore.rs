@@ -302,6 +302,8 @@ pub struct Model {
     pub enums: BTreeMap<String, Vec<Vec<Ty>>>,
     /// account discriminator → type name
     pub account_types: BTreeMap<[u8; 8], String>,
+    /// the account types of another program → that program
+    pub foreign: BTreeMap<String, Address>,
     pub consts: BTreeMap<String, u64>,
     /// `pubkey!("…")` constants
     pub key_consts: BTreeMap<String, Address>,
@@ -341,6 +343,7 @@ impl Model {
         let mut structs = BTreeMap::new();
         let mut enums = BTreeMap::new();
         let mut account_types = BTreeMap::new();
+        let mut foreign = BTreeMap::new();
         for t in m["types"].as_array().into_iter().flatten() {
             let name = t["name"].as_str().unwrap_or("").to_string();
             if let Some(vs) = t["variants"].as_array() {
@@ -357,7 +360,12 @@ impl Model {
             if let Some(fs) = fields {
                 structs.insert(name.clone(), fs);
                 if t["attr"] == "account" {
-                    account_types.insert(disc("account", &name), name);
+                    // (a type of another crate may have been renamed)
+                    let theirs = t["of"]["name"].as_str().unwrap_or(&name);
+                    if let Some(k) = t["of"]["owner"].as_str().and_then(|o| key_consts.get(o)) {
+                        foreign.insert(name.clone(), *k);
+                    }
+                    account_types.insert(disc("account", theirs), name);
                 }
             }
         }
@@ -388,7 +396,7 @@ impl Model {
             })
             .collect();
         let user_errors = m["errors"]["offset"].as_u64().unwrap_or(6000) as u32;
-        Model { name: m["name"].as_str().unwrap_or("").to_string(), ixs, structs, enums, account_types, consts, key_consts, user_errors }
+        Model { name: m["name"].as_str().unwrap_or("").to_string(), ixs, structs, enums, account_types, foreign, consts, key_consts, user_errors }
     }
 
     pub fn enc(&self, ty: &Ty, v: &Val, out: &mut Vec<u8>) -> Option<()> {
@@ -707,7 +715,11 @@ fn classify(result: &str, logs: &[String], user_errors: u32) -> (Out, Option<(St
     let i = logs.iter().rposition(|l| l.starts_with("Program log: AnchorError"));
     let lr = i.and_then(|i| {
         let rest = &logs[i + 1..];
-        let at = |tag: &str| rest.iter().position(|l| l == &format!("Program log: {tag}:")).and_then(|j| rest.get(j + 1)).map(|l| l.trim_start_matches("Program log: ").to_string());
+        // two keys: each on its own line; two other values: `Left: 41`
+        let at = |tag: &str| {
+            let (j, v) = rest.iter().enumerate().find_map(|(j, l)| Some((j, l.strip_prefix(&format!("Program log: {tag}:"))?)))?;
+            if v.is_empty() { rest.get(j + 1).map(|l| l.trim_start_matches("Program log: ").to_string()) } else { Some(v.trim().to_string()) }
+        };
         Some((at("Left")?, at("Right")?))
     });
     let Some(i) = i else {
@@ -1395,7 +1407,7 @@ impl<'a> Explorer<'a> {
         let mut timed: BTreeSet<String> = BTreeSet::new();
         let mut neighbors: Vec<Assign> = vec![];
         // tried before the neighbors: the first call, then each correction the original asks for
-        let mut pending: Vec<Assign> = vec![first];
+        let mut pending: Vec<Assign> = vec![first.clone()];
         let (mut probes, mut oks) = (0, 0);
         // against a skeleton: the deepest call the validation accepts and the handler refuses
         let mut reached: Option<(i32, Assign, Instruction)> = None;
@@ -1504,7 +1516,7 @@ impl<'a> Explorer<'a> {
         }
         let rep = &self.report.instructions[i];
         if self.skeleton.is_some() && round == self.rounds && rep.ok_rounds.is_empty() && rep.reached_rounds.is_empty() {
-            self.forge(a, b, def, i, round, best, &cands, &argc, registry);
+            self.forge(a, b, def, i, round, vec![first, best], &cands, &argc, registry);
         }
     }
 
@@ -2121,6 +2133,7 @@ mod tests {
             // `enum S { A, B(u16, Pubkey) }`
             enums: BTreeMap::from([("S".to_string(), vec![vec![], vec![Ty::U(2), Ty::Key]])]),
             account_types: BTreeMap::new(),
+            foreign: BTreeMap::new(),
             consts: BTreeMap::from([("N".to_string(), 4)]),
             key_consts: BTreeMap::new(),
             user_errors: 6000,
@@ -2191,6 +2204,8 @@ mod tests {
         let body = ["Program log: AnchorError thrown in programs/x/src/lib.rs:84. Error Code: VotingNotExpired. Error Number: 6004. Error Message: Voting not expired.".to_string()];
         assert_eq!(classify("InstructionError(0, Custom(6004))", &body, 6000).0, Out::Body { code: "VotingNotExpired at programs/x/src/lib.rs:84".into() });
         assert_eq!(classify("InstructionError(0, Custom(6001))", &[], 6000).0, Out::Body { code: "Custom(6001)".into() });
+        let space = ["Program log: AnchorError caused by account: board. Error Code: ConstraintSpace. Error Number: 2019. Error Message: A space constraint was violated.", "Program log: Left: 41", "Program log: Right: 49"].map(String::from);
+        assert_eq!(classify("InstructionError(0, Custom(2019))", &space, 6000).1, Some(("41".into(), "49".into())));
         // Anchor 0.14: no log; its constraint codes are below the program's
         assert_eq!(classify("InstructionError(0, Custom(305))", &[], 300).0, Out::Body { code: "Custom(305)".into() });
         assert_eq!(classify("InstructionError(0, Custom(141))", &[], 300).0, Out::Other("InstructionError(0, Custom(141))".into()));

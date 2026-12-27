@@ -3,7 +3,7 @@
 //! has one account per type at best; these cases write the account a constraint exists to refuse.
 //!
 //! - `twin`: the same account at another address (seeds, `address`, `has_one`, a stored key);
-//! - `key`: a key a program account holds, replaced;
+//! - `value`: a key a program account holds, or a value of another program's account, replaced;
 //! - `token`, `mint`: each value of a token account or a mint;
 //! - `existing`: the account of an `init_if_needed`, there already: as it must be, read-only, with
 //!   another owner, another size, or a lamport short of the rent;
@@ -61,8 +61,12 @@ impl Explorer<'_> {
     pub(super) fn targeted(&mut self, a: &mut LiteSVM, b: &mut LiteSVM, def: &IxDef, i: usize, round: usize, s: &Assign, ix: &Instruction) {
         let (tso, slo) = self.clock_options();
         let clock = (tso[s.ts], slo[s.slot]);
+        let debug = std::env::var("S2L_EXPLORE_DEBUG").is_ok_and(|v| v == def.name || v == "*");
         for c in self.cases(a, b, def, s, ix, clock) {
             let Some(r) = self.run_case(a, b, c, clock) else { continue };
+            if debug {
+                eprintln!("[targeted {}] {} | A {} | B {}", def.name, r.label, classify(&r.a, &r.logs_a, self.model.user_errors).0.key(), r.b);
+            }
             let ok = self.note(round, &def.name, &r);
             let e = &mut self.report.instructions[i].state;
             e.0 += 1;
@@ -158,16 +162,20 @@ impl Explorer<'_> {
                     m.pack_into(&mut d);
                     state(format!("mint:{}:{what}", f.name), d);
                 }
-            } else if let Some((t, x, used)) = self.model.decode_account(&acc.data).filter(|_| acc.owner == self.program) {
+            } else if let Some((t, x, used)) = self.model.decode_account(&acc.data).filter(|(t, ..)| acc.owner == self.program || self.model.foreign.get(t) == Some(&acc.owner)) {
                 let mut leaves = vec![];
                 leaf_paths(&self.model, &Ty::Def(t.clone()), &x, &mut vec![], &snake(&t), &mut leaves);
-                for (path, label, _, _) in leaves.into_iter().filter(|l| l.2 == Ty::Key).take(32) {
-                    let mut x2 = x.clone();
-                    set_at(&mut x2, &path, Val::K(other.to_bytes()));
-                    let mut data = acc.data[..8].to_vec();
-                    if self.model.enc(&Ty::Def(t.clone()), &x2, &mut data).is_some() && data.len() == used {
-                        data.extend_from_slice(&acc.data[used..]);
-                        state(format!("key:{label}"), data);
+                // (`perturb` changes the scalars of the program's own accounts)
+                for (path, label, ty, cur) in leaves.into_iter().filter(|l| l.2 == Ty::Key || acc.owner != self.program).take(32) {
+                    let news = if ty == Ty::Key { vec![Val::K(other.to_bytes())] } else { scalar_alternatives(&ty, &cur) };
+                    for new in news {
+                        let mut x2 = x.clone();
+                        set_at(&mut x2, &path, new);
+                        let mut data = acc.data[..8].to_vec();
+                        if self.model.enc(&Ty::Def(t.clone()), &x2, &mut data).is_some() && data.len() == used {
+                            data.extend_from_slice(&acc.data[used..]);
+                            state(format!("value:{label}"), data);
+                        }
                     }
                 }
             }
