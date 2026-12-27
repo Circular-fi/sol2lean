@@ -788,68 +788,20 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 18,
+  "fields_with_theorem": 30,
   "fields": 33,
   "not_covered": [
    {
     "function": "conInitializeConfig_config",
-    "why": "stackAlloc 40"
-   },
-   {
-    "function": "conUpdateConfig_config",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conProposeAdmin_config",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conAcceptAdmin_config",
-    "why": "stackAlloc 16"
+    "why": "memset sysv 0 40"
    },
    {
     "function": "conCreateOrder_order",
-    "why": "stackAlloc 40"
+    "why": "memset sysv 0 40"
    },
    {
     "function": "conCreateOrder_escrow_token_account",
-    "why": "stackAlloc 40"
-   },
-   {
-    "function": "conCreateOrder_config",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conCreateOrder_escrow_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conExecuteCycle_config",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conExecuteCycle_escrow_token_account",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conExecuteCycle_escrow_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conRefundCycle_config",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conRefundCycle_escrow_token_account",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conCancelOrder_escrow_token_account",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conCancelOrder_escrow_authority",
-    "why": "stackAlloc 16"
+    "why": "memset sysv 0 40"
    }
   ]
  },

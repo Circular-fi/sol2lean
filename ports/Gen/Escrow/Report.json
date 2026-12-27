@@ -473,20 +473,16 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 6,
+  "fields_with_theorem": 13,
   "fields": 17,
   "not_covered": [
    {
     "function": "conMakeOffer_offer",
-    "why": "stackAlloc 8"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conMakeOffer_vault",
     "why": "ataCreate a6 a0 a5 a4 a1 a8 a7 0 0 0"
-   },
-   {
-    "function": "conMakeOffer_maker_token_account_a",
-    "why": "chkAssociated a3 a0 a1 a7"
    },
    {
     "function": "conTakeOffer_taker_token_account_a",
@@ -495,30 +491,6 @@
    {
     "function": "conTakeOffer_maker_token_account_b",
     "why": "if \u2190 isSystemKey (AccountView.ownerPtr a6) then"
-   },
-   {
-    "function": "conTakeOffer_taker_token_account_b",
-    "why": "chkAssociated a5 a0 a3 a10"
-   },
-   {
-    "function": "conTakeOffer_offer",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conTakeOffer_vault",
-    "why": "chkAssociated a8 a7 a2 a10"
-   },
-   {
-    "function": "conRefundOffer_maker_token_account_a",
-    "why": "chkAssociated a2 a0 a1 a5"
-   },
-   {
-    "function": "conRefundOffer_offer",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conRefundOffer_vault",
-    "why": "chkAssociated a4 a3 a1 a5"
    }
   ]
  },

@@ -585,28 +585,16 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 21,
+  "fields_with_theorem": 24,
   "fields": 27,
   "not_covered": [
    {
     "function": "conInitialize_vault",
-    "why": "stackAlloc 8"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conInitialize_vault_tokens",
     "why": "ataCreate a5 a0 a3 a2 a1 a6 a4 0 0 0"
-   },
-   {
-    "function": "conDeposit_vault",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conWithdraw_vault",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conIdlCreateAccount_base",
-    "why": "stackAlloc 64"
    },
    {
     "function": "conIdlCreateBuffer_buffer",

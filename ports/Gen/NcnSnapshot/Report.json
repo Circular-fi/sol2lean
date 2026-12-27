@@ -795,32 +795,24 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 32,
+  "fields_with_theorem": 34,
   "fields": 39,
   "not_covered": [
    {
     "function": "conInitProgramConfig_program_config",
-    "why": "stackAlloc 16"
+    "why": "storeU8 (sd + 72) 0 bump"
    },
    {
     "function": "conInitBallotBox_ballot_box",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conInitBallotBox_proposal",
-    "why": "stackAlloc 8"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conFinalizeBallot_consensus_result",
-    "why": "stackAlloc 16"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conInitMetaMerkleProof_merkle_proof",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conIdlCreateAccount_base",
-    "why": "stackAlloc 64"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conIdlCreateBuffer_buffer",

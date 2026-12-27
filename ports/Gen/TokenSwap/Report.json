@@ -942,20 +942,20 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 7,
+  "fields_with_theorem": 28,
   "fields": 38,
   "not_covered": [
    {
     "function": "conCreateAmm_amm",
-    "why": "stackAlloc 80"
+    "why": "storeU8 (sd + 72) 0 bump"
    },
    {
     "function": "conCreatePool_pool",
-    "why": "stackAlloc 112"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conCreatePool_mint_liquidity",
-    "why": "stackAlloc 16"
+    "why": "storeU8 (sd + 120) 0 bump"
    },
    {
     "function": "conCreatePool_pool_account_a",
@@ -966,44 +966,8 @@
     "why": "ataCreate a10 a8 a7 a2 a5 a11 a9 0 0 0"
    },
    {
-    "function": "conCreatePool_amm",
-    "why": "stackAlloc 80"
-   },
-   {
-    "function": "conCreatePool_pool_authority",
-    "why": "stackAlloc 16"
-   },
-   {
     "function": "conDepositLiquidity_depositor_account_liquidity",
     "why": "if \u2190 isSystemKey (AccountView.ownerPtr a8) then"
-   },
-   {
-    "function": "conDepositLiquidity_pool",
-    "why": "stackAlloc 112"
-   },
-   {
-    "function": "conDepositLiquidity_pool_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conDepositLiquidity_mint_liquidity",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conDepositLiquidity_pool_account_a",
-    "why": "chkAssociatedClassic a6 a1 a4"
-   },
-   {
-    "function": "conDepositLiquidity_pool_account_b",
-    "why": "chkAssociatedClassic a7 a1 a5"
-   },
-   {
-    "function": "conDepositLiquidity_depositor_account_a",
-    "why": "chkAssociatedClassic a9 a2 a4"
-   },
-   {
-    "function": "conDepositLiquidity_depositor_account_b",
-    "why": "chkAssociatedClassic a10 a2 a5"
    },
    {
     "function": "conWithdrawLiquidity_depositor_account_a",
@@ -1014,60 +978,12 @@
     "why": "if \u2190 isSystemKey (AccountView.ownerPtr a11) then"
    },
    {
-    "function": "conWithdrawLiquidity_amm",
-    "why": "stackAlloc 80"
-   },
-   {
-    "function": "conWithdrawLiquidity_pool",
-    "why": "stackAlloc 112"
-   },
-   {
-    "function": "conWithdrawLiquidity_pool_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conWithdrawLiquidity_mint_liquidity",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conWithdrawLiquidity_pool_account_a",
-    "why": "chkAssociatedClassic a7 a2 a5"
-   },
-   {
-    "function": "conWithdrawLiquidity_pool_account_b",
-    "why": "chkAssociatedClassic a8 a2 a6"
-   },
-   {
-    "function": "conWithdrawLiquidity_depositor_account_liquidity",
-    "why": "chkAssociatedClassic a9 a3 a4"
-   },
-   {
     "function": "conSwapExactTokensForTokens_trader_account_a",
     "why": "if \u2190 isSystemKey (AccountView.ownerPtr a8) then"
    },
    {
     "function": "conSwapExactTokensForTokens_trader_account_b",
     "why": "if \u2190 isSystemKey (AccountView.ownerPtr a9) then"
-   },
-   {
-    "function": "conSwapExactTokensForTokens_amm",
-    "why": "stackAlloc 80"
-   },
-   {
-    "function": "conSwapExactTokensForTokens_pool",
-    "why": "stackAlloc 112"
-   },
-   {
-    "function": "conSwapExactTokensForTokens_pool_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conSwapExactTokensForTokens_pool_account_a",
-    "why": "chkAssociatedClassic a6 a2 a4"
-   },
-   {
-    "function": "conSwapExactTokensForTokens_pool_account_b",
-    "why": "chkAssociatedClassic a7 a2 a5"
    }
   ]
  },

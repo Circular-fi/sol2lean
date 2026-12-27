@@ -1880,124 +1880,32 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 46,
+  "fields_with_theorem": 69,
   "fields": 76,
   "not_covered": [
    {
     "function": "conInitializeConfig_config",
-    "why": "stackAlloc 8"
+    "why": "storeU8 (sd + 72) 0 bump"
    },
    {
     "function": "conInitializeConfig_principal_vault",
-    "why": "stackAlloc 16"
+    "why": "storeU8 (sd + 72) 0 bump"
    },
    {
     "function": "conInitializeConfig_reward_vault",
-    "why": "stackAlloc 16"
+    "why": "storeU8 (sd + 72) 0 bump"
    },
    {
     "function": "conInitializeConfig_treasury_vault",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conInitializeConfig_vault_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conSetPause_config",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conMigrateTreasuryDripRate_config",
-    "why": "stackAlloc 8"
+    "why": "storeU8 (sd + 72) 0 bump"
    },
    {
     "function": "conCreateBond_user_state",
-    "why": "stackAlloc 16"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conCreateBond_bond",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conCreateBond_config",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conCreateBond_vault_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conActivateBond_config",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conActivateBond_bond",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conBootstrapTreasury_config",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conBootstrapTreasury_vault_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conFlushEpoch_config",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conFlushEpoch_vault_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conClaimRewards_config",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conClaimRewards_bond",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conClaimRewards_vault_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conSettleMatureBond_config",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conSettleMatureBond_user_state",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conSettleMatureBond_bond",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conSettleMatureBond_vault_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conWithdrawBond_config",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conWithdrawBond_user_state",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conWithdrawBond_bond",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conWithdrawBond_vault_authority",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conIdlCreateAccount_base",
-    "why": "stackAlloc 64"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conIdlCreateBuffer_buffer",

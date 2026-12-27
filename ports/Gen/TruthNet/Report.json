@@ -1222,96 +1222,36 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 34,
+  "fields_with_theorem": 49,
   "fields": 57,
   "not_covered": [
    {
     "function": "conJoinNetwork_user_record",
-    "why": "stackAlloc 16"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conJoinNetwork_vault",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conLeaveNetwork_vault",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conLeaveNetwork_user_record",
-    "why": "stackAlloc 16"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conCreateQuestion_question",
-    "why": "stackAlloc 8"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conCreateQuestion_vault",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conCreateQuestion_question_counter",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conDeleteExpiredQuestion_question",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conDeleteExpiredQuestion_vault",
-    "why": "stackAlloc 8"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conInitializeCounter_question_counter",
-    "why": "stackAlloc 16"
+    "why": "storeU8 (sd + 88) 0 bump"
    },
    {
     "function": "conCreateVoterRecord_voter_record",
-    "why": "stackAlloc 8"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conCommitVote_voter_record",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conCommitVote_user_record",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conRevealVote_voter_record",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conRevealVote_user_record",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conClaimReward_question",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conClaimReward_user_record",
-    "why": "stackAlloc 16"
-   },
-   {
-    "function": "conDrainUnclaimedReward_question",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conDrainUnclaimedReward_vault",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conReclaimCommitOrLoserRent_voter_record",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conReclaimCommitOrLoserRent_question",
-    "why": "stackAlloc 8"
-   },
-   {
-    "function": "conIdlCreateAccount_base",
-    "why": "stackAlloc 64"
+    "why": "storeU8 (sd + 104) 0 bump"
    },
    {
     "function": "conIdlCreateBuffer_buffer",

@@ -648,12 +648,37 @@ class Refusals(unittest.TestCase):
             self.assertEqual(says(line), props, line)
         both = ["let sc0 ← if (← loadU64 ctx 8) == 1 then do", f"    pubkeyEq {key} progId", "  else pure false"]
         self.assertEqual(says(*both, "SolanaM.require sc0 (aerr 1)"), ["(s.readU64 (ctx + 8)) = 1 ∧ keyEq s (AccountView.keyPtr (s.readU64 (ctx + 0))) progId"])
-        for lines in (["let b ← stackAlloc 8"], ["storeU64 a0 0 1"], ["chkAnything a0"], both[:2], ["SolanaM.require (a0 + 1) (aerr 1)"], ["chkMut a1"], ["SolanaM.require (a0 % 2 == 1) (aerr 1)"]):
+        for lines in (["storeU64 a0 0 1"], ["storeU64 ctx 8 1"], ["chkAnything a0"], both[:2], ["SolanaM.require (a0 + 1) (aerr 1)"], ["chkMut a1"], ["SolanaM.require (a0 % 2 == 1) (aerr 1)"]):
             self.refused("", says, *lines)
         g = program([("x", "AccountInfo", None, {"kind": "mut"})])
         g.validate_lean()
         self.assertIn("conGo_x ctx progId s = .ok v s' ↔\n    isWritable s (s.readU64 (ctx + 0)) ∧\n    s' = s := by read_only conGo_x\n", g.proofs_lean())
         self.assertEqual(g.proof_stats["fields_with_theorem"], 1)
+
+    def test_theorems_of_addresses(self):
+        """The seeds a function writes, as its theorem gives them, and the cells of the context that must be pointers."""
+        a0, x, prog = "(AccountView.keyPtr a0)", "(AccountView.keyPtr (s.readU64 (ctx + 0)))", "(keyAt s progId)"
+        start = ["let a0 ← loadU64 ctx 0", "let lit0 ← stackAlloc 16", "storeU64 lit0 0 0x6e6f697461746f72", "storeU64 lit0 8 0x000000000000612d", "let sd ← stackAlloc 112"]
+        create, compared = "requireA (← createPda sd {} progId (sd + 64)) AErr.constraintSeeds", f"requireSameKey {a0} (sd + 64) (aerr AErr.constraintSeeds)"
+
+        def says(*lines):
+            of = Says()
+            return of.function(["  " + y for y in (*start, *lines)]), sorted(of.cells)
+        for lines, seed, cells in (
+                (["seedAt sd 0 lit0 10"], 'text "rotation-a"', [0]), (["seedAt sd 0 lit0 3"], 'text "rot"', [0]),
+                (["seedAt sd 0 (AccountView.keyPtr a0) 32"], f"(keyAt s {x}).1", [0]), (["seedAt sd 0 (← loadU64 ctx (8 + 16)) 32"], "(keyAt s (s.readU64 (ctx + (8 + 16)))).1", [0, 24]),
+                (["seedAt sd 0 (AccountView.dataPtr a0 + 40) 4"], "s.readBytes (AccountView.dataPtr (s.readU64 (ctx + 0)) + 40) 4", [0]),
+                (["storeU8 (sd + 104) 0 ((← loadU64 ctx (8 + 24))).toUInt8", "seedAt sd 0 (sd + 104) 1"], "[((s.readU64 (ctx + (8 + 24)))).toUInt8]", [0]),
+                (["let le2 ← stackAlloc 8", "storeU64 le2 0 (← loadU64 ctx 40)", "seedAt sd 0 le2 8"], "le (s.readU64 (ctx + 40))", [0]),
+                (["let le2 ← stackAlloc 8", "storeU64 le2 0 (← loadU64 ctx 40)", "seedAt sd 0 le2 2"], "(le (s.readU64 (ctx + 40))).take 2", [0]),
+                (["storeU64 lit0 0 0x00000000000000ff", "seedAt sd 0 lit0 2"], "[0xff, 0x0]", [0])):
+            self.assertEqual(says(*lines, create.format(1), compared, "chkMut a0"),
+                             ([f"create [{seed}] {prog} = some (keyAt s {x})", "isWritable s (s.readU64 (ctx + 0))"], cells), lines)
+        bump = ["seedAt sd 0 lit0 10", "let bump ← findPda sd 1 progId (sd + 64)", "storeU64 ctx 48 bump.toUInt64"]
+        self.assertEqual(says(*bump, compared)[0], [f'(∃ b, find [text "rotation-a"] {prog} = some (keyAt s {x}, b))'])
+        for lines in (["seedAt sd 0 lit0 10", create.format(1)], ["seedAt sd 0 lit0 10", create.format(2), compared], ["seedAt sd 0 lit0 24", create.format(1), compared],
+                      ["seedAt sd 0 a0 (← loadU64 ctx 8)", create.format(1), compared], [compared], [*bump, compared, "SolanaM.require ((← loadU64 ctx 48) == 1) (aerr 1)"]):
+            self.refused("", says, *lines)
 
     def test_types(self):
         self.assertEqual(parse_ty("Option < [u8 ; 32] >"), ("opt", ("arr", ("prim", "u8"), 32)))
