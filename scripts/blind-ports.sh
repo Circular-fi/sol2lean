@@ -19,7 +19,8 @@ for n in "${names[@]}"; do
   cp "docs/blind/$n/Handlers-run1.lean" "$h"
   for cmd in check explore; do
     echo "== $n: $cmd"
-    KEEP_SNAPSHOT=1 scripts/blind.sh "$cmd" "$n" || { echo "$n: $cmd FAILED"; status=1; }
+    # these handlers were written before the ports logged their errors: they do not say the source line
+    ERRORS=text KEEP_SNAPSHOT=1 scripts/blind.sh "$cmd" "$n" || { echo "$n: $cmd FAILED"; status=1; }
   done
   cp "$keep" "$h"
   rm -f "$keep"

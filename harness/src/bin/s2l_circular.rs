@@ -2,7 +2,7 @@
 //! the exact state it ran against on mainnet (Circular's replayer, https://docs.circular.fi/v2/replay),
 //! on the deployed ELF (A, the version of that slot) and on the port (B).
 //!
-//! s2l-circular --program <ID> --dir <snapshots> --b <port.so> [--variants | --variants-all]
+//! s2l-circular --program <ID> --dir <snapshots> --b <port.so> [--variants | --variants-all] [--errors exact|text]
 //!              [--skeleton <profile> --validation-codes <program:code,…>] [--names ix1,ix2,…]
 //!              [--json out.json]
 //!
@@ -29,7 +29,9 @@ use {
     serde::Serialize,
     sol2lean_harness::{
         anchor::disc,
-        diff_account, is_hard_log, norm_log,
+        diff_account,
+        errors::{ErrorLines, Judge},
+        is_hard_log, norm_log,
         replay::Skeleton,
         variants::{self, Registry, VariantRun},
         AccountDiff,
@@ -152,6 +154,7 @@ fn main() -> ExitCode {
     let program = Address::from_str(&need("--program")).unwrap();
     let elf_b = std::fs::read(need("--b")).unwrap();
     let level = if args.iter().any(|a| a == "--variants-all") { 2 } else if args.iter().any(|a| a == "--variants") { 1 } else { 0 };
+    let errors = ErrorLines::from_args(&args);
     let skeleton = arg(&args, "--skeleton").map(|p| {
         let codes: Vec<(u32, u32)> = arg(&args, "--validation-codes")
             .map(|c| c.split(',').filter_map(|x| x.parse::<u32>().ok()).map(|x| (x, x)).collect())
@@ -223,7 +226,7 @@ fn main() -> ExitCode {
             let rent = a.get_sysvar::<solana_rent::Rent>();
             let skip = |k: &Address| *k == program;
             for var in variants::generate(&a, &ixs, payer, program, &reg, &rent, level > 1) {
-                runs.extend(variants::run(&mut a, &mut b, &var, payer, seed, &skip, skeleton.as_ref(), budget));
+                runs.extend(variants::run(&mut a, &mut b, &var, payer, seed, &skip, Judge { skeleton: skeleton.as_ref(), errors }, budget));
             }
         }
         // the transaction itself
@@ -243,6 +246,7 @@ fn main() -> ExitCode {
         if ev_a != ev_b {
             diffs.push(AccountDiff { key: "<events>".into(), field: "Program data".into(), a: format!("{ev_a:?}"), b: format!("{ev_b:?}") });
         }
+        diffs.extend(errors.diff(&ra, &rb, &la, &lb));
         let (ab_match, path) = match skeleton.as_ref().and_then(|sk| sk.verdict(&ra, &rb, &la, &lb)) {
             Some(ok) => (ok, Some("handler".to_string())),
             None => (ra == rb && diffs.is_empty(), skeleton.as_ref().map(|_| "validation".to_string())),

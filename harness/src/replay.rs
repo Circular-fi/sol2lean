@@ -49,7 +49,7 @@
 //! which always see identical inputs.
 
 use {
-    crate::{diff_account, hex, is_hard_log, norm_log, AccountDiff},
+    crate::{diff_account, errors::{ErrorLines, Judge}, hex, is_hard_log, norm_log, AccountDiff},
     litesvm::LiteSVM,
     serde::{Deserialize, Serialize},
     solana_account::Account,
@@ -307,6 +307,8 @@ pub struct Replay {
     pub variants: u8,
     /// Skeleton mode (phase 2): B is a generated skeleton whose handlers fail with a sentinel code.
     pub skeleton: Option<Skeleton>,
+    /// `--errors`: what each side logs of the errors, compared as hard
+    pub errors: ErrorLines,
     /// program-owned accounts seen, by discriminator: swap candidates
     pub registry: crate::variants::Registry,
     /// accounts created outside the history, not yet seen: key → (owner, size)
@@ -410,6 +412,7 @@ impl Replay {
             topped_up: BTreeSet::new(),
             variants: 0,
             skeleton: None,
+            errors: ErrorLines::Ignore,
             external: BTreeMap::new(),
             external_created: 0,
             external_mints: 0,
@@ -817,13 +820,14 @@ impl Replay {
         let (ta, tb) = (build(&self.a), build(&self.b));
         let loader = Address::from_str("BPFLoaderUpgradeab1e11111111111111111111111").unwrap();
         let with_variants = self.variants > 0 && !programs.contains(&loader);
+        let judge = Judge { skeleton: self.skeleton.as_ref(), errors: self.errors };
         let mut variants = vec![];
         if with_variants {
             let stubs = self.stubs.clone();
             let program = self.program;
             let skip = |k: &Address| *k == program || stubs.contains(k);
             for var in crate::variants::generate(&self.a, &ixs, keys[0], self.program, &self.registry, &rent, self.variants > 1) {
-                variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, self.skeleton.as_ref(), budget));
+                variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, judge, budget));
             }
         }
         let before: Vec<(Address, Option<Account>, Option<Account>)> =
@@ -904,6 +908,7 @@ impl Replay {
         if ev_a != ev_b {
             diffs.push(AccountDiff { key: "<events>".into(), field: "Program data".into(), a: format!("{ev_a:?}"), b: format!("{ev_b:?}") });
         }
+        diffs.extend(self.errors.diff(&ra, &rb, &la, &lb));
         let mut ab_match = ra == rb && diffs.is_empty();
         let mut skeleton_path = None;
         if let Some(sk) = &self.skeleton {
@@ -925,7 +930,7 @@ impl Replay {
             let program = self.program;
             let skip = |k: &Address| *k == program || stubs.contains(k);
             let var = crate::variants::Variant { label: "replay".into(), setup: vec![], ixs: ixs.clone(), payer: None };
-            variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, self.skeleton.as_ref(), budget));
+            variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, judge, budget));
             if self.variants > 1 {
                 // the program's instructions to itself through CPI (from the chain's inner instructions)
                 let compiled: Vec<(usize, Vec<usize>, Vec<u8>)> = rec
@@ -937,7 +942,7 @@ impl Replay {
                     .collect();
                 let inner = crate::variants::decompile(&keys, &is_signer, &is_writable, &compiled);
                 for var in crate::variants::promoted(&self.a, &inner, keys[0], self.program, &self.registry) {
-                    variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, self.skeleton.as_ref(), budget));
+                    variants.extend(crate::variants::run(&mut self.a, &mut self.b, &var, keys[0], first_sig, &skip, judge, budget));
                 }
             }
         }

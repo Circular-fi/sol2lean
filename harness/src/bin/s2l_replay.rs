@@ -2,7 +2,7 @@
 //!
 //! s2l-replay --program <ID> --corpus <txs.jsonl> --signatures <sigs.json> --a <orig.so> --b <cand.so>
 //!            --stub <noop.so> [--names ix1,ix2,…] [--limit N] [--json out.json] [--final <current.json>] [--dump-final <out.json>]
-//!            [--variants | --variants-all] [--skeleton 0.14|0.29|0.32|1.2] [--external <external.json>] [--others <others.json>]
+//!            [--variants | --variants-all] [--skeleton 0.14|0.29|0.32|1.2] [--errors exact|text] [--external <external.json>] [--others <others.json>]
 //!            [--token-programs auto|real|stub] [--token-elf[-b] <program id>=<elf> …] [--clock <clock.json>]
 //!            [--explore <model.json> [--explore-budget N] [--explore-rounds N] [--explore-json <out.json>]]
 //!
@@ -43,6 +43,7 @@ use {
     base64::Engine,
     sol2lean_harness::{
         anchor::disc,
+        errors::ErrorLines,
         explore::{Explorer, Model},
         replay::*,
     },
@@ -79,6 +80,7 @@ fn main() -> ExitCode {
         let versions = v.iter().map(|x| (x["until_slot"].as_u64().unwrap(), std::fs::read(x["file"].as_str().unwrap()).unwrap())).collect();
         r.set_earlier(versions, std::fs::read(&pa).unwrap(), std::fs::read(&first_b).unwrap());
     }
+    r.errors = ErrorLines::from_args(&args);
     if let Some(p) = arg(&args, "--skeleton") {
         r.skeleton = Some(Skeleton::for_profile(&p, 999999, &codes(&args)));
     }
@@ -363,6 +365,7 @@ fn main() -> ExitCode {
         let mut owned = r.owned.clone();
         let mut x = Explorer::new(Model::load(&m), program, &recs, budget, rounds, &m);
         x.skeleton = r.skeleton.as_ref();
+        x.errors = r.errors;
         x.run(&mut r.a, &mut r.b, &mut owned, &r.registry);
         x.print();
         explore_ok = x.report.hard_divergences() == 0;

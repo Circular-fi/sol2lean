@@ -6,14 +6,14 @@
 //! upgrades it to the Lean one before that step (`each`: one run per step of the scenario).
 
 use {
-    sol2lean_harness::{print_report, scenarios, Pair, Report},
+    sol2lean_harness::{errors::ErrorLines, print_report, scenarios, Pair, Report},
     std::process::ExitCode,
 };
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4 {
-        eprintln!("usage: s2l-diff <scenario> <original.so> <lean.so> [--json out.json] [--rent mainnet] [--strict-logs] [--program id] [--upgrade-at step|each]");
+        eprintln!("usage: s2l-diff <scenario> <original.so> <lean.so> [--json out.json] [--rent mainnet] [--strict-logs] [--errors exact|text] [--program id] [--upgrade-at step|each]");
         eprintln!("scenarios: anchor-idl (any Anchor 0.27–0.32 program: --program), anchor-vault, escrow, token-swap, favorites, realloc, multisig, orrery, ncn-snapshot");
         return ExitCode::from(2);
     }
@@ -50,6 +50,7 @@ fn main() -> ExitCode {
             }
         };
         p.strict_logs = strict_logs;
+        p.errors = ErrorLines::from_args(&args);
         p.variants = if args.iter().any(|a| a == "--variants-all") { 2 } else if args.iter().any(|a| a == "--variants") { 1 } else { 0 };
         if p.variants > 0 {
             // variants carry made-up signatures

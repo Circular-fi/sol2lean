@@ -1,7 +1,7 @@
 //! What the generator does with each construct of `gen/cases`: the same transaction on the ELF
 //! Anchor builds (A, `gen/cases/elf`) and on the generated program (B). Build side B first:
 //!   scripts/gen-cases.sh
-//! Compared: the result, the instruction the dispatch logs, the events, the data of the CPIs, the return data,
+//! Compared: the result, the lines the error logs, the instruction the dispatch logs, the events, the data of the CPIs, the return data,
 //! and the accounts afterwards.
 //! A construct is translated (`Equal`), or refused: by an `Unsupported` or as a hole (`Refused`).
 //! `Gap` is a construct the generator still gets wrong without saying so. Any change of a case,
@@ -10,6 +10,7 @@ use {
     litesvm::LiteSVM,
     serde_json::Value,
     sha2::{Digest, Sha256},
+    sol2lean_harness::errors::error_lines,
     solana_account::Account,
     solana_address::Address,
     solana_instruction::{AccountMeta, Instruction},
@@ -208,7 +209,7 @@ fn scene(c: &Case) -> Scene {
     Scene { there, programs, accounts, data: c.data.clone(), fee: PAYER }
 }
 
-/// The result, and what else must not differ: the `Instruction: …` log, the events, the data of the
+/// The result, and what else must not differ: the error's lines, the `Instruction: …` log, the events, the data of the
 /// CPIs, the return data, the accounts afterwards.
 fn run(svm: &LiteSVM, elf: &[u8], s: &Scene) -> (String, Value) {
     let mut svm = svm.clone();
@@ -241,11 +242,42 @@ fn run(svm: &LiteSVM, elf: &[u8], s: &Scene) -> (String, Value) {
     let ran = meta.logs.iter().find(|l| l.starts_with("Program log: Instruction: "));
     let events: Vec<_> = meta.logs.iter().filter(|l| l.starts_with("Program data: ")).collect();
     let after: Vec<_> = keys.iter().map(|k| svm.get_account(k).map(|a| (a.lamports, a.owner.to_string(), a.data))).collect();
-    (result, serde_json::json!([ran, events, cpis, meta.return_data.data, after]))
+    // a panic logs its own line, which the port does not write
+    let error = if result == PANIC || result == HEAP { vec![] } else { error_lines(&meta.logs) };
+    (result, serde_json::json!([ran, events, cpis, meta.return_data.data, after, error]))
 }
 
 fn camel(s: &str) -> String {
     s.split('_').map(|p| p[..1].to_uppercase() + &p[1..]).collect()
+}
+
+/// error_lines: `require_eq!` and the like, `err!`, `error!` in functions. The lines are compared (`error_lines`).
+fn line_cases() -> Vec<Case> {
+    let [who, other] = [3, 5].map(|b| Address::new_from_array([b; 32]));
+    let state = |n: u64, i: i64, small: u8, who: Address, next: Option<Address>| {
+        let next = next.map_or(vec![0], |k| [&[1][..], &k.to_bytes()].concat());
+        [&disc("account", "State"), &n.to_le_bytes()[..], &i.to_le_bytes(), &[small], &who.to_bytes(), &next].concat()
+    };
+    let own = Address::from_str(PID).unwrap();
+    [
+        ("require_gte!, less", 0, state(4, -7, 3, who, None), who, 2, -6, "Custom(6000)"),
+        ("require_gt!, the same", 0, state(5, -7, 3, who, None), who, 2, -7, "Custom(6001)"),
+        ("require_gt!, less", 0, state(5, 1, 3, who, None), who, 2, i64::MIN, "Custom(6001)"),
+        ("require_neq!, the same", 0, state(u64::MAX, -7, 3, who, None), who, u64::MAX, 0, "Custom(6002)"),
+        ("require_eq!, another", 0, state(5, -7, 200, who, None), who, 2, 0, "Custom(6003)"),
+        ("err!", 0, state(5, -7, 3, who, None), who, 1, 0, "Custom(6004)"),
+        ("Ok(true)", 0, state(5, -7, 3, who, None), who, 2, 0, "accepted"),
+        ("Ok(false)", 0, state(5, -7, 3, who, None), who, 9, 0, "Custom(2003)"),
+        ("require_keys_eq!, another", 1, state(0, 0, 0, other, None), who, 0, 0, "Custom(6005)"),
+        ("require_keys_neq!, the same", 1, state(0, 0, 0, own, None), own, 0, 0, "Custom(6006)"),
+        ("ok_or(error!(..))", 1, state(0, 0, 0, who, None), who, 0, 0, "Custom(6007)"),
+        ("the constraint's error", 1, state(0, 0, 0, who, Some(other)), who, 0, 0, "Custom(6008)"),
+        ("the key", 1, state(0, 0, 0, who, Some(who)), who, 0, 0, "accepted"),
+    ]
+    .map(|(what, k, data, who, n, i, anchor): (_, u8, _, _, u64, i64, _)| Case {
+        krate: "error_lines", ix: "go", what, data: [&disc("global", "go"), &[k][..], &n.to_le_bytes(), &i.to_le_bytes()].concat(), acc: Acc::Several(vec![One::State(data), One::At(who)]), anchor, expect: Equal,
+    })
+    .into()
 }
 
 /// control_flow: functions of the program, `if`, `match`, `let`, closures, enums.
@@ -2162,7 +2194,7 @@ fn hash_cases() -> Vec<Case> {
 
 /// Every case, in the order of the crates.
 fn all_cases() -> Vec<Case> {
-    cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).chain(known_cases()).chain(decimal_cases()).chain(buffer_cases()).chain(cast_cases()).collect()
+    cases().into_iter().chain(token_cases()).chain(read_cases()).chain(flow_cases()).chain(line_cases()).chain(number_cases()).chain(vector_cases()).chain(trait_cases()).chain(named_cases()).chain(nested_cases()).chain(hash_cases()).chain(argument_cases()).chain(known_cases()).chain(decimal_cases()).chain(buffer_cases()).chain(cast_cases()).collect()
 }
 
 /// Both programs of a crate of cases, in their VMs. B is missing when the generator refuses the crate.

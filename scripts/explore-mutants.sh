@@ -20,7 +20,8 @@ while IFS=$'\t' read -r t m expect what; do
   [ -f "blind/$t.json" ] || { echo "$m: blind/$t.json missing (scripts/blind.sh fetch $t)"; missed=1; continue; }
   H="ports/Gen/${MODULE[$t]}/Handlers.lean"
   python3 -I tools/explore_mutants.py "$m" "docs/blind/$t/Handlers-run1.lean" "$H" || exit 2
-  out=$(scripts/blind.sh explore "$t")
+  # `text`: these handlers do not say the source line of their errors, which must not count as seen
+  out=$(ERRORS=text scripts/blind.sh explore "$t")
   history=$(grep -m1 "^A = B" <<<"$out" | cut -d' ' -f4)
   divergences=$(grep -m1 "^explore: [0-9]" <<<"$out" | sed -E 's/.* compared, ([0-9]+) divergence.*/\1/')
   echo "$m ($t: $what): history $history, explorer $divergences divergence(s) (expected: $expect)"

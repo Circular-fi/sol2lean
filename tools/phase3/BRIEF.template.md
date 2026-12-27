@@ -27,7 +27,8 @@ It prints what disagrees, and the task is done when it exits 0. A step marked *k
 documented difference of the generated code (e.g. instructions the original was compiled with and
 the port deliberately does not support) or of the environment (`cu-budget`: the original runs out
 of compute units where the cheaper port fails with its own error). It does not count. Logs are compared loosely: a
-missing `msg!` line does not fail. Results, account bytes, lamports, events (`emit!`) and return
+missing `msg!` line does not fail. The line that Anchor logs of an error is compared exactly (see *Where an error
+comes from*). Results, account bytes, lamports, events (`emit!`) and return
 data are compared exactly. When a known gap explains a transaction, the report lists it
 (signature, kind, gap, both results).
 
@@ -111,6 +112,16 @@ Errors and panics:
 - Anchor framework errors: `aerr AErr.<name>` (1.x, 0.27–0.32) or `aerr AErr014.<name>` (0.14).
   `require_eq!` … `require_gte!` are `AErr.requireEqViolated` (2501), `requireKeysEqViolated`,
   `requireNeqViolated`, `requireKeysNeqViolated`, `requireGtViolated`, `requireGteViolated` (2506).
+- **Where an error comes from.** Clients read an error from the line Anchor logs of it, and the generated entrypoint
+  writes that line. What you give is the error and its origin:
+  - `require!(cond, E)`, `err!(E)`, `error!(E)` log the file and the line of the macro: `errAt errE Src.<file> <line>`
+    in the place of `aerr errE`. `Src.…`, in `Types.lean`, names the source files;
+  - `E.into()`, `.ok_or(E)?`, and whatever else makes an error without these macros: `aerr errE`;
+  - `require_keys_eq!(a, b, E)` also logs both keys: `requireSameKey aPtr bPtr (errAt errE Src.<file> <line>)`;
+    `require_eq!`, `require_neq!`, `require_gt!`, `require_gte!` both values: `requireValues cond a b (errAt …)`,
+    `requireValuesI64` for two `i64`. `failKeys` and `failValues` do it without the test.
+
+  Anchor 0.14 logs the `ProgramError` alone (`Custom program error: 0x12c`): `aerr errE` everywhere.
 - Solana `ProgramError`s (`ProgramError::InvalidAccountData`, `InvalidArgument`, …): LeanSVM's
   `Err.<name>` (`Err.invalidAccountData`, `Err.invalidArgument`, `Err.arithmeticOverflow`, …),
   e.g. `SolanaM.require ok Err.invalidAccountData`.

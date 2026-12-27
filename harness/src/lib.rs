@@ -5,10 +5,12 @@
 //! to both and compares what a client can observe:
 //!
 //! * hard: success / error (the exact `TransactionError`), every account of the transaction and of
-//!   the watch list after the step (lamports, owner, executable, data), return data;
+//!   the watch list after the step (lamports, owner, executable, data), return data,
+//!   the lines of the error a failure logs (`--errors`, `errors.rs`);
 //! * soft (reported, not failing): program logs (compute-unit numbers normalised away) and CUs.
 
 pub mod anchor;
+pub mod errors;
 pub mod explore;
 pub mod replay;
 pub mod scenarios;
@@ -17,6 +19,7 @@ pub mod upgrade;
 pub mod variants;
 
 use {
+    crate::errors::{ErrorLines, Judge},
     std::collections::BTreeMap,
     litesvm::LiteSVM,
     serde::Serialize,
@@ -94,6 +97,8 @@ pub struct Pair {
     /// Skeleton mode (phase 2, `--skeleton <profile>`): B is a generated skeleton whose handlers
     /// fail with a sentinel; see `replay::Skeleton`.
     pub skeleton: Option<crate::replay::Skeleton>,
+    /// `--errors`: what each side logs of the errors, compared as hard
+    pub errors: ErrorLines,
     /// adversarial variants of every step (`--variants` 1, `--variants-all` 2; see `variants.rs`)
     pub variants: u8,
     pub registry: crate::variants::Registry,
@@ -118,6 +123,7 @@ impl Pair {
             watch: BTreeSet::new(),
             strict_logs: false,
             skeleton: None,
+            errors: ErrorLines::Ignore,
             variants: 0,
             registry: Default::default(),
             upgrade: None,
@@ -181,6 +187,7 @@ impl Pair {
         }
         // State before the step: an account that already differed and that neither side touched
         // is a divergence carried over from an earlier step, not one of this step.
+        let judge = Judge { skeleton: self.skeleton.as_ref(), errors: self.errors };
         let mut vruns = vec![];
         let mut seed = [7u8; 64];
         seed[..8].copy_from_slice(&(self.report.steps.len() as u64).to_le_bytes());
@@ -189,7 +196,7 @@ impl Pair {
             let program = self.program_id;
             let skip = |k: &Address| *k == program;
             for var in crate::variants::generate(&self.a, ixs, payer.pubkey(), program, &self.registry, &rent, self.variants > 1) {
-                vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, self.skeleton.as_ref(), None));
+                vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, judge, None));
             }
         }
         let before: Vec<(Address, Option<Account>, Option<Account>)> =
@@ -222,6 +229,7 @@ impl Pair {
                 b: format!("{events_b:?}"),
             });
         }
+        diffs.extend(self.errors.diff(&oa.result, &ob.result, &oa.logs, &ob.logs));
         if self.strict_logs && oa.result == "ok" && ob.result == "ok" && la != lb {
             diffs.push(AccountDiff {
                 key: "<logs>".into(),
@@ -248,10 +256,10 @@ impl Pair {
             let program = self.program_id;
             let skip = |k: &Address| *k == program;
             let var = crate::variants::Variant { label: "replay".into(), setup: vec![], ixs: ixs.to_vec(), payer: None };
-            vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, self.skeleton.as_ref(), None));
+            vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, judge, None));
             if self.variants > 1 {
                 for var in crate::variants::promoted(&self.a, &oa.inner, payer.pubkey(), program, &self.registry) {
-                    vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, self.skeleton.as_ref(), None));
+                    vruns.extend(crate::variants::run(&mut self.a, &mut self.b, &var, payer.pubkey(), seed, &skip, judge, None));
                 }
             }
         }

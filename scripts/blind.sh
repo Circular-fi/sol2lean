@@ -225,6 +225,8 @@ if [ -f "gen/models/$name.json" ]; then
   ARGS+=(--names "$(python3 -I -c "import json,sys; print(','.join(i['name'] for i in json.load(open(sys.argv[1]))['instructions']))" "gen/models/$name.json")")
 fi
 RUNS="docs/blind/$name"
+# the lines a failure logs: the same (exact), or but for the source line of the handlers' errors (text)
+ERRORS="${ERRORS:-exact}"
 mkdir -p "$RUNS"
 
 case "$cmd" in
@@ -240,7 +242,7 @@ case "$cmd" in
     fi ;;
   skeleton)
     build_skeleton
-    "$REPLAY" "${ARGS[@]}" --b "programs/elf/gen/$name.skeleton.so" --variants-all --skeleton "$profile" --validation-codes "$vcodes" \
+    "$REPLAY" "${ARGS[@]}" --b "programs/elf/gen/$name.skeleton.so" --errors exact --variants-all --skeleton "$profile" --validation-codes "$vcodes" \
       --explore "gen/models/$name.json" --explore-json "$RUNS/explore-skeleton.json" \
       --json "$RUNS/skeleton.json" | grep -E "^A = B|^skeleton|DIVERGE|known gap|^explore: ([0-9]|past)" ;;
   check)
@@ -249,14 +251,14 @@ case "$cmd" in
     build_program
     FINAL=()
     if [ "$N" = "$TOTAL" ] && [ -f "$C-accounts-now.json" ]; then FINAL=(--final "$C-accounts-now.json"); fi
-    "$REPLAY" "${ARGS[@]}" --b "programs/elf/gen/$name.so" --variants-all "${FINAL[@]}" --json "$RUNS/check.json" \
+    "$REPLAY" "${ARGS[@]}" --b "programs/elf/gen/$name.so" --errors "$ERRORS" --variants-all "${FINAL[@]}" --json "$RUNS/check.json" \
       | grep -E "^A = B|^final|DIVERGE|known gap|differs" ;;
   explore)
     # calls the history never made (harness/src/explore.rs), from the state the whole history
     # leaves, compared with the port (ports/Gen/<Module>/Handlers.lean); EXPLORE_SELF=1: the
     # original on both sides (the explorer's own determinism); EXPLORE_BUDGET, EXPLORE_ROUNDS
     if [ "${EXPLORE_SELF:-}" = 1 ]; then B="$ORIG"; OUT="$RUNS/explore-self.json"; else build_program; B="programs/elf/gen/$name.so"; OUT="$RUNS/explore.json"; fi
-    "$REPLAY" "${ARGS[@]}" --b "$B" --explore "gen/models/$name.json" --explore-json "$OUT" \
+    "$REPLAY" "${ARGS[@]}" --b "$B" --errors "$ERRORS" --explore "gen/models/$name.json" --explore-json "$OUT" \
       ${EXPLORE_BUDGET:+--explore-budget "$EXPLORE_BUDGET"} ${EXPLORE_ROUNDS:+--explore-rounds "$EXPLORE_ROUNDS"} \
       | sed -n -e '/^A = B/p' -e '/^explore: calls/,$p'
     exit "${PIPESTATUS[0]}" ;;

@@ -25,27 +25,28 @@ done
 G=programs/elf/gen
 O=programs/elf/v0
 {
-  while read -r scenario orig port; do
+  # `--errors text`: the blind trials' handlers do not say the source line of their errors
+  while read -r scenario orig port errors; do
     for rent in default mainnet; do
-      echo "$scenario ($rent rent)|$CARGO_TARGET_DIR/debug/s2l-diff $scenario $O/$orig.so $port --rent $rent --upgrade-at each"
+      echo "$scenario ($rent rent)|$CARGO_TARGET_DIR/debug/s2l-diff $scenario $O/$orig.so $port --rent $rent --errors $errors --upgrade-at each"
     done
   done <<LIST
-anchor-vault anchor_vault $G/anchor-vault.so
-escrow escrow $G/escrow.so
-token-swap swap_example $G/token-swap.so
-favorites favorites $G/favorites.so
-realloc anchor_realloc $G/realloc.so
-multisig multisig $G/multisig.so
-orrery orrery $OUT/orrery.so
-ncn-snapshot ncn-snapshot $OUT/ncn-snapshot.so
+anchor-vault anchor_vault $G/anchor-vault.so exact
+escrow escrow $G/escrow.so exact
+token-swap swap_example $G/token-swap.so exact
+favorites favorites $G/favorites.so exact
+realloc anchor_realloc $G/realloc.so exact
+multisig multisig $G/multisig.so exact
+orrery orrery $OUT/orrery.so text
+ncn-snapshot ncn-snapshot $OUT/ncn-snapshot.so text
 LIST
   for n in msig "${!MODULE[@]}"; do
     C="phase1/corpus/$n"
-    port="$OUT/$n.so" orig="$O/$n.so" pid=msigmtwzgXJHj2ext4XJjCDmpbcMuufFb5cHuwg6Xdt
-    if [ "$n" = msig ]; then port="$G/serum-multisig.so" orig="$O/msig-mainnet.so"
+    port="$OUT/$n.so" orig="$O/$n.so" pid=msigmtwzgXJHj2ext4XJjCDmpbcMuufFb5cHuwg6Xdt errors=text
+    if [ "$n" = msig ]; then port="$G/serum-multisig.so" orig="$O/msig-mainnet.so" errors=exact
     else pid=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['program_id'])" "blind/$n.json"); fi
     limit=$(python3 -I tools/capture.py prefix "$C-signatures.json" "$C-transactions.jsonl")
-    args="--program $pid --corpus $C-transactions.jsonl --signatures $C-signatures.json --a $orig --b $port --stub programs/elf/stub/noop.so --limit $limit"
+    args="--program $pid --corpus $C-transactions.jsonl --signatures $C-signatures.json --a $orig --b $port --stub programs/elf/stub/noop.so --limit $limit --errors $errors"
     for f in external others clock earlier; do [ ! -f "$C-$f.json" ] || args+=" --$f $C-$f.json"; done
     [ ! -f "$C-programdata.json" ] || args+=" --program-data $C-programdata.json"
     # ten points of the transactions compared (those of an earlier version are not)

@@ -48,27 +48,27 @@ for p in "${PROGRAMS[@]}"; do
           --signatures phase1/corpus/msig-signatures.json --a "programs/elf/v0/$orig.so" --stub programs/elf/stub/noop.so --limit "$N"
           --external phase1/corpus/msig-external.json)
     echo "   skeleton, mainnet history ($N transactions) + every variant family:"
-    "$CARGO_TARGET_DIR/release/s2l-replay" "${ARGS[@]}" --b "programs/elf/gen/$name.skeleton.so" --variants-all --skeleton "$profile" --validation-codes "$vcodes" \
+    "$CARGO_TARGET_DIR/release/s2l-replay" "${ARGS[@]}" --b "programs/elf/gen/$name.skeleton.so" --errors exact --variants-all --skeleton "$profile" --validation-codes "$vcodes" \
       --json "docs/phase2/runs/$name.skeleton.json" | grep -E "^A = B|^skeleton|DIVERGE" | sed 's/^/   /' || status=1
     if [ "$has_handlers" = yes ]; then
       echo "   skeleton + handlers:"
-      "$CARGO_TARGET_DIR/release/s2l-replay" "${ARGS[@]}" --b "programs/elf/gen/$name.so" --variants-all \
+      "$CARGO_TARGET_DIR/release/s2l-replay" "${ARGS[@]}" --b "programs/elf/gen/$name.so" --errors exact --variants-all \
         --json "docs/phase2/runs/$name.full.json" | grep -E "^A = B|DIVERGE" | sed 's/^/   /' || status=1
     fi
   else
     for rent in default mainnet; do
       echo "   skeleton ($rent rent) + every variant family:"
       "$CARGO_TARGET_DIR/debug/s2l-diff" "$oracle" "programs/elf/v0/$orig.so" "programs/elf/gen/$name.skeleton.so" --rent "$rent" \
-        --variants-all --skeleton "$profile" --validation-codes "$vcodes" --json "docs/phase2/runs/$name.skeleton.$rent-rent.json" \
+        --errors exact --variants-all --skeleton "$profile" --validation-codes "$vcodes" --json "docs/phase2/runs/$name.skeleton.$rent-rent.json" \
         | grep -E "steps match|^skeleton|DIVERGE" | sed 's/^/   /' || status=1
       if [ "$has_handlers" = yes ]; then
         echo "   skeleton + handlers ($rent rent):"
         "$CARGO_TARGET_DIR/debug/s2l-diff" "$oracle" "programs/elf/v0/$orig.so" "programs/elf/gen/$name.so" --rent "$rent" \
-          --variants-all --json "docs/phase2/runs/$name.full.$rent-rent.json" | grep -E "steps match|DIVERGE" | sed 's/^/   /' || status=1
+          --errors exact --variants-all --json "docs/phase2/runs/$name.full.$rent-rent.json" | grep -E "steps match|DIVERGE" | sed 's/^/   /' || status=1
         if [ -f "ports/Gen/$mod/Idl.lean" ]; then
           echo "   IDL instructions ($rent rent):"
           "$CARGO_TARGET_DIR/debug/s2l-diff" anchor-idl "programs/elf/v0/$orig.so" "programs/elf/gen/$name.so" --rent "$rent" \
-            --variants-all --json "docs/phase2/runs/$name.idl.$rent-rent.json" | grep -E "steps match|DIVERGE" | sed 's/^/   /' || status=1
+            --errors exact --variants-all --json "docs/phase2/runs/$name.idl.$rent-rent.json" | grep -E "steps match|DIVERGE" | sed 's/^/   /' || status=1
         fi
       fi
     done

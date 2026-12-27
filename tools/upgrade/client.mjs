@@ -1,7 +1,7 @@
 // anchor-vault upgraded in place on a cluster, under one Anchor client that stays open
 // (scripts/upgrade-cluster.sh). The same scenario, for three users: on the original alone, across the
-// upgrade, on the port alone. What the cluster does must be the same for the three; how the client
-// reads an error is counted apart.
+// upgrade, on the port alone. What the cluster does, and what the client makes of an error, must be the
+// same for the three.
 //
 //   node client.mjs <rpc url> <dir with program.json, authority.json, original.so, port.so> <idl.json> <old.so> <out.json>
 import { execFileSync } from "node:child_process";
@@ -143,14 +143,13 @@ for (const u of [across, after]) {
 await sleep(1500);
 await before.program.removeEventListener(listener);
 
-// --- the comparison: everything but compute units and what the client makes of an error
-const plain = (r) => JSON.stringify({ ...r, cu: undefined, seen: undefined });
-let [differs, unread] = [0, 0];
+// --- the comparison: everything but compute units
+const plain = (r) => JSON.stringify({ ...r, cu: undefined });
+let differs = 0;
 for (const [who, u] of [["across the upgrade", across], ["on the port", after]]) {
   u.records.forEach((r, i) => {
     const was = before.records[i];
     if (plain(r) !== plain(was)) { differs++; console.log(`DIFFERS ${who}, ${r.step}:\n  original ${plain(was)}\n  here     ${plain(r)}`); }
-    if (JSON.stringify(r.seen) !== JSON.stringify(was.seen)) unread++;
   });
 }
 if (JSON.stringify(back[0].map(plain)) !== JSON.stringify(back[1].map(plain))) { differs++; console.log("DIFFERS back on the original"); }
@@ -158,7 +157,6 @@ const events = [before, across, after].flatMap((u) => u.records).concat(...back)
 const show = (r) => (r.seen ? `${r.code}: ${r.seen.class} ${r.seen.name ?? ""}` : `ok, ${r.cu} CU`);
 console.log(`\n${"step".padEnd(28)}${"original".padEnd(48)}port`);
 before.records.forEach((r, i) => console.log(r.step.padEnd(28) + show(r).padEnd(48) + show(after.records[i])));
-console.log(`\n${differs} difference(s) in results, error codes, accounts, balances and events; the listener heard ${heard.length} of ${events} events`);
-console.log(`${unread} error(s) of the port that the client no longer reads as it did`);
-writeFileSync(out, JSON.stringify({ version: await connection.getVersion(), program: programId.toBase58(), refused, differs, unread, heard: heard.length, events, before: before.records, across: across.records, after: after.records, back }, null, 1));
+console.log(`\n${differs} difference(s) in results, errors as the client reads them, accounts, balances and events; the listener heard ${heard.length} of ${events} events`);
+writeFileSync(out, JSON.stringify({ version: await connection.getVersion(), program: programId.toBase58(), refused, differs, heard: heard.length, events, before: before.records, across: across.records, after: after.records, back }, null, 1));
 process.exit(differs || !refused || heard.length !== events ? 1 : 0);
