@@ -13,6 +13,7 @@ pub mod explore;
 pub mod replay;
 pub mod scenarios;
 pub mod spl;
+pub mod upgrade;
 pub mod variants;
 
 use {
@@ -96,6 +97,8 @@ pub struct Pair {
     /// adversarial variants of every step (`--variants` 1, `--variants-all` 2; see `variants.rs`)
     pub variants: u8,
     pub registry: crate::variants::Registry,
+    /// `--upgrade-at`: B starts on A's ELF, and the loader upgrades it to its own before this step
+    pub upgrade: Option<(usize, Vec<u8>)>,
 }
 
 fn new_svm() -> LiteSVM {
@@ -117,6 +120,7 @@ impl Pair {
             skeleton: None,
             variants: 0,
             registry: Default::default(),
+            upgrade: None,
             report: Report {
                 scenario: scenario.into(),
                 elf_a: elf_a.0.into(),
@@ -164,6 +168,10 @@ impl Pair {
         signers: &[&Keypair],
         known_gap: Option<&str>,
     ) -> &StepReport {
+        if let Some((_, elf)) = self.upgrade.take_if(|(at, _)| *at == self.report.steps.len()) {
+            crate::upgrade::upgrade(&mut self.b, &self.program_id, &elf).expect("the loader refused the upgrade");
+            (0..2).for_each(|_| crate::upgrade::next_slot(&mut self.a));
+        }
         let mut keys: BTreeSet<Address> = self.watch.clone();
         for ix in ixs {
             keys.insert(ix.program_id);
