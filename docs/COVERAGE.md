@@ -10,12 +10,12 @@ a hole instead: a function to write by hand in `Holes.lean`, which returns `fals
 ## Constructs
 
 Each has a small program in `gen/cases`, built with Anchor and translated. `scripts/gen-cases.sh` sends both the same
-transactions and compares the results, the accounts, the events and the return data: 68 programs, 4,052 transactions,
+transactions and compares the results, the accounts, the events and the return data: 68 programs, 4,062 transactions,
 no difference. 6 other programs hold what the generator must refuse.
 
 It then changes a transaction that Anchor accepts, for each instruction and each set of accounts, without knowing the program:
 each account (not signing, read-only, another one, elsewhere, another owner, less rent, fewer bytes) and each byte of the
-accounts and of the arguments. That makes 100,889 more transactions, with one known difference: where a length is so large
+accounts and of the arguments. That makes 100,932 more transactions, with one known difference: where a length is so large
 that Rust runs out of heap, the port says that the data is not valid (`rust-heap`, in the [phase-2 report](phase2/REPORT.md)).
 
 | Construct | Translated | Refused |
@@ -50,6 +50,6 @@ It refuses the others for the first of these reasons it meets:
 | 2 | `extensions::` of a mint |
 | 15 | one reason each: a size, a method, a type or an attribute of the table above |
 
-"Accepts" means that the generator writes the program, and that its Lean compiles to an ELF. These ELFs were not compared
-with the deployed ones, as the ports of this repository are. 14 of the 195 programs have holes: 30, out of 2,182
-`constraint = …`.
+"Accepts" means that the generator writes the program, and that its Lean compiles to an ELF. 40 of the 195 were then
+[compared with the deployed program](phase2/DEPLOYED.md): one showed a mistake of the generator, now corrected, and none
+differs any more. 14 of the 195 programs have holes: 30, out of 2,182 `constraint = …`.

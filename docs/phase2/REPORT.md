@@ -165,6 +165,9 @@ first took those for the handler's, so a skeleton without its `token::mint` / `t
 passed: four check removals of `checks-anchor-vault.json` recorded as caught no longer were. They are
 again (`Skeleton::UNNAMED`).
 
+The same rule compares the validation generated for 40 published programs with their deployed ELF
+([report](DEPLOYED.md)), with [calls their history never made](../explore/REPORT.md#against-a-generated-skeleton).
+
 Known blind spot: a validation that fails only through a panic. This is Anchor's Rust heap
 exhaustion during deserialization (gate 0c), and the skeleton rule cannot see it.
 
