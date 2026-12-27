@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The command line (`python3 -I tools/test_cli.py`): what is not understood stops, with the reason
 in one line, before anything is written, fetched or built."""
-import os, subprocess, sys, unittest
+import importlib.machinery, importlib.util, os, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PID = "4dgQ3H3XPWFh56h1AdZCzYt1WNfnD5R94d2pgTFx1jA6"  # bootstrap-bond's
@@ -36,6 +36,26 @@ class Refused(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn(why, r.stderr.strip().splitlines()[-1])
                 self.assertNotIn("Traceback", r.stderr)
+
+    def test_the_crate_of_a_program(self):
+        sys.dont_write_bytecode = True  # nothing next to the script
+        loader = importlib.machinery.SourceFileLoader("cli", os.path.join(ROOT, "sol2lean"))
+        cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("cli", loader))
+        loader.exec_module(cli)
+        with tempfile.TemporaryDirectory() as src:
+            def crate(name, text):
+                os.makedirs(os.path.join(src, name, "src"))
+                for f, t in (("Cargo.toml", ""), ("src/lib.rs", text)):
+                    with open(os.path.join(src, name, f), "w") as out:
+                        out.write(t)
+            crate("caller", f'declare_id!("{"1" * 32}"); const OTHER: Pubkey = pubkey!("{PID}");')
+            self.assertEqual(cli.find_crate(src, PID), "caller")  # the only one that has it
+            crate("program", f'declare_id!("{PID}");')
+            self.assertEqual(cli.find_crate(src, PID), "program")  # the one that declares it
+            crate("copy", f'declare_id! ( "{PID}" );')
+            with self.assertRaises(SystemExit) as e:
+                cli.find_crate(src, PID)
+            self.assertIn("(copy, program): pass --crate", str(e.exception))
 
     def test_help(self):
         for a in ((), ("--help",), ("help",)):

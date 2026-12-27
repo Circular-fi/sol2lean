@@ -152,18 +152,24 @@ def ottersec(pid):
 
 
 def find_crate(src, pid):
-    """The crate whose source declares this program id."""
-    hits = []
+    """The crate whose source declares this program id, or else the one that mentions it."""
+    hits, declared = set(), set()
     for d, dirs, files in os.walk(src):
         dirs[:] = [x for x in dirs if x not in (".git", "target", "node_modules")]
         for f in files:
-            if f.endswith(".rs") and os.path.isfile(os.path.join(d, f)) and pid in open(os.path.join(d, f), errors="replace").read():
+            if not f.endswith(".rs") or not os.path.isfile(os.path.join(d, f)):
+                continue
+            with open(os.path.join(d, f), errors="replace") as x:
+                text = x.read()
+            if pid in text:
                 crate = d
                 while crate != src and not os.path.exists(os.path.join(crate, "Cargo.toml")):
                     crate = os.path.dirname(crate)
                 if os.path.exists(os.path.join(crate, "Cargo.toml")):
-                    hits.append(os.path.relpath(crate, src))
-    hits = sorted(set(hits))
+                    hits.add(os.path.relpath(crate, src))
+                    if re.search(rf'declare_id!\s*\(\s*"{pid}"', text):
+                        declared.add(os.path.relpath(crate, src))
+    hits = sorted(declared or hits)
     if len(hits) != 1:
         fail(f"cannot tell which crate is the program ({', '.join(hits) or 'none declares ' + pid}): pass --crate")
     return hits[0]
