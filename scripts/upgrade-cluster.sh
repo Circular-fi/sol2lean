@@ -31,6 +31,9 @@ id=$(solana-keygen pubkey "$W/program.json")
 authority=$(solana-keygen pubkey "$W/authority.json")
 # our own configuration: the user's is neither read nor written
 printf 'json_rpc_url: "%s"\nwebsocket_url: "%s"\nkeypair_path: "%s"\ncommitment: confirmed\n' "$url" "$ws" "$W/authority.json" > "$W/cli.yml"
+# solana says nothing of a file it cannot read, and takes its defaults: mainnet, and the user's own key
+seen=$(solana -C "$W/cli.yml" config get | sed -nE 's/^(RPC URL|Keypair Path): ([^ ]+).*/\2/p' | tr '\n' ' ')
+[ "$seen" = "$url $W/authority.json " ] || { echo "solana does not read $W/cli.yml: it would use $seen" >&2; exit 2; }
 
 echo "== the original and the port, with the id $id"
 cp programs/anchor-vault/Cargo.toml programs/anchor-vault/Cargo.lock "$W/crate/"

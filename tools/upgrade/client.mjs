@@ -16,10 +16,19 @@ const key = (f) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync
 const [authority, programId] = [key("authority.json"), key("program.json").publicKey];
 const TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const ATA = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-const connection = new Connection(url, "confirmed");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const local = url.startsWith("http://127.0.0.1");
+// a public RPC: at most four requests a second, and again when it closes the connection
+let turn = Promise.resolve();
+async function patient(...request) {
+  for (let left = 5; ; left--) {
+    await (turn = turn.then(() => sleep(250)));
+    try { return await fetch(...request); } catch (e) { if (!left) throw e; }
+  }
+}
+const connection = new Connection(url, { commitment: "confirmed", ...(local ? {} : { fetch: patient }) });
 const idl = { ...JSON.parse(readFileSync(idlPath)), address: programId.toBase58() };
 const programFor = (user) => new anchor.Program(idl, new anchor.AnchorProvider(connection, new anchor.Wallet(user), { commitment: "confirmed" }));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const pda = (seeds, id) => PublicKey.findProgramAddressSync(seeds, id)[0];
 const ataOf = (owner) => pda([owner.toBuffer(), TOKEN.toBuffer(), mint.toBuffer()], ATA);
@@ -106,8 +115,10 @@ async function run(u, other, from, to) {
 
 // --- the upgrades, with Solana's own command line
 const solana = (...args) => execFileSync("solana", ["-C", `${dir}/cli.yml`, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+// a public RPC takes too few transactions for the 200 writes of an ELF: there they go to the leaders
+const sending = local ? ["--use-rpc"] : ["--max-sign-attempts", "30"];
 async function deploy(elf, what) {
-  solana("program", "deploy", elf, "--program-id", `${dir}/program.json`, "--upgrade-authority", `${dir}/authority.json`, "--use-rpc");
+  solana("program", "deploy", elf, "--program-id", `${dir}/program.json`, "--upgrade-authority", `${dir}/authority.json`, ...sending);
   const slot = await connection.getSlot("confirmed");
   while ((await connection.getSlot("confirmed")) < slot + 2) await sleep(300);
   console.log(`deployed: ${what}`);
