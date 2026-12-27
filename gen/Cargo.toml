@@ -12,7 +12,7 @@ path = "src/main.rs"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-proc-macro2 = "1"
+proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
 # Anchor's parser, per version: the version that built the program decides how its attributes read.
 anchor-syn-12 = { package = "anchor-syn", version = "=1.2.2", features = ["event-cpi", "init-if-needed"] }

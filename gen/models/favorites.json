@@ -28,6 +28,10 @@
   "accounts": {
     "SetFavorites": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/favorites/src/lib.rs",
+        "line": 47
+      },
       "fields": [
         {
           "name": "user",
@@ -144,6 +148,13 @@
   "modules": [
     "favorites"
   ],
+  "files": [
+    "programs/favorites/src/lib.rs"
+  ],
+  "program_origin": {
+    "file": "programs/favorites/src/lib.rs",
+    "line": 10
+  },
   "logs": [
     "Greetings from {}",
     "User {user_public_key}'s favorite number is {number}, favorite color is: {color}, and their hobbies are {hobbies:?}"

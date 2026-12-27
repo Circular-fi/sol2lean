@@ -410,7 +410,7 @@ fn function(m: &mut Model, key: String, sig: &syn::Signature, block: &syn::Block
     let ret = match &sig.output { syn::ReturnType::Type(_, t) => s(t), _ => String::new() };
     if known::followed(block) {
         let body = if let [syn::Stmt::Expr(e, None)] = block.stmts.as_slice() { s(e) } else { s(block) };
-        known::put(&mut m.fns, &mut m.ambiguous, key, Fn { params, types, ret, body }, cfg);
+        known::put(&mut m.fns, &mut m.ambiguous, key, Fn { params, types, ret, body, throws: vec![] }, cfg);
     } else {
         // another of this name, in another module, is not it
         m.fns.remove(&key);
@@ -609,7 +609,7 @@ pub fn model(lib_rs: &Path, anchor: &str, linked: bool) -> anyhow::Result<Model>
                 .transpose()?
                 .map(|p| args_of(p.into_iter()));
             let fields = acc.fields.iter().map(|f| field(f, &aliases)).collect::<anyhow::Result<_>>()?;
-            if m.accounts.insert(st.ident.to_string(), AccountsStruct { ix_args, fields }).is_some() {
+            if m.accounts.insert(st.ident.to_string(), AccountsStruct { ix_args, origin: None, fields }).is_some() {
                 anyhow::bail!("accounts struct `{}` is declared several times", st.ident);
             }
         } else {

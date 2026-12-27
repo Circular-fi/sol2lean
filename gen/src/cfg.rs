@@ -186,11 +186,15 @@ impl VisitMut for Strip<'_> {
     fn visit_block_mut(&mut self, _: &mut syn::Block) {}
 }
 
-/// The source of a file as the build compiles it.
-fn stripped(source: &str, on: &BTreeSet<String>, maybe: &BTreeSet<String>) -> syn::Result<String> {
+/// A file as the build compiles it, its tokens where they were.
+pub fn parsed(source: &str, on: &BTreeSet<String>, maybe: &BTreeSet<String>) -> syn::Result<syn::File> {
     let mut file = syn::parse_file(source)?;
     Strip(on, maybe).visit_file_mut(&mut file);
-    Ok(quote::ToTokens::to_token_stream(&file).to_string())
+    Ok(file)
+}
+
+fn stripped(source: &str, on: &BTreeSet<String>, maybe: &BTreeSet<String>) -> syn::Result<String> {
+    Ok(quote::ToTokens::to_token_stream(&parsed(source, on, maybe)?).to_string())
 }
 
 /// A copy of the crate's `src`, in a directory of its own until it is dropped.

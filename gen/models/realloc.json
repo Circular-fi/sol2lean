@@ -35,6 +35,10 @@
           "ty": "String"
         }
       ],
+      "origin": {
+        "file": "programs/anchor-realloc/src/lib.rs",
+        "line": 20
+      },
       "fields": [
         {
           "name": "payer",
@@ -96,6 +100,10 @@
           "ty": "String"
         }
       ],
+      "origin": {
+        "file": "programs/anchor-realloc/src/lib.rs",
+        "line": 35
+      },
       "fields": [
         {
           "name": "payer",
@@ -178,5 +186,12 @@
   "modules": [
     "anchor_realloc"
   ],
+  "files": [
+    "programs/anchor-realloc/src/lib.rs"
+  ],
+  "program_origin": {
+    "file": "programs/anchor-realloc/src/lib.rs",
+    "line": 5
+  },
   "logs": []
 }

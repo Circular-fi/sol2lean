@@ -105,6 +105,10 @@
           "ty": "u64"
         }
       ],
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/activate_bond.rs",
+        "line": 9
+      },
       "fields": [
         {
           "name": "owner",
@@ -175,6 +179,10 @@
     },
     "BootstrapTreasury": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/bootstrap_treasury.rs",
+        "line": 8
+      },
       "fields": [
         {
           "name": "contributor",
@@ -325,6 +333,10 @@
           "ty": "u64"
         }
       ],
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/claim_rewards.rs",
+        "line": 10
+      },
       "fields": [
         {
           "name": "owner",
@@ -525,6 +537,10 @@
           "ty": "u16"
         }
       ],
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/create_bond.rs",
+        "line": 12
+      },
       "fields": [
         {
           "name": "owner",
@@ -820,6 +836,10 @@
     },
     "FlushEpoch": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/flush_epoch.rs",
+        "line": 10
+      },
       "fields": [
         {
           "name": "payer",
@@ -1000,6 +1020,10 @@
     },
     "InitializeConfig": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/initialize_config.rs",
+        "line": 14
+      },
       "fields": [
         {
           "name": "authority",
@@ -1264,6 +1288,10 @@
     },
     "MigrateTreasuryDripRate": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/migrate_treasury_drip_rate.rs",
+        "line": 9
+      },
       "fields": [
         {
           "name": "authority",
@@ -1305,6 +1333,10 @@
     },
     "SetPause": {
       "ix_args": null,
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/set_pause.rs",
+        "line": 6
+      },
       "fields": [
         {
           "name": "authority",
@@ -1351,6 +1383,10 @@
           "ty": "u64"
         }
       ],
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/settle_mature_bond.rs",
+        "line": 12
+      },
       "fields": [
         {
           "name": "caller",
@@ -1621,6 +1657,10 @@
           "ty": "u64"
         }
       ],
+      "origin": {
+        "file": "programs/bootstrap_bond_program/src/instructions/withdraw_bond.rs",
+        "line": 13
+      },
       "fields": [
         {
           "name": "owner",
@@ -2027,7 +2067,8 @@
           "ty": "u8"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "UserState",
@@ -2055,7 +2096,8 @@
           "ty": "u8"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "Bond",
@@ -2127,7 +2169,8 @@
           "ty": "u8"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "EpochBucket",
@@ -2159,7 +2202,8 @@
           "ty": "u8"
         }
       ],
-      "variants": null
+      "variants": null,
+      "own_eq": true
     },
     {
       "name": "BondStatus",
@@ -2460,27 +2504,106 @@
         "accumulator",
         "reward_precision"
       ],
-      "body": "weight . checked_mul (accumulator) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? . checked_div (reward_precision) . ok_or (error ! (BootstrapBondError :: MathOverflow))"
+      "types": [
+        "u128",
+        "u128",
+        "u128"
+      ],
+      "ret": "Result < u128 >",
+      "body": "weight . checked_mul (accumulator) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? . checked_div (reward_precision) . ok_or (error ! (BootstrapBondError :: MathOverflow))",
+      "throws": [
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 140
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 142
+        }
+      ]
     },
     "activate_bond": {
       "params": [
         "ctx",
         "bond_id"
       ],
+      "types": [
+        "Context < ActivateBond >",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "activate_bond :: handler (ctx , bond_id)"
+    },
+    "bond_weight": {
+      "params": [
+        "amount_base_units",
+        "duration_days"
+      ],
+      "types": [
+        "u64",
+        "u16"
+      ],
+      "ret": "Result < u128 >",
+      "body": "{ let duration_sqrt = integer_sqrt (duration_days as u128) ; (amount_base_units as u128) . checked_mul (duration_sqrt) . ok_or (error ! (BootstrapBondError :: MathOverflow)) }",
+      "throws": [
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 53
+        }
+      ]
     },
     "bootstrap_treasury": {
       "params": [
         "ctx",
         "amount_base_units"
       ],
+      "types": [
+        "Context < BootstrapTreasury >",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "bootstrap_treasury :: handler (ctx , amount_base_units)"
+    },
+    "checked_bps_amount": {
+      "params": [
+        "amount",
+        "bps"
+      ],
+      "types": [
+        "u64",
+        "u16"
+      ],
+      "ret": "Result < u64 >",
+      "body": "{ require ! (bps <= BPS_DENOMINATOR , BootstrapBondError :: InvalidBasisPoints) ; let value = (amount as u128) . checked_mul (bps as u128) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? . checked_div (BPS_DENOMINATOR as u128) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? ; u64 :: try_from (value) . map_err (| _ | error ! (BootstrapBondError :: MathOverflow)) }",
+      "throws": [
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 57
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 64
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 66
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 68
+        }
+      ]
     },
     "claim_rewards": {
       "params": [
         "ctx",
         "bond_id"
       ],
+      "types": [
+        "Context < ClaimRewards >",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "claim_rewards :: handler (ctx , bond_id)"
     },
     "create_bond": {
@@ -2489,43 +2612,272 @@
         "amount_base_units",
         "duration_days"
       ],
+      "types": [
+        "Context < CreateBond >",
+        "u64",
+        "u16"
+      ],
+      "ret": "Result < () >",
       "body": "create_bond :: handler (ctx , amount_base_units , duration_days)"
+    },
+    "current_epoch": {
+      "params": [],
+      "types": [],
+      "ret": "Result < i64 >",
+      "body": "{ let clock = Clock :: get () ? ; Ok (current_epoch_from_timestamp (clock . unix_timestamp)) }"
     },
     "current_epoch_from_timestamp": {
       "params": [
         "timestamp"
       ],
+      "types": [
+        "i64"
+      ],
+      "ret": "i64",
       "body": "if timestamp >= 0 { timestamp / SECONDS_PER_DAY } else { (timestamp - (SECONDS_PER_DAY - 1)) / SECONDS_PER_DAY }"
+    },
+    "decayed_early_exit_penalty_bps": {
+      "params": [
+        "start_epoch",
+        "maturity_epoch",
+        "current_epoch",
+        "max_penalty_bps",
+        "min_penalty_bps"
+      ],
+      "types": [
+        "i64",
+        "i64",
+        "i64",
+        "u16",
+        "u16"
+      ],
+      "ret": "Result < u16 >",
+      "body": "{ require ! (max_penalty_bps <= BPS_DENOMINATOR && min_penalty_bps <= BPS_DENOMINATOR , BootstrapBondError :: InvalidBasisPoints) ; require ! (max_penalty_bps >= min_penalty_bps , BootstrapBondError :: InvalidPenaltyBps) ; let duration_epochs = maturity_epoch . checked_sub (start_epoch) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? ; require ! (duration_epochs > 0 , BootstrapBondError :: InvalidConfig) ; if duration_epochs == 1 { return Ok (max_penalty_bps) ; } let clamped_epoch = current_epoch . max (start_epoch) . min (maturity_epoch . saturating_sub (1)) ; let elapsed_epochs = clamped_epoch . checked_sub (start_epoch) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? ; let decay_window = duration_epochs . checked_sub (1) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? ; let penalty_range = max_penalty_bps . checked_sub (min_penalty_bps) . ok_or (error ! (BootstrapBondError :: InvalidPenaltyBps)) ? ; let decay = (penalty_range as u128) . checked_mul (elapsed_epochs as u128) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? . checked_div (decay_window as u128) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? ; let penalty = (max_penalty_bps as u128) . checked_sub (decay) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? ; u16 :: try_from (penalty) . map_err (| _ | error ! (BootstrapBondError :: MathOverflow)) }",
+      "throws": [
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 78
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 82
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 89
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 90
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 101
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 104
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 107
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 110
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 112
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 115
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 117
+        }
+      ]
     },
     "flush_epoch": {
       "params": [
         "ctx"
       ],
+      "types": [
+        "Context < FlushEpoch >"
+      ],
+      "ret": "Result < () >",
       "body": "flush_epoch :: handler (ctx)"
     },
     "initialize_config": {
       "params": [
         "ctx"
       ],
+      "types": [
+        "Context < InitializeConfig >"
+      ],
+      "ret": "Result < () >",
       "body": "initialize_config :: handler (ctx)"
+    },
+    "instructions::activate_bond::handler": {
+      "params": [
+        "ctx",
+        "_bond_id"
+      ],
+      "types": [
+        "Context < ActivateBond >",
+        "u64"
+      ],
+      "ret": "Result < () >",
+      "body": "{ let now_epoch = current_epoch () ? ; let bond = & mut ctx . accounts . bond ; require ! (bond . status == BondStatus :: Active , BootstrapBondError :: InvalidBondStatus) ; require ! (now_epoch >= bond . activation_epoch , BootstrapBondError :: BondNotRewardEligible) ; require ! (now_epoch < bond . maturity_epoch , BootstrapBondError :: BondNotRewardEligible) ; require ! (! bond . reward_eligible , BootstrapBondError :: BondAlreadyRewardEligible) ; require ! (ctx . accounts . config . current_accounting_epoch >= bond . activation_epoch , BootstrapBondError :: AccountingNotCurrent) ; mark_reward_eligible (bond , & ctx . accounts . activation_bucket , ctx . program_id , ctx . accounts . config . reward_precision ,) }"
+    },
+    "instructions::bootstrap_treasury::handler": {
+      "params": [
+        "ctx",
+        "amount_base_units"
+      ],
+      "types": [
+        "Context < BootstrapTreasury >",
+        "u64"
+      ],
+      "ret": "Result < () >",
+      "body": "{ require ! (amount_base_units > 0 , BootstrapBondError :: InvalidAmount) ; require ! (ctx . accounts . contributor_token_account . amount >= amount_base_units , BootstrapBondError :: InsufficientTokenBalance) ; token_interface :: transfer_checked (CpiContext :: new (ctx . accounts . token_program . to_account_info () , TransferChecked { from : ctx . accounts . contributor_token_account . to_account_info () , mint : ctx . accounts . bootstrap_token_mint . to_account_info () , to : ctx . accounts . treasury_vault . to_account_info () , authority : ctx . accounts . contributor . to_account_info () , } ,) , amount_base_units , ctx . accounts . bootstrap_token_mint . decimals ,) }"
+    },
+    "instructions::withdraw_bond::handler": {
+      "params": [
+        "ctx",
+        "_bond_id"
+      ],
+      "types": [
+        "Context < WithdrawBond >",
+        "u64"
+      ],
+      "ret": "Result < () >",
+      "body": "{ let now_epoch = current_epoch () ? ; require ! (ctx . accounts . bond . status == BondStatus :: Active , BootstrapBondError :: InvalidBondStatus) ; if now_epoch >= ctx . accounts . bond . maturity_epoch { return withdraw_mature (ctx) ; } withdraw_early (ctx , now_epoch) }"
+    },
+    "load_epoch_bucket": {
+      "params": [
+        "bucket",
+        "program_id",
+        "epoch"
+      ],
+      "types": [
+        "& UncheckedAccount",
+        "& Pubkey",
+        "i64"
+      ],
+      "ret": "Result < EpochBucket >",
+      "body": "{ let bucket_info = bucket . as_ref () ; let epoch_bytes = epoch . to_le_bytes () ; let (expected_key , _) = Pubkey :: find_program_address (& [EPOCH_BUCKET_SEED , & epoch_bytes] , program_id) ; require_keys_eq ! (* bucket_info . key , expected_key , BootstrapBondError :: EpochBucketMismatch) ; require ! (! bucket_info . data_is_empty () , BootstrapBondError :: EpochBucketNotProcessed) ; require_keys_eq ! (* bucket_info . owner , * program_id , BootstrapBondError :: InvalidPda) ; let bucket = deserialize_epoch_bucket (bucket_info) ? ; require_eq ! (bucket . epoch , epoch , BootstrapBondError :: EpochBucketMismatch) ; Ok (bucket) }",
+      "throws": [
+        {
+          "file": "programs/bootstrap_bond_program/src/instructions/mod.rs",
+          "line": 101
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/instructions/mod.rs",
+          "line": 106
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/instructions/mod.rs",
+          "line": 110
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/instructions/mod.rs",
+          "line": 117
+        }
+      ]
     },
     "migrate_treasury_drip_rate": {
       "params": [
         "ctx"
       ],
+      "types": [
+        "Context < MigrateTreasuryDripRate >"
+      ],
+      "ret": "Result < () >",
       "body": "migrate_treasury_drip_rate :: handler (ctx)"
     },
     "min_bond_amount_from_decimals": {
       "params": [
         "decimals"
       ],
-      "body": "checked_pow10 (decimals) ? . checked_mul (MIN_BOND_TOKENS) . ok_or (error ! (BootstrapBondError :: MathOverflow))"
+      "types": [
+        "u8"
+      ],
+      "ret": "Result < u64 >",
+      "body": "checked_pow10 (decimals) ? . checked_mul (MIN_BOND_TOKENS) . ok_or (error ! (BootstrapBondError :: MathOverflow))",
+      "throws": [
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 32
+        }
+      ]
+    },
+    "pending_rewards": {
+      "params": [
+        "weight",
+        "accumulator",
+        "reward_precision",
+        "reward_debt"
+      ],
+      "types": [
+        "u128",
+        "u128",
+        "u128",
+        "u128"
+      ],
+      "ret": "Result < (u128 , u64) >",
+      "body": "{ let accrued = accrued_rewards (weight , accumulator , reward_precision) ? ; let pending = accrued . checked_sub (reward_debt) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? ; let pending_u64 = u64 :: try_from (pending) . map_err (| _ | error ! (BootstrapBondError :: PendingRewardsOverflow)) ? ; Ok ((accrued , pending_u64)) }",
+      "throws": [
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 154
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 156
+        }
+      ]
+    },
+    "reward_accumulator_delta": {
+      "params": [
+        "reward_amount",
+        "reward_precision",
+        "total_reward_weight"
+      ],
+      "types": [
+        "u64",
+        "u128",
+        "u128"
+      ],
+      "ret": "Result < u128 >",
+      "body": "{ require ! (total_reward_weight > 0 , BootstrapBondError :: InvalidWeightState) ; (reward_amount as u128) . checked_mul (reward_precision) . ok_or (error ! (BootstrapBondError :: MathOverflow)) ? . checked_div (total_reward_weight) . ok_or (error ! (BootstrapBondError :: MathOverflow)) }",
+      "throws": [
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 125
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 132
+        },
+        {
+          "file": "programs/bootstrap_bond_program/src/math.rs",
+          "line": 134
+        }
+      ]
     },
     "set_pause": {
       "params": [
         "ctx",
         "paused"
       ],
+      "types": [
+        "Context < SetPause >",
+        "bool"
+      ],
+      "ret": "Result < () >",
       "body": "set_pause :: handler (ctx , paused)"
     },
     "settle_mature_bond": {
@@ -2533,35 +2885,79 @@
         "ctx",
         "bond_id"
       ],
+      "types": [
+        "Context < SettleMatureBond >",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "settle_mature_bond :: handler (ctx , bond_id)"
+    },
+    "transfer_from_vault": {
+      "params": [
+        "token_program",
+        "mint",
+        "mint_decimals",
+        "from",
+        "to",
+        "vault_authority",
+        "vault_authority_bump",
+        "amount"
+      ],
+      "types": [
+        "AccountInfo < 'info >",
+        "AccountInfo < 'info >",
+        "u8",
+        "AccountInfo < 'info >",
+        "AccountInfo < 'info >",
+        "AccountInfo < 'info >",
+        "u8",
+        "u64"
+      ],
+      "ret": "Result < () >",
+      "body": "{ if amount == 0 { return Ok (()) ; } let bump = [vault_authority_bump] ; let signer_seeds : & [& [u8]] = & [VAULT_AUTHORITY_SEED , & bump] ; token_interface :: transfer_checked (CpiContext :: new_with_signer (token_program , TransferChecked { from , mint , to , authority : vault_authority , } , & [signer_seeds] ,) , amount , mint_decimals ,) }"
     },
     "withdraw_bond": {
       "params": [
         "ctx",
         "bond_id"
       ],
+      "types": [
+        "Context < WithdrawBond >",
+        "u64"
+      ],
+      "ret": "Result < () >",
       "body": "withdraw_bond :: handler (ctx , bond_id)"
     }
   },
   "ambiguous": {
-    "bond_weight": "a function whose body is not one expression",
-    "checked_bps_amount": "a function whose body is not one expression",
     "checked_pow10": "a function whose body is not one expression",
-    "current_epoch": "a function whose body is not one expression",
-    "decayed_early_exit_penalty_bps": "a function whose body is not one expression",
     "deserialize_epoch_bucket": "a function whose body is not one expression",
     "finalize_withdrawal": "a function whose body is not one expression",
-    "handler": "a function whose body is not one expression",
+    "handler": "declared several times with different values",
+    "instructions::claim_rewards::handler": "a function whose body is not one expression",
+    "instructions::create_bond::handler": "a function whose body is not one expression",
+    "instructions::deserialize_epoch_bucket": "a function whose body is not one expression",
+    "instructions::flush_epoch::handler": "a function whose body is not one expression",
+    "instructions::initialize_config::handler": "a function whose body is not one expression",
+    "instructions::load_or_create_epoch_bucket": "a function whose body is not one expression",
+    "instructions::mark_reward_eligible": "a function whose body is not one expression",
+    "instructions::migrate_treasury_drip_rate::handler": "a function whose body is not one expression",
+    "instructions::save_epoch_bucket": "a function whose body is not one expression",
+    "instructions::set_pause::handler": "a function whose body is not one expression",
+    "instructions::settle_mature_bond::handler": "a function whose body is not one expression",
+    "instructions::settle_rewards_at_accumulator": "a function whose body is not one expression",
+    "instructions::withdraw_bond::finalize_withdrawal": "a function whose body is not one expression",
+    "instructions::withdraw_bond::remove_early_exit_weight": "a function whose body is not one expression",
+    "instructions::withdraw_bond::withdraw_early": "a function whose body is not one expression",
+    "instructions::withdraw_bond::withdraw_mature": "a function whose body is not one expression",
     "integer_sqrt": "a function whose body is not one expression",
-    "load_epoch_bucket": "a function whose body is not one expression",
     "load_or_create_epoch_bucket": "a function whose body is not one expression",
     "mark_reward_eligible": "a function whose body is not one expression",
-    "pending_rewards": "a function whose body is not one expression",
+    "math::checked_pow10": "a function whose body is not one expression",
+    "math::integer_sqrt": "a function whose body is not one expression",
     "remove_early_exit_weight": "a function whose body is not one expression",
-    "reward_accumulator_delta": "a function whose body is not one expression",
     "save_epoch_bucket": "a function whose body is not one expression",
     "settle_rewards_at_accumulator": "a function whose body is not one expression",
-    "transfer_from_vault": "a function whose body is not one expression",
     "withdraw_early": "a function whose body is not one expression",
     "withdraw_mature": "a function whose body is not one expression"
   },
@@ -2583,5 +2979,24 @@
     "state",
     "withdraw_bond"
   ],
+  "files": [
+    "programs/bootstrap_bond_program/src/instructions/activate_bond.rs",
+    "programs/bootstrap_bond_program/src/instructions/bootstrap_treasury.rs",
+    "programs/bootstrap_bond_program/src/instructions/claim_rewards.rs",
+    "programs/bootstrap_bond_program/src/instructions/create_bond.rs",
+    "programs/bootstrap_bond_program/src/instructions/flush_epoch.rs",
+    "programs/bootstrap_bond_program/src/instructions/initialize_config.rs",
+    "programs/bootstrap_bond_program/src/instructions/migrate_treasury_drip_rate.rs",
+    "programs/bootstrap_bond_program/src/instructions/mod.rs",
+    "programs/bootstrap_bond_program/src/instructions/set_pause.rs",
+    "programs/bootstrap_bond_program/src/instructions/settle_mature_bond.rs",
+    "programs/bootstrap_bond_program/src/instructions/withdraw_bond.rs",
+    "programs/bootstrap_bond_program/src/lib.rs",
+    "programs/bootstrap_bond_program/src/math.rs"
+  ],
+  "program_origin": {
+    "file": "programs/bootstrap_bond_program/src/lib.rs",
+    "line": 12
+  },
   "logs": []
 }
