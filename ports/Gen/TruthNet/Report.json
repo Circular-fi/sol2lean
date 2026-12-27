@@ -1257,6 +1257,34 @@
     "function": "conIdlCreateBuffer_buffer",
     "why": "chkZeroDiscPanic a0"
    }
+  ],
+  "instructions_with_theorem": 13,
+  "instructions": 19,
+  "instructions_not_covered": [
+   {
+    "instruction": "join_network",
+    "why": "conJoinNetwork_user_record has no theorem"
+   },
+   {
+    "instruction": "create_question",
+    "why": "conCreateQuestion_question has no theorem"
+   },
+   {
+    "instruction": "initialize_counter",
+    "why": "conInitializeCounter_question_counter has no theorem"
+   },
+   {
+    "instruction": "create_voter_record",
+    "why": "conCreateVoterRecord_voter_record has no theorem"
+   },
+   {
+    "instruction": "commit_vote",
+    "why": "conCommitVote_voter_record has no theorem"
+   },
+   {
+    "instruction": "idl_create_buffer",
+    "why": "conIdlCreateBuffer_buffer has no theorem"
+   }
   ]
  },
  "validation_codes": []

@@ -1911,6 +1911,22 @@
     "function": "conIdlCreateBuffer_buffer",
     "why": "chkZeroDiscPanic a0"
    }
+  ],
+  "instructions_with_theorem": 14,
+  "instructions": 17,
+  "instructions_not_covered": [
+   {
+    "instruction": "initialize_config",
+    "why": "conInitializeConfig_config has no theorem"
+   },
+   {
+    "instruction": "create_bond",
+    "why": "conCreateBond_user_state has no theorem"
+   },
+   {
+    "instruction": "idl_create_buffer",
+    "why": "conIdlCreateBuffer_buffer has no theorem"
+   }
   ]
  },
  "validation_codes": [

@@ -492,6 +492,18 @@
     "function": "conTakeOffer_maker_token_account_b",
     "why": "if \u2190 isSystemKey (AccountView.ownerPtr a6) then"
    }
+  ],
+  "instructions_with_theorem": 1,
+  "instructions": 3,
+  "instructions_not_covered": [
+   {
+    "instruction": "make_offer",
+    "why": "conMakeOffer_offer has no theorem"
+   },
+   {
+    "instruction": "take_offer",
+    "why": "conTakeOffer_taker_token_account_a has no theorem"
+   }
   ]
  },
  "validation_codes": []

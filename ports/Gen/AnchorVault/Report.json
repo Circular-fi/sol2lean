@@ -600,6 +600,18 @@
     "function": "conIdlCreateBuffer_buffer",
     "why": "chkZeroDiscPanic a0"
    }
+  ],
+  "instructions_with_theorem": 8,
+  "instructions": 10,
+  "instructions_not_covered": [
+   {
+    "instruction": "initialize",
+    "why": "conInitialize_vault has no theorem"
+   },
+   {
+    "instruction": "idl_create_buffer",
+    "why": "conIdlCreateBuffer_buffer has no theorem"
+   }
   ]
  },
  "validation_codes": []

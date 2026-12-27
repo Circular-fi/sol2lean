@@ -18,3 +18,8 @@ name = "Ports"
 [[lean_lib]]
 name = "Gen"
 globs = ["Gen.+"]
+
+# Runs of the generated Lean: what the theorems say is true of real inputs.
+[[lean_lib]]
+name = "Checks"
+globs = ["Checks.+"]

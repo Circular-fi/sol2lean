@@ -253,6 +253,18 @@
     "function": "conCreateTransaction_transaction",
     "why": "A014.chkZeroDisc a1"
    }
+  ],
+  "instructions_with_theorem": 5,
+  "instructions": 7,
+  "instructions_not_covered": [
+   {
+    "instruction": "create_multisig",
+    "why": "an optional account"
+   },
+   {
+    "instruction": "create_transaction",
+    "why": "an optional account"
+   }
   ]
  },
  "validation_codes": []

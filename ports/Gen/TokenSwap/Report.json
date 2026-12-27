@@ -985,6 +985,30 @@
     "function": "conSwapExactTokensForTokens_trader_account_b",
     "why": "if \u2190 isSystemKey (AccountView.ownerPtr a9) then"
    }
+  ],
+  "instructions_with_theorem": 0,
+  "instructions": 5,
+  "instructions_not_covered": [
+   {
+    "instruction": "create_amm",
+    "why": "conCreateAmm_amm has no theorem"
+   },
+   {
+    "instruction": "create_pool",
+    "why": "conCreatePool_pool has no theorem"
+   },
+   {
+    "instruction": "deposit_liquidity",
+    "why": "conDepositLiquidity_depositor_account_liquidity has no theorem"
+   },
+   {
+    "instruction": "withdraw_liquidity",
+    "why": "conWithdrawLiquidity_depositor_account_a has no theorem"
+   },
+   {
+    "instruction": "swap_exact_tokens_for_tokens",
+    "why": "conSwapExactTokensForTokens_trader_account_a has no theorem"
+   }
   ]
  },
  "validation_codes": [

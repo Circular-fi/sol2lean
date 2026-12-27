@@ -197,6 +197,18 @@
     "function": "conCreateTransaction_transaction",
     "why": "chkZeroDisc a1"
    }
+  ],
+  "instructions_with_theorem": 4,
+  "instructions": 6,
+  "instructions_not_covered": [
+   {
+    "instruction": "create_multisig",
+    "why": "conCreateMultisig_multisig has no theorem"
+   },
+   {
+    "instruction": "create_transaction",
+    "why": "conCreateTransaction_transaction has no theorem"
+   }
   ]
  },
  "validation_codes": []

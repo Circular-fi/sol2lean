@@ -106,6 +106,18 @@
     "function": "conUpdate_message_account",
     "why": "anchorRealloc a2 a0 a1 (((8 + 4) + (\u2190 loadU64 ctx 64)))"
    }
+  ],
+  "instructions_with_theorem": 0,
+  "instructions": 2,
+  "instructions_not_covered": [
+   {
+    "instruction": "initialize",
+    "why": "conInitialize_message_account has no theorem"
+   },
+   {
+    "instruction": "update",
+    "why": "conUpdate_message_account has no theorem"
+   }
   ]
  },
  "validation_codes": []

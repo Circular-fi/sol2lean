@@ -803,6 +803,18 @@
     "function": "conCreateOrder_escrow_token_account",
     "why": "memset sysv 0 40"
    }
+  ],
+  "instructions_with_theorem": 6,
+  "instructions": 8,
+  "instructions_not_covered": [
+   {
+    "instruction": "initialize_config",
+    "why": "conInitializeConfig_config has no theorem"
+   },
+   {
+    "instruction": "create_order",
+    "why": "conCreateOrder_order has no theorem"
+   }
   ]
  },
  "validation_codes": [

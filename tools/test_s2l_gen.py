@@ -680,6 +680,25 @@ class Refusals(unittest.TestCase):
                       ["seedAt sd 0 a0 (← loadU64 ctx 8)", create.format(1), compared], [compared], [*bump, compared, "SolanaM.require ((← loadU64 ctx 48) == 1) (aerr 1)"]):
             self.refused("", says, *lines)
 
+    def test_theorems_of_instructions(self):
+        """What holds where the handler starts: the types of the accounts, then the constraints of each field."""
+        for prop, cells in (("isWritable s (s.readU64 (ctx + 8))", {8}), ("(s.readU64 (ctx + 8)) = (s.readU64 (ctx + 16))", set()), ("¬ keyEq s (s.readU64 (ctx + (8 + 16))) progId", {24}),
+                            ("keyEq s (tokMintPtr (s.readU64 (ctx + 8))) (AccountView.keyPtr (s.readU64 (ctx + 0)))", {0, 8}), ("keyConst s (s.readU64 (ctx + 8)) 0 0 0 0 ∧ (s.readU64 (ctx + 40)) ≤ 3", {8}),
+                            ("create [(keyAt s (s.readU64 (ctx + 24))).1, [((s.readU64 (ctx + 48))).toUInt8]] (keyAt s progId) = some (keyAt s (AccountView.keyPtr (s.readU64 (ctx + 0))))", {0, 24})):
+            self.assertEqual(Says.addresses(prop), cells, prop)
+        g = program([("who", "Signer", None), ("x", "Account", "Data", {"kind": "mut"}, {"kind": "has_one", "target": "owner", "error": None}), ("owner", "AccountInfo", None)],
+                    types=[{"name": "Data", "attr": "account", "init_space": False, "variants": None, "fields": [{"name": "owner", "ty": "Pubkey"}]}])
+        g.types_lean(), g.validate_lean()
+        text = g.proofs_lean()
+        a = ["(S.readU64 (ctx + 0))", "(S.readU64 (ctx + 8))", "(S.readU64 (ctx + 16))"]
+        self.assertIn(f"    -- who: Signer\n    isSigner S {a[0]} ∧\n    -- x: Account<Data>\n    ProgramAccount S {a[1]} progId acctData 0 ∧\n    -- x\n    isWritable S {a[1]} ∧\n"
+                      f"    keyEq S (S.readU64 (ctx + (24 + 0))) (AccountView.keyPtr {a[2]})\n    := by holds validateGo h l vs ps ip ok []\n", text)
+        self.assertIn("(vs : Views S ctx [0, 8, 16]) (ps : Points S ctx [24]) (ip : Beyond S ctx [0, 8, 16] progId)", text)
+        self.assertEqual((g.proof_stats["instructions_with_theorem"], g.proof_stats["instructions_not_covered"]), (1, []))
+        g = program([("x", "AccountInfo", None)])
+        g.types_lean(), g.validate_lean(), g.proofs_lean()
+        self.assertEqual(g.proof_stats["instructions_not_covered"], [{"instruction": "go", "why": "nothing to check"}])
+
     def test_types(self):
         self.assertEqual(parse_ty("Option < [u8 ; 32] >"), ("opt", ("arr", ("prim", "u8"), 32)))
         for t in ("(u64 , u64)", "Wrapper < u64 >", "[u8 ; LEN]", "BTreeMap < u64 , u64 >"):

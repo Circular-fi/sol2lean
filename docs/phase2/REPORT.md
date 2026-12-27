@@ -375,6 +375,37 @@ They take as given that the stack, the context and the accounts are apart in mem
 of the seeds and of the program (`create`, `find`). 317 of the 373 field constraint functions of the 12 ports have a theorem. The other
 56: 46 create an account (`init`), 8 decode a new one (`zero`), one reallocates and one reads an upgradeable program's state.
 
+An instruction whose constraints all have a theorem has one too (`Sol2Lean.Holds`): 75 of the 114. `S` is the state its handler starts in:
+
+```lean
+theorem validateDeposit_holds … (h : Pda s create find) (l : Laid s ctx)
+    (vs : Views S ctx [0, 8, 16, 24, 32, 40]) (ps : Points S ctx [48, 56]) (ip : Beyond S ctx [0, 8, 16, 24, 32, 40] progId)
+    (ok : validateDeposit input progId ixPtr ixLen ctx s = .ok v S) :
+    -- owner: Signer
+    isSigner S <owner> ∧
+    -- mint: Account<Mint>
+    Mint S <mint> ∧
+    -- vault: Account<Vault>
+    ProgramAccount S <vault> progId acctVault 0 ∧
+    -- vault_tokens: Account<TokenAccount>
+    TokenAccount S <vault_tokens> ∧
+    …
+    -- vault
+    (create [text "vault", <key of mint>, <key of owner>, [<bump>]] <program id> = some <key of vault> ∧ …) ∧
+    …
+```
+
+A check speaks of the state it runs in, and what comes after it writes: the walk through the next accounts, the records, the seeds, the
+bumps. The proof shows that none of these writes touches what the check read (`Sol2Lean.Frame`), so the check still holds in `S`.
+
+What it takes as given: the stack, the context, the heap and the input are apart (`Laid`); the cells of the context hold accounts of the
+input, any two of them the same or apart (`Views`), and the program's id is after them (`Beyond`); the cells of a record that the
+constraints read as keys are pointers to the input (`Points`). `ports/Checks/Holds.lean` runs an instruction on a serialized input: all
+of these hold there, with the conclusion, and one change to the input makes each check fail with its own error.
+
+What it does not say yet: that a cell of a record (`<vault.owner>`) is the field of the account's data; that two `mut` accounts are not
+the same one; how the data decodes. Of the other 39 instructions, 37 have a field without a theorem and 2 an optional account.
+
 That the generated validation *matches Anchor* is not proven. It is tested by the differential
 above, and the check-removal mutants measure how much of it the tests exercise.
 

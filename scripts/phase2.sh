@@ -75,6 +75,9 @@ for p in "${PROGRAMS[@]}"; do
   fi
 done
 
+echo "== what the theorems of an instruction say, on inputs"
+(cd ports && lake build Checks 2>&1 | grep -E "error|warning: declaration uses 'sorry'" && exit 1 || true)
+
 if [ "${1:-}" = checks ]; then
   python3 -I -c "import json,sys; json.dump(sys.argv[1:], open('phase1/replay-args-phase2.json','w'))" \
     --program msigmtwzgXJHj2ext4XJjCDmpbcMuufFb5cHuwg6Xdt --corpus phase1/corpus/msig-transactions.jsonl \

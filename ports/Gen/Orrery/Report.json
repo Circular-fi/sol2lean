@@ -1471,6 +1471,38 @@
     "function": "conCloseChannel_payer_tokens",
     "why": "if \u2190 isSystemKey (AccountView.ownerPtr a6) then"
    }
+  ],
+  "instructions_with_theorem": 9,
+  "instructions": 16,
+  "instructions_not_covered": [
+   {
+    "instruction": "initialize",
+    "why": "conInitialize_config has no theorem"
+   },
+   {
+    "instruction": "register_provider",
+    "why": "conRegisterProvider_provider has no theorem"
+   },
+   {
+    "instruction": "bond",
+    "why": "conBond_bond_vault has no theorem"
+   },
+   {
+    "instruction": "withdraw_bond",
+    "why": "conWithdrawBond_authority_tokens has no theorem"
+   },
+   {
+    "instruction": "open_channel",
+    "why": "conOpenChannel_channel has no theorem"
+   },
+   {
+    "instruction": "redeem",
+    "why": "conRedeem_payout has no theorem"
+   },
+   {
+    "instruction": "close_channel",
+    "why": "conCloseChannel_payer_tokens has no theorem"
+   }
   ]
  },
  "validation_codes": [
