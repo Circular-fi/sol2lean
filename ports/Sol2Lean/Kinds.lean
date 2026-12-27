@@ -107,7 +107,7 @@ theorem Says.view {ctx a prog k : Ptr} {create find S} {cells C : List UInt64} {
   rw [← ha]
   refine same s ⟨fun i hi => ?_, fun i hi => ?_⟩ (gives s x t e)
   · have := i.toNat_lt
-    have h := In.view (C := C) (o := i) (n := 1) vs held (by omega) 0 (by decide)
+    have h := In.view (C := C) (o := i) (n := 1) vs held (by unfold reach; omega) 0 (by decide)
     rw [UInt64.add_zero] at h
     exact (kept.mem _ h).symm
   · have := ip.1.1; have := ip.1.2; have := i.toNat_lt
@@ -115,8 +115,9 @@ theorem Says.view {ctx a prog k : Ptr} {create find S} {cells C : List UInt64} {
     refine (kept.mem _ (lasting_input (.inl ⟨hy, ?_⟩) hy)).symm
     rintro b ⟨c, hc, rfl⟩
     have h := ip.2 c hc
-    have := prog.toNat_lt; have := (S.readU64 (ctx + c)).toNat_lt
-    simp only [UInt64.toNat_sub, UInt64.toNat_add] at h ⊢; simp only [UInt64.reduceToNat]; omega
+    unfold reach at h
+    have := prog.toNat_lt; have := (S.readU64 (ctx + c)).toNat_lt; have := (vs.1 c hc).1
+    simp only [UInt64.toNat_sub, UInt64.toNat_add]; simp only [UInt64.reduceToNat]; omega
 
 section
 variable {s t S : SvmState} {a prog o : Ptr} {v : Unit}

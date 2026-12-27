@@ -1647,6 +1647,100 @@ def fresh(prefix, pre):
     return f"{prefix}{getattr(pre, 'base', 0) + len(pre)}"
 
 
+def show_ty(ty):
+    """A type as Rust writes it."""
+    k = ty[0]
+    if k in ("opt", "vec"):
+        return f"{'Option' if k == 'opt' else 'Vec'}<{show_ty(ty[1])}>"
+    return {"prim": lambda: ty[1], "named": lambda: ty[1], "pubkey": lambda: "Pubkey", "string": lambda: "String",
+            "arr": lambda: f"[{show_ty(ty[1])}; {ty[2]}]"}[k]()
+
+
+class Encoded:
+    """What the cells of a record hold, of the value encoded at `p`: the lines of `T.Read`, as `Gen.read_lines` fills them."""
+
+    def __init__(self):
+        self.places, self.props, self.cells, self.pointers, self.options = [], [], [], [], []
+        self.base, self.k = "p", 0  # the place of the next field
+
+    def at(self, k=0):
+        return f"{self.base} + {self.k + k}" if self.k + k else self.base
+
+    def read(self, bits, k=0):
+        """The integer of `bits` bits there."""
+        at = f"({self.at(k)})" if self.k + k else self.base
+        return f"s.readU{bits} {at}" if bits in (8, 64) else f"(s.readU{bits} {at}).toUInt64"
+
+    def moved(self, place):
+        """The next field is at `place`, which the data gives."""
+        self.places.append(place)
+        self.base, self.k = f"q{len(self.places)}", 0
+
+    def cell(self, o, value, pointer=False, given=None):
+        self.cells.append(o)
+        if pointer and not given:
+            self.pointers.append(o)
+        if value is not None:
+            self.props[-1][1].append((given, f"s.readU64 (rec + {o}) = {value}"))
+
+    def field(self, T, ty, o, about):
+        self.props.append((about, []))
+        self.value(T, ty, o, None)
+
+    def value(self, T, ty, o, given):
+        """`given`: under which condition the value is there (an `Option`)."""
+        k, fixed = ty[0], T.fixed(ty)
+        byte = self.read(8)
+        if k == "prim":
+            n = PRIM[ty[1]]
+            if ty[1] == "bool":
+                self.cell(o, f"(if {byte} == 1 then 1 else 0)", given=given)
+            else:
+                for i in range(0, n, 8):
+                    self.cell(o + i, self.read(64, i) if n >= 8 else f"({byte}).toUInt64" if n == 1 else self.read(8 * n), given=given)
+            self.k += n
+        elif k == "pubkey" or k == "arr" and fixed is not None and (not T.validates(ty) or ty[1] == ("prim", "bool")):
+            self.cell(o, self.at(), pointer=True, given=given)
+            self.k += fixed
+        elif k == "string" or k == "vec" and not T.empty(ty[1]) and ty[1] != ("string",):
+            f = 1 if k == "string" or ty[1] == ("prim", "bool") else T.fixed(ty[1])
+            opaque = k == "vec" and ty[1] != ("prim", "bool") and (f is None or T.validates(ty[1]))
+            if opaque and not (ty[1][0] == "named" and T.named(ty[1][1])["variants"] is None):
+                raise Unsupported(f"the length of {ty}")
+            count = self.read(32)
+            length = count if f == 1 else f"{f} * {count}"
+            self.cell(o, self.at(4), pointer=True, given=given)
+            self.cell(o + 8, count, given=given)
+            self.cell(o + 16, None if opaque else length, given=given)
+            self.moved(f"s.readU64 (rec + {o}) + s.readU64 (rec + {o + 16})" if opaque else f"{self.at(4)} + {length}")
+        elif k == "opt":
+            self.cell(o, f"({byte}).toUInt64", given=given)
+            tag, none = f"{byte} == 1", self.at(1)
+            self.k += 1
+            before = len(self.places)
+            if not given and (ty[1][0] in ("pubkey", "arr")):
+                self.options.append(o)
+            self.value(T, ty[1], o + 8, " ∧ ".join([*([given] if given else []), tag]))
+            if len(self.places) != before:
+                raise Unsupported(f"the length of {ty}")
+            self.moved(f"if {tag} then {self.at()} else {none}")
+        elif k == "named" and T.named(ty[1])["variants"] is None:
+            for _, t2, o2 in T.layout(ty[1])[0]:
+                self.value(T, t2, o + o2, given)
+        elif k == "named" and not T.data(ty):
+            self.cell(o, f"({byte}).toUInt64", given=given)
+            self.k += 1
+        else:
+            raise Unsupported(f"the place of {ty}")
+
+    def lean(self):
+        L = [f"  let q{i + 1} := {x}" for i, x in enumerate(self.places)]
+        fields = [(about, [f"({c} → {x})" if c else x for c, x in xs]) for about, xs in self.props if xs]
+        for i, (about, xs) in enumerate(fields):
+            L += [f"  -- {about}", f"  {' ∧ '.join(xs)}{' ∧' if i + 1 < len(fields) else ''}"]
+        return L
+
+
 class Gen:
     def __init__(self, model, module, program_id=None, drop=(), no_idl=False, event_cpi=None, missing_optionals=None):
         self.m = model  # `const` reads it
@@ -4991,11 +5085,12 @@ class Gen:
         """Per-field theorems: a field's constraint function succeeds exactly when every Anchor predicate it checks
         holds, and leaves the state unchanged. Only read-only checks are covered (`Says`)."""
         L = [f"/- Generated by tools/s2l_gen.py. What the constraint functions of Gen.{self.mod}.Validate accept, exactly",
-             "   (`_spec`, `_accepts`), and what holds where the handler of an instruction starts (`_holds`). Do not edit. -/",
+             "   (`_spec`, `_accepts`), what the record of an account is (`Read`), and what holds where the handler of an",
+             "   instruction starts (`_holds`). Do not edit. -/",
              f"import Gen.{self.mod}.Validate", "import Sol2Lean.Kinds", "", "open LeanSVM", "open Sol2Lean",
              "open Sol2Lean.Spec", "", "set_option linter.unusedVariables false  -- the theorems of a kind have the same hypotheses", "",
              f"namespace {self.ns}", ""]
-        skipped, said = [], {}
+        skipped, said, asked = [], {}, {}  # `asked`: the cells the theorem of a function takes as pointers
         for name, body in self.field_fns:
             says = Says()
             try:
@@ -5003,7 +5098,7 @@ class Gen:
             except Unsupported as why:
                 skipped.append((name, str(why)))
                 continue
-            said[name] = props
+            said[name], asked[name] = props, says.cells if says.memory else set()
             if says.memory:
                 L += [f"theorem {name}_accepts {{ctx progId : Ptr}} {{s : SvmState}} {{create find}} (h : Pda s create find) (at_ : Placed s ctx)",
                       f"    (ps : Points s ctx [{', '.join(map(str, sorted(says.cells)))}]) (ip : Input progId) :",
@@ -5012,11 +5107,11 @@ class Gen:
             else:
                 L += [f"theorem {name}_spec {{ctx progId : Ptr}} {{s s' : SvmState}} {{v : Unit}} :",
                       f"    {name} ctx progId s = .ok v s' ↔", *(f"    {p} ∧" for p in props), f"    s' = s := by read_only {name}", ""]
-        L += self.skips_kept()
+        L += [*self.skips_kept(), *self.records()]
         without = []
         for ix in self.m["instructions"]:
             try:
-                L += self.holds(ix, said)
+                L += self.holds(ix, said, asked)
             except Unsupported as why:
                 without.append((ix["name"], str(why)))
         L += [f"end {self.ns}", ""]
@@ -5027,10 +5122,35 @@ class Gen:
         return "\n".join(L)
 
     def skips_kept(self):
-        """A loop that skips values keeps what `keeps` keeps: the theorem it uses for `T.skipN`."""
+        """A loop that skips values keeps what `keeps` keeps, and only moves the reader: the theorems the tactics use for `T.skipN`."""
         L = []
         for t in re.findall(r"^def (\S+)\.skipN ", self.types_text, re.M):
-            L += [f"theorem {t}.skipN.keeps {{Z : Zone}} {{r err n : UInt64}} (h : Off Z r 16) : Keeps Z 0 ({t}.skipN r err n) := by keeps_all {t}.skipN n", ""]
+            L += [f"theorem {t}.skipN.keeps {{Z : Zone}} {{r err n : UInt64}} (h : Off Z r 16) : Keeps Z 0 ({t}.skipN r err n) := by keeps_all {t}.skipN n",
+                  f"theorem {t}.skipN.passes {{err n : UInt64}} : Passes fun r => {t}.skipN r err n := by passes_all {t}.skipN n", ""]
+        return L
+
+    def records(self):
+        """What the record of each type of account is, in terms of the account's data: `T.Read`, and the theorems that `T.loadAcc` fills it so."""
+        L, self.read = [], {}
+        bodies = "\n".join(self.ix_fns.values())
+        for t in dict.fromkeys(re.findall(r"\b(\w+)\.loadAcc a\d+ \(ctx", bodies)):
+            lay, size = self.T.layout(t)
+            says = Encoded()
+            try:
+                for f, ty, o in lay:
+                    says.field(self.T, ty, o, f"{f}: {show_ty(ty)}")
+            except Unsupported:
+                continue
+            if not says.cells:
+                continue
+            d = len(self.disc(next(x for x in self.m["types"] if x["name"] == t), "account"))
+            self.read[t] = d, says.pointers, [o + 8 for o in says.options]
+            cells = f"{says.cells} {says.pointers} {says.options}"
+            L += [f"/-- The record `rec` is the `{t}` encoded at `p`: for a key, bytes or a list, where it is; for the rest, the value. -/",
+                  f"def {t}.Read (s : SvmState) (p rec : Ptr) : Prop :=", *says.lean(), "",
+                  f"theorem {t}.load.reads : Loads {t}.load {t}.Read {cells} := by loads {t}.load {t}.Read",
+                  f"theorem {t}.loadAcc.reads : LoadsAccount {t}.loadAcc {t}.Read {d} {cells} := {t}.load.reads.account (by decide)",
+                  f"theorem {t}.loadAcc.keeps {{Z : Zone}} {{a : AccountView}} {{rec : Ptr}} (h : Off Z rec {size}) : Keeps Z 24 ({t}.loadAcc a rec) := by unfold {t}.loadAcc; keeps", ""]
         return L
 
     # what a check of the type of an account says (Sol2Lean.Kinds)
@@ -5039,7 +5159,7 @@ class Gen:
              "chkSysvarRent": "isRent S {0}", "A014.chkRentSysvar": "isRent S {0}", "chkSplMint": "Mint S {0}", "chkSplTokenAccount": "TokenAccount S {0}",
              "chkIfaceMint": "AnyMint S {0}", "chkIfaceTokenAccount": "AnyTokenAccount S {0}"}
 
-    def holds(self, ix, said):
+    def holds(self, ix, said, asked):
         """The theorem of an instruction: what the types of its accounts and its constraints say, of the state where its handler starts."""
         n = f"validate{camel(ix['name'])}"
         body = self.ix_fns[n]
@@ -5057,26 +5177,35 @@ class Gen:
         read = {eval(k) for f in called for x in said[f] for k in re.findall(r"s\.readU64 \(ctx \+ (\d+|\([\d+ ]+\))\)", x)}
         if read & set(bumps):
             raise Unsupported("a constraint reads the bump of another")
-        points = sorted({k for f in called for x in said[f] for k in Says.addresses(x)} - set(cells))
+        points, records = {k for f in called for x in said[f] for k in Says.addresses(x)} - set(cells), {}
+        for t, a, off in re.findall(r"\b(\w+)\.loadAcc (a\d+) \(ctx \+ (\d+)\)", body):
+            if t in self.read:
+                d, pointers, options = self.read[t]
+                name = f"{self.ns}.S" if t == "S" else t  # `S` is the state, there
+                records[t, a] = f"{name}.Read S (AccountView.dataPtr {views[a]} + {d}) (ctx + {off})"
+                points -= {int(off) + k for k in pointers} | {int(off) + k for k in options if not any(int(off) + k in asked[f] for f in called)}
+        points = sorted(points)
         facts, of = [], None  # (what it is about, its propositions)
         for x in body.splitlines():
             about, check = re.fullmatch(r"  -- (\w+: .*)", x), re.fullmatch(r"(?:  |    )((?:A014\.)?chk\w+) (a\d+)((?: \w+)*)", x)
             of = about.group(1) if about else of
             if check and check.group(1) in self.KINDS and not check.group(3).endswith(" false"):
                 facts.append((of, [self.KINDS[check.group(1)].format(views[check.group(2)], *check.group(3).split())]))
+            if (m := re.search(r"\b(\w+)\.loadAcc (a\d+) \(ctx", x)) and m.groups() in records:
+                facts.append((f"{of.partition(':')[0]}: its record", [records[m.groups()]]))
             facts += [(f[len("con" + camel(ix["name"])) + 1:], [re.sub(r'("[^"]*")|\bs\b', lambda m: m[1] or "S", y) for y in said[f]])
                       for f in re.findall(r"\b(con\w+) ctx progId", x)]
         if not facts:
             raise Unsupported("nothing to check")
         L = [f"/-- `{ix['name']}`: where its handler starts, its accounts are of their types and their constraints hold. -/",
              f"theorem {n}_holds {{input progId ixPtr ixLen ctx : Ptr}} {{s S : SvmState}} {{v : Unit}} {{create find}} (h : Pda s create find) (l : Laid s ctx)",
-             f"    (vs : Views S ctx {cells}) (ps : Points S ctx {points}) (ip : Beyond S ctx {cells} progId)",
+             f"    (vs : Views S ctx {cells}){f' (ps : Points S ctx {points})' if points else ''} (ip : Beyond S ctx {cells} progId)",
              f"    (ok : {n} input progId ixPtr ixLen ctx s = .ok v S) :"]
         for i, (of, props) in enumerate(facts):
             last = i + 1 == len(facts)
             around = ("(", ")") if len(props) > 1 and not last else ("", "")
             L += [f"    -- {of}", *(f"    {around[0] if j == 0 else ''}{x}{' ∧' if j + 1 < len(props) else around[1] + ('' if last else ' ∧')}" for j, x in enumerate(props))]
-        return [*L, f"    := by holds {n} h l vs ps ip ok {bumps}", ""]
+        return [*L, f"    := by holds {n} h l vs {'ps' if points else 'trivial'} ip ok {bumps}", ""]
 
     def spl_kind(self, env, name):
         """`TokenAccount` or `Mint` when the context field `name` is one (`Account` /

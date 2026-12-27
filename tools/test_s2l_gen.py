@@ -691,13 +691,35 @@ class Refusals(unittest.TestCase):
         g.types_lean(), g.validate_lean()
         text = g.proofs_lean()
         a = ["(S.readU64 (ctx + 0))", "(S.readU64 (ctx + 8))", "(S.readU64 (ctx + 16))"]
-        self.assertIn(f"    -- who: Signer\n    isSigner S {a[0]} ∧\n    -- x: Account<Data>\n    ProgramAccount S {a[1]} progId acctData 0 ∧\n    -- x\n    isWritable S {a[1]} ∧\n"
-                      f"    keyEq S (S.readU64 (ctx + (24 + 0))) (AccountView.keyPtr {a[2]})\n    := by holds validateGo h l vs ps ip ok []\n", text)
-        self.assertIn("(vs : Views S ctx [0, 8, 16]) (ps : Points S ctx [24]) (ip : Beyond S ctx [0, 8, 16] progId)", text)
+        self.assertIn(f"    -- who: Signer\n    isSigner S {a[0]} ∧\n    -- x: Account<Data>\n    ProgramAccount S {a[1]} progId acctData 0 ∧\n    -- x: its record\n"
+                      f"    Data.Read S (AccountView.dataPtr {a[1]} + 8) (ctx + 24) ∧\n    -- x\n    isWritable S {a[1]} ∧\n"
+                      f"    keyEq S (S.readU64 (ctx + (24 + 0))) (AccountView.keyPtr {a[2]})\n    := by holds validateGo h l vs trivial ip ok []\n", text)
+        self.assertIn("(vs : Views S ctx [0, 8, 16]) (ip : Beyond S ctx [0, 8, 16] progId)", text)
         self.assertEqual((g.proof_stats["instructions_with_theorem"], g.proof_stats["instructions_not_covered"]), (1, []))
         g = program([("x", "AccountInfo", None)])
         g.types_lean(), g.validate_lean(), g.proofs_lean()
         self.assertEqual(g.proof_stats["instructions_not_covered"], [{"instruction": "go", "why": "nothing to check"}])
+
+    def test_what_a_record_holds(self):
+        """`T.Read`: where each field is, after an `Option`, a list or a string that comes before it."""
+        def said(*fields):
+            g = program([("x", "Account", "Data")], types=[{"name": "Data", "attr": "account", "init_space": False, "variants": None, "fields": [{"name": n, "ty": t} for n, t in fields]},
+                                                           {"name": "Pair", "attr": None, "init_space": False, "variants": None, "fields": [{"name": "a", "ty": "u16"}, {"name": "b", "ty": "bool"}]}])
+            g.types_lean(), g.validate_lean()
+            text = g.proofs_lean()
+            return [x.strip() for x in text[text.index("def Data.Read"):text.index("theorem Data.load.reads")].splitlines()[1:] if x and "--" not in x], text
+        lines, text = said(("a", "Pubkey"), ("b", "Option<Pubkey>"), ("c", "Vec<u32>"), ("d", "bool"), ("e", "u128"))
+        self.assertEqual(lines, ["let q1 := if s.readU8 (p + 32) == 1 then p + 65 else p + 33", "let q2 := q1 + 4 + 4 * (s.readU32 q1).toUInt64", "s.readU64 (rec + 0) = p ∧",
+                                 "s.readU64 (rec + 8) = (s.readU8 (p + 32)).toUInt64 ∧ (s.readU8 (p + 32) == 1 → s.readU64 (rec + 16) = p + 33) ∧",
+                                 "s.readU64 (rec + 24) = q1 + 4 ∧ s.readU64 (rec + 32) = (s.readU32 q1).toUInt64 ∧ s.readU64 (rec + 40) = 4 * (s.readU32 q1).toUInt64 ∧",
+                                 "s.readU64 (rec + 48) = (if s.readU8 q2 == 1 then 1 else 0) ∧", "s.readU64 (rec + 56) = s.readU64 (q2 + 1) ∧ s.readU64 (rec + 64) = s.readU64 (q2 + 9)"])
+        self.assertIn("Loads Data.load Data.Read [0, 8, 16, 24, 32, 40, 48, 56, 64] [0, 24] [8] :=", text)
+        lines, _ = said(("a", "String"), ("b", "Vec<Pair>"), ("c", "u8"))  # the length of `b`: that of the record
+        self.assertEqual(lines[:2], ["let q1 := p + 4 + (s.readU32 p).toUInt64", "let q2 := s.readU64 (rec + 24) + s.readU64 (rec + 40)"])
+        self.assertEqual(lines[-1], "s.readU64 (rec + 48) = (s.readU8 q2).toUInt64")
+        g = program([("x", "Account", "Data")], types=[{"name": "Data", "attr": "account", "init_space": False, "variants": None, "fields": [{"name": "a", "ty": "Vec<String>"}]}])
+        g.types_lean(), g.validate_lean()
+        self.assertNotIn("Data.Read", g.proofs_lean())
 
     def test_types(self):
         self.assertEqual(parse_ty("Option < [u8 ; 32] >"), ("opt", ("arr", ("prim", "u8"), 32)))
