@@ -13,7 +13,8 @@ declare -A MODULE=([orrery]=Orrery [bootstrap-bond]=BootstrapBond [holderscan-dc
 declare -A HISTORY=([orrery]=214/214 [bootstrap-bond]=117/129 [holderscan-dca]=3101/3114)
 keep=$(mktemp -d)
 for t in "${!MODULE[@]}"; do cp "ports/Gen/${MODULE[$t]}/Handlers.lean" "$keep/$t.lean"; done
-trap 'for t in "${!MODULE[@]}"; do cp "$keep/$t.lean" "ports/Gen/${MODULE[$t]}/Handlers.lean"; done; rm -rf "$keep"' EXIT
+# the last mutant's ELF goes too: programs/elf/gen/<name>.so is where the port's is looked for
+trap 'for t in "${!MODULE[@]}"; do cp "$keep/$t.lean" "ports/Gen/${MODULE[$t]}/Handlers.lean"; rm -f "programs/elf/gen/$t.so"; done; rm -rf "$keep"' EXIT
 missed=0
 while IFS=$'\t' read -r t m expect what; do
   [ -f "blind/$t.json" ] || { echo "$m: blind/$t.json missing (scripts/blind.sh fetch $t)"; missed=1; continue; }
