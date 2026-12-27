@@ -1,6 +1,6 @@
 //! A program upgraded in place, by the upgradeable loader itself: the new ELF goes into a buffer,
 //! then `Upgrade` verifies it under the cluster's rules and copies it over the old one. The program
-//! keeps its id and its accounts, and its `ProgramData` keeps the old ELF's length: a shorter ELF is
+//! keeps its id and its accounts, and here its `ProgramData` keeps the old ELF's length: a shorter ELF is
 //! followed by zeros.
 
 use {
