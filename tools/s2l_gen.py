@@ -1419,6 +1419,11 @@ class Gen:
     def err(self, name):
         return f"{self.E}.{name}"
 
+    def foreign(self, path):
+        """Whether the path starts at another crate: whatever its last segments are, it names nothing of this one."""
+        mods = self.m.get("modules")
+        return mods is not None and len(path) > 1 and not path[0][:1].isupper() and path[0] not in ("crate", "self", "super", *mods)
+
     def const(self, path):
         """The constant or function `path` (segments) names: its entry in `consts`, or `None`. A bare
         name or a path through the crate's modules is keyed by its last segment; `Type::NAME` by
@@ -1443,7 +1448,7 @@ class Gen:
         given = SOLANA_CONSTS.get(path[-1])
         if given and len(path) > 1 and re.match(r"solana_\w+$|anchor_lang$", path[0]) and path[0] not in (self.m.get("modules") or []):
             return given
-        return self.item(self.m["consts"], name, path, full) or (given if path[0] != "another_crate" else None)
+        return None if self.foreign(full) else self.item(self.m["consts"], name, path, full) or (given if path[0] != "another_crate" else None)
 
     def item(self, table, name, path, full):
         """The constant or the function of the crate that has this name; of several, the one that its path says."""
@@ -1462,7 +1467,7 @@ class Gen:
         """The function of the crate that `path` names (`None`: another's), and its type for `Type::f`."""
         of, mods = [x for x in path[:-1] if x not in ("crate", "self", "super")], self.m.get("modules")
         of_module = all(not x[:1].isupper() and (mods is None or x in mods) for x in of)
-        f = self.item(self.m.get("fns", {}), path[-1] if of_module else "::".join(path[-2:]), [*of, path[-1]], path)
+        f = None if self.foreign(path) else self.item(self.m.get("fns", {}), path[-1] if of_module else "::".join(path[-2:]), [*of, path[-1]], path)
         return f, None if of_module else of[-1]
 
     def array_lengths(self, model):
@@ -2542,6 +2547,8 @@ class Gen:
                 return env["accounts"][p[0]], "optacct" if p[0] in env["optional"] else "acct"
             if len(p) == 1 and p[0] in env["args"]:
                 return self.arg_value(p[0], env)
+            if len(p) > 1 and self.foreign(p) and p[-1] != "ID" and not self.const(p):
+                raise Unsupported(f"name {'::'.join(p)} of another crate")
             if len(p) > 1 and p[-2] in self.T.ambiguous:
                 raise Unsupported(f"{p[-2]}: {self.T.ambiguous[p[-2]]}")
             if len(p) > 1 and (of := self.T.defs.get(p[-2])) and of["variants"] is not None and (at := next((i for i, v in enumerate(of["variants"]) if v[0] == p[-1]), None)) is not None:

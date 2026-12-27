@@ -492,6 +492,19 @@ class Refusals(unittest.TestCase):
             with self.assertRaises(Unsupported, msg=expr):
                 of(expr)
 
+    def test_names_of_other_crates(self):
+        """A path of another crate, whose last segments are those of an item of the program."""
+        key = lambda x: {"ty": "Pubkey", "expr": f'pubkey ! ("{x}")'}
+        m = {"modules": ["instructions", "clock"], "consts": {"ID": key(PID), "FEE": {"ty": "u64", "expr": "3"}, "Mint::LEN": {"ty": "u64", "expr": "5"}},
+             "fns": {"fee": {"params": [], "body": "3"}, "Mint::len": {"params": [], "body": "5"}}, "types": [{"name": "State", "variants": [["Frozen", []], ["Open", []]]}]}
+        sysvar = "anchor_lang :: solana_program :: sysvar :: instructions :: ID"
+        self.assertEqual(program([], **m).key_const(sysvar), key_words("Sysvar1nstructions1111111111111111111111111"))
+        for ours, theirs in (("clock :: FEE", "anchor_lang :: solana_program :: clock :: FEE"), ("Mint :: LEN", "anchor_spl :: token :: Mint :: LEN"),
+                             ("clock :: fee ()", "other :: clock :: fee ()"), ("Mint :: len ()", "anchor_spl :: token :: Mint :: len ()"),
+                             ("State :: Frozen as u64", "spl_token :: state :: State :: Frozen as u64")):
+            lower(f"s.n == {ours}", "n: u64", [], **m)
+            self.refused("", lower, f"s.n == {theirs}", "n: u64", [], **m)
+
     def test_names_of_functions(self):
         fns = {"over": {"params": ["x"], "body": "x > 5"}, "S::over": {"params": ["x"], "body": "x > Self :: N"}}
         k = dict(fns=fns, consts={"S::N": {"ty": "u64", "expr": "7"}}, modules=["a", "b"])

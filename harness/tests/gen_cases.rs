@@ -2070,6 +2070,8 @@ fn known_cases() -> Vec<Case> {
     let hook = |name: &str| disc("spl-transfer-hook-interface", name);
     let seen = |slot: u64, at: i64| [&disc("account", "Seen")[..], &slot.to_le_bytes(), &at.to_le_bytes(), &[7; 8]].concat();
     let (spl, amount) = (TOKEN.parse::<Address>().unwrap(), 5u64.to_le_bytes());
+    const SYSTEM: &str = "11111111111111111111111111111111";
+    const METADATA: &str = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s";
     let mint = |decimals: u8| [&[0; 44][..], &[decimals, 1], &[0; 36]].concat();
     let token = |amount: u64| [&[3; 64][..], &amount.to_le_bytes(), &[0; 36], &[1], &[0; 56]].concat();
     let of = |owner: Address, data: Vec<u8>| One::Owned(owner, Address::new_unique(), data);
@@ -2103,6 +2105,9 @@ fn known_cases() -> Vec<Case> {
     .into_iter()
     .chain([(86, 16, "accepted"), (85, 16, "Custom(2003)"), (86, 51, "Custom(2003)")].map(|(list, none, anchor)| {
         ("sizes", "two metas and none", disc("global", "sizes"), [list, none].map(|n| of(PID.parse().unwrap(), vec![1; n])).to_vec(), anchor)
+    }))
+    .chain([(SYSTEM, SYSTEM, "accepted"), (SYSTEM, TOKEN, "accepted"), (TOKEN, SYSTEM, "Custom(2012)"), (SYSTEM, METADATA, "Custom(6005)")].map(|(system, either, anchor)| {
+        ("both", "the System program, and what the program calls so", disc("global", "both"), vec![One::Key(system), One::Key(either)], anchor)
     }))
     .map(|(ix, what, data, acc, anchor)| Case { krate: "known_names", ix, what, data, acc: Acc::Several(acc), anchor, expect: Equal })
     .collect()
