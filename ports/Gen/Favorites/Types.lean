@@ -59,6 +59,17 @@ abbrev heapUser : Ptr := heapBase + 0x6000
   storeU64 cell 0 dst
   storeU64 heapDetachTop 0 (dst + ((n + 7) &&& 0xfffffffffffffff8))
 
+@[noinline] def Elements.string.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
+  skipString r err
+
+def Elements.string.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
+  if h : n = 0 then return ()
+  else
+    Elements.string.skip r err
+    Elements.string.skipN r err (n - 1)
+termination_by n.toNat
+decreasing_by exact fuel_dec h
+
 /-- `Favorites`: [0] number, [8] color, [32] hobbies (56 bytes). -/
 abbrev Favorites.f_number : UInt64 := 0
 abbrev Favorites.f_color : UInt64 := 8
@@ -77,8 +88,10 @@ abbrev Favorites.cells : UInt64 := 56
   storeU64 (rec + 32) 16 ((← loadU64 tmp 8) - 4)
 
 @[noinline] def Favorites.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 56
-  Favorites.load r tmp err
+  let _ ← rdBytes r 8 err
+  skipString r err
+  let n ← rdU32 r err
+  Elements.string.skipN r err n
 
 def Favorites.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()

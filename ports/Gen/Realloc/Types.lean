@@ -70,8 +70,7 @@ abbrev Message.cells : UInt64 := 24
   storeU64 (rec + 0) 8 (← loadU64 (rec + 0) 16)
 
 @[noinline] def Message.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 24
-  Message.load r tmp err
+  skipString r err
 
 def Message.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()

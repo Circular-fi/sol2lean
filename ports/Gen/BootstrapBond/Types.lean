@@ -278,8 +278,9 @@ abbrev Config.cells : UInt64 := 224
   storeU64 (rec + 216) 0 (← rdU8 r err).toUInt64
 
 @[noinline] def Config.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 224
-  Config.load r tmp err
+  let _ ← rdBytes r 302 err
+  let _ ← rdBool r err
+  let _ ← rdBytes r 1 err
 
 def Config.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -521,8 +522,11 @@ abbrev Bond.cells : UInt64 := 144
   storeU64 (rec + 136) 0 (← rdU8 r err).toUInt64
 
 @[noinline] def Bond.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 144
-  Bond.load r tmp err
+  let _ ← rdBytes r 119 err
+  let _ ← rdBool r err
+  let tag ← rdU8 r err
+  SolanaM.require (tag.toUInt64 < 4) err
+  let _ ← rdBytes r 1 err
 
 def Bond.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -638,8 +642,9 @@ abbrev EpochBucket.cells : UInt64 := 72
   storeU64 (rec + 64) 0 (← rdU8 r err).toUInt64
 
 @[noinline] def EpochBucket.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 72
-  EpochBucket.load r tmp err
+  let _ ← rdBytes r 56 err
+  let _ ← rdBool r err
+  let _ ← rdBytes r 1 err
 
 def EpochBucket.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()

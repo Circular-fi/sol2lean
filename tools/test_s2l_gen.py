@@ -653,6 +653,12 @@ class Refusals(unittest.TestCase):
             for name in uses:  # defined once, before its uses
                 self.assertEqual(text.count(f"def {name}.skipN "), 1, name)
                 self.assertLess(text.index(f"def {name}.skip "), text.index(f"{name}.skipN r err"), name)
+        # a skip has no buffer: called in a loop, each turn would take a new one
+        for ty in ("Vec < String >", "Vec < f32 >", "Vec < bool >", "Vec < Option < Vec < Text > > >", "Vec < Option < Kind > >"):
+            types = program([], types=[*kinds, t("S", a="u64", b="Pubkey", x=ty, c="bool"), t("Outer", x="Vec < S >")]).types_lean()
+            for body in re.findall(r"def [\w.]+\.skip \(.*?\n\n", types, re.S):
+                self.assertNotIn("stackAlloc", body, ty)
+            self.assertIn("def S.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do\n  let _ ← rdBytes r 40 err\n", types)
         for ty in ("Vec < Unit >", "Vec < Only >", "Vec < Units >", "Vec < [u64 ; 0] >", "Option < Vec < Vec < Unit > > >"):
             self.refused("takes no memory", lean, ty)
         lean("Vec < Option < Only > >")  # one byte

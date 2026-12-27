@@ -124,6 +124,12 @@ decreasing_by exact fuel_dec h
   storeU64 out 0 p
   storeU64 out 8 n
 
+/-- The checks of `rdString`, with nothing kept. -/
+@[noinline] def skipString (r : Ptr) (err : UInt64) : SolanaM Unit := do
+  let n ← rdU32 r err
+  let p ← rdBytes r n err
+  SolanaM.require (← utf8Valid p n) err
+
 /-- Borsh `Vec<String>` elements (after the `u32` count): validates `count` strings. -/
 def rdStrings (r tmp : Ptr) (err : UInt64) (count : UInt64) : SolanaM Unit := do
   if h : count = 0 then return ()

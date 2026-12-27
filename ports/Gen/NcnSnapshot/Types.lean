@@ -263,8 +263,15 @@ abbrev BallotBox.cells : UInt64 := 152
   storeU64 (rec + 144) 0 (if (← rdBool r err) then 1 else 0)
 
 @[noinline] def BallotBox.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 152
-  BallotBox.load r tmp err
+  let _ ← rdBytes r 91 err
+  let n ← rdU32 r err
+  let _ ← rdBytes r (41 * n) err
+  let n ← rdU32 r err
+  let _ ← rdBytes r (66 * n) err
+  let _ ← rdBytes r 16 err
+  let n ← rdU32 r err
+  let _ ← rdBytes r (32 * n) err
+  let _ ← rdBool r err
 
 def BallotBox.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -376,8 +383,8 @@ abbrev ConsensusResult.cells : UInt64 := 32
   storeU64 (rec + 24) 0 (if (← rdBool r err) then 1 else 0)
 
 @[noinline] def ConsensusResult.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 32
-  ConsensusResult.load r tmp err
+  let _ ← rdBytes r 72 err
+  let _ ← rdBool r err
 
 def ConsensusResult.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
@@ -477,8 +484,14 @@ abbrev ProgramConfig.cells : UInt64 := 80
   storeU64 (rec + 72) 0 (← rdBytes r 32 err)
 
 @[noinline] def ProgramConfig.skip (r : Ptr) (err : UInt64) : SolanaM Unit := do
-  let tmp ← stackAlloc 80
-  ProgramConfig.load r tmp err
+  let _ ← rdBytes r 32 err
+  let tag ← rdU8 r err
+  SolanaM.require (tag <= 1) err
+  if tag == 1 then
+    let _ ← rdBytes r (32 * 1) err
+  let n ← rdU32 r err
+  let _ ← rdBytes r (32 * n) err
+  let _ ← rdBytes r 74 err
 
 def ProgramConfig.skipN (r : Ptr) (err : UInt64) (n : UInt64) : SolanaM Unit := do
   if h : n = 0 then return ()
