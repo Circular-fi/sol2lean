@@ -1296,6 +1296,154 @@ class Pre(list):
         self.base = getattr(outer, "base", 0) + len(outer) + 1
 
 
+class Says:
+    """What the generated Lean of a constraint function says of the state `s`: the statement of its theorem. Read-only
+    checks alone: each reads `s`, so the names its lines define stand for terms on `s`."""
+    READS = {"loadU64": "s.readU64 ({} + {})", "loadU32": "s.readU32 ({} + {})", "loadU16": "s.readU16 ({} + {})", "loadU8": "s.readU8 ({} + {})",
+             "AccountView.dataLen": "s.readU64 ({} + ABI.accDataLenOffset)", "AccountView.lamports": "s.readU64 ({} + ABI.accLamportsOffset)"}
+    TESTS = {"pubkeyEq": "keyEq s {} {}", "keyIs": "keyConst s {} {} {} {} {}", "AccountView.isSigner": "isSigner s {}",
+             "AccountView.isWritable": "isWritable s {}", "AccountView.isExecutable": "isExecutable s {}"}
+    CHECKS = {**{x + "chkMut": ["isWritable s {}"] for x in ("", "A014.")}, **{x + "chkHasOne": ["keyEq s {} (AccountView.keyPtr {})"] for x in ("", "A014.")},
+              **{x: ["isSigner s {}"] for x in ("chkSigner", "chkSignerConstraint", "A014.chkSigner")},
+              "chkTokenMintAuthority": ["keyEq s (tokOwnerPtr {0}) (AccountView.keyPtr {2})", "keyEq s (tokMintPtr {0}) (AccountView.keyPtr {1})"],
+              "chkTokenAuthority": ["keyEq s (tokOwnerPtr {}) (AccountView.keyPtr {})"], "chkTokenMint": ["keyEq s (tokMintPtr {}) (AccountView.keyPtr {})"],
+              **{x: ["keyEq s (AccountView.ownerPtr {}) (AccountView.keyPtr {})"] for x in ("chkTokenTokenProgram", "chkMintTokenProgram")},
+              "requireSameKey": ["keyEq s {0} {1}"], "requireKeyConst": ["keyConst s {0} {1} {2} {3} {4}"], "rustPanic": ["False"], "pure": []}
+    CONDITION = ("SolanaM.require", "requireA", "requireBare", "requireValues")
+    COMPARE = {"==": "=", "!=": "≠", "<=": "≤", ">=": "≥", "<": "<", ">": ">"}
+    TOKEN = r"\(←|0x[0-9a-f]+|\d+|[A-Za-z_][\w.']*|&&&|\|\|\||&&|\|\||[=!<>]=|<<<|>>>|[()!<>+\-*/%&|^]|\.\w+|\S"
+
+    def __init__(self):
+        self.names = {}  # a name of the function -> (is it a condition, its term)
+
+    def function(self, body):
+        """The propositions a function's success means, in order."""
+        out, lines = [], [y for y in body if y.strip() and not y.strip().startswith("--")]
+        while lines:
+            y = lines.pop(0)
+            t = y.strip()
+            if m := re.fullmatch(r"let (\w+) ← if (.*) then do", t):  # `a && b`, with what `b` needs
+                inner = []
+                while lines and lines[0].strip() != "else pure false":
+                    inner.append(lines.pop(0))
+                if not lines or not inner:
+                    raise Unsupported(t)
+                lines.pop(0)
+                both = [self.condition(m.group(2)), *self.function(inner[:-1])]
+                last = inner[-1].strip()
+                if n := re.fullmatch(r"pure \((.*) : Bool\)", last):
+                    last = n.group(1)
+                self.names[m.group(1)] = (True, " ∧ ".join([*both, self.condition(last if n else f"(← {last})")]))
+            elif m := re.fullmatch(r"let (\w+) ← (.*)", t):
+                self.names[m.group(1)] = self.term(f"(← {m.group(2)})")
+            elif m := re.fullmatch(r"if (.*) then rustPanic", t):
+                out.append(self.negated(self.condition(m.group(1))))
+            elif t.startswith(("let ", "if ", "else")):
+                raise Unsupported(t)
+            else:
+                m = re.fullmatch(r"unnamed \((.*)\)", t)
+                out += self.check(m.group(1) if m else t)
+        return out
+
+    def check(self, t):
+        """A statement that succeeds or fails."""
+        self.toks, self.text = re.findall(self.TOKEN, t), t
+        f = self.toks.pop(0)
+        if f in self.CONDITION:
+            return [self.prop(self.atom())]
+        if f not in self.CHECKS:
+            raise Unsupported(t)
+        args = []
+        while self.toks:
+            args.append(self.value(self.atom()))
+        return [p.format(*args) for p in self.CHECKS[f]]
+
+    def term(self, t):
+        self.toks, self.text = re.findall(self.TOKEN, t), t
+        x = self.either()
+        if self.toks:
+            raise Unsupported(t)
+        return x
+
+    def condition(self, t):
+        return self.prop(self.term(t))
+
+    def prop(self, x):
+        if not x[0]:
+            raise Unsupported(self.text)
+        return x[1]
+
+    def value(self, x):
+        if x[0]:
+            raise Unsupported(self.text)
+        return x[1]
+
+    def negated(self, p):
+        return f"¬ {p}" if re.fullmatch(r"\(.*\)|keyEq [^∧∨]*|keyConst [^∧∨]*", p) and "∧" not in p and "∨" not in p else f"¬ ({p})"
+
+    def chain(self, op, says, of):
+        x = of()
+        while self.toks[:1] == [op]:
+            self.toks.pop(0)
+            y = of()
+            x = (True, f"({self.prop(x)} {says} {self.prop(y)})")
+        return x
+
+    def either(self):
+        return self.chain("||", "∨", lambda: self.chain("&&", "∧", self.compared))
+
+    def compared(self):
+        x = self.sum()
+        if self.toks[:1] and self.toks[0] in self.COMPARE:
+            op = self.COMPARE[self.toks.pop(0)]
+            y = self.sum()
+            return True, f"{self.value(x)} {op} {self.value(y)}"
+        return x
+
+    def sum(self):
+        x = self.applied()
+        while self.toks[:1] and self.toks[0] in ("+", "-", "*"):
+            op, y = self.toks.pop(0), None
+            y = self.applied()
+            x = (False, f"{self.value(x)} {op} {self.value(y)}")
+        return x
+
+    def applied(self):
+        if self.toks[:1] == ["!"]:
+            self.toks.pop(0)
+            return True, self.negated(self.prop(self.applied()))
+        x = self.atom()
+        if not x[0] and re.fullmatch(r"AccountView\.\w+Ptr|tok\w+Ptr|aerr", x[1]):
+            return False, f"{x[1]} {self.value(self.atom())}"
+        return x
+
+    def atom(self):
+        t = self.toks.pop(0) if self.toks else ""
+        if t == "(←":
+            f, args = self.toks.pop(0), []
+            while self.toks and self.toks[0] != ")":
+                args.append(self.value(self.atom()))
+            self.close()
+            if f in self.READS:
+                return False, f"({self.READS[f].format(*args)})"
+            if f in self.TESTS:
+                return True, self.TESTS[f].format(*args)
+            raise Unsupported(f"{f} {' '.join(args)}")
+        if t == "(":
+            is_prop, x = self.either()
+            self.close()
+            return is_prop, x if is_prop or x.startswith("(") and x.endswith(")") and x.count("(") == 1 else f"({x})"
+        if t in self.names:
+            return self.names[t]
+        if re.fullmatch(r"0x[0-9a-f]+|\d+|ctx|progId|AccountView\.(key|owner|data)Ptr|tok(Owner|Mint)Ptr|AErr\.\w+|A?Err(014)?\.\w+|aerr|errValues", t):
+            return False, t
+        raise Unsupported(self.text)
+
+    def close(self):
+        if not self.toks or self.toks.pop(0) != ")":
+            raise Unsupported(self.text)
+
+
 def hoisted(body):
     """`body` with what it takes on the stack taken first, when that comes after several branches: lean-svm asks for
     a constant size, and follows a constant through four joins only. The bytes are the same: one place for each."""
@@ -1578,6 +1726,16 @@ class Gen:
         v = fresh("kc", pre)
         pre += [f"  let {v} ← stackAlloc 32"] + [f"  storeU64 {v} {8 * i} {hx(x)}" for i, x in enumerate(self.key_const(expr))]
         return v
+
+    def constant_key(self, v, pre, before):
+        """The words of the constant key `v`, taken back from the stack when it was put there for this comparison
+        alone (after the first `before` lines of `pre`)."""
+        at = next((i for i, y in enumerate(pre) if i >= before and y == f"  let {v} ← stackAlloc 32"), None)
+        words = [y.removeprefix(f"  storeU64 {v} {8 * i} ") for i, y in enumerate(pre[at + 1:at + 5])] if at is not None else []
+        if len(words) < 4 or any(not re.fullmatch(r"0x[0-9a-f]+", w) for w in words):
+            return None
+        del pre[at:at + 5]
+        return words
 
     def event_authority(self):
         """`crate::EVENT_AUTHORITY_AND_BUMP`: the words of the key, the bump."""
@@ -2974,6 +3132,7 @@ class Gen:
             if ka != "u64" or kb != "u64":
                 raise Unsupported(f"`{e[1]}` on {ka} and {kb}")
             return self.bits(e[1], a, b), "u64"
+        before = len(pre)
         if k == "bin" and e[1] in ("==", "!="):
             a, ka = self.lower(e[2], env, pre)
             b, kb = self.lower(e[3], env, pre)
@@ -3027,8 +3186,12 @@ class Gen:
                     a = f"(AccountView.keyPtr {a})"
                 if kb == "acct":
                     b = f"(AccountView.keyPtr {b})"
-                eq = f"(← pubkeyEq {a} {b})"
-                return (eq if op == "==" else f"(!{eq})"), "bool"
+                eq = f"pubkeyEq {a} {b}"
+                for x, y in ((a, b), (b, a)):
+                    if words := self.constant_key(y, pre, before):
+                        eq = f"keyIs {x} {' '.join(words)}"
+                        break
+                return (f"(← {eq})" if op == "==" else f"(!(← {eq}))"), "bool"
             if op in ("<", "<=", ">", ">=") and ka == kb == "key":
                 lt = f"(← pubkeyLt {a} {b})" if op in ("<", ">=") else f"(← pubkeyLt {b} {a})"
                 return (lt if op in "<>" else f"(!{lt})"), "bool"
@@ -4663,7 +4826,7 @@ class Gen:
 
     def field_fn(self, n, f, lines):
         """`con<Ix>_<field> ctx progId`: one field's constraints, its accounts read back from the
-        context. When every statement is a read-only check, a theorem says what success implies."""
+        context. When every statement is a read-only check, a theorem says what it accepts."""
         name = f"con{n}_{self.at}{f['name']}"
         used = sorted({int(x) for x in re.findall(r"\ba(\d+)\b", "\n".join(lines))})
         hdr = [f"  let a{i} ← loadU64 ctx {8 * i}" for i in used]
@@ -4676,115 +4839,24 @@ class Gen:
                       f"@[noinline] def {name} (ctx progId : Ptr) : SolanaM Unit := do"] + body + [""]
 
     def proofs_lean(self):
-        """Per-field theorems: when a field's constraint function succeeds, the state is unchanged
-        and every Anchor predicate it checks holds. Only read-only checks are covered."""
-        mut_l = {"chkMut": "chkMut_ok", "A014.chkMut": "A014_chkMut_ok"}
-        sig_l = {"chkSignerConstraint": "chkSignerConstraint_ok", "A014.chkSigner": "A014_chkSigner_ok"}
-        ho_l = {"chkHasOne": "chkHasOne_ok", "A014.chkHasOne": "A014_chkHasOne_ok"}
-        L = [f"/- Generated by tools/s2l_gen.py. Theorems on the read-only constraint functions of",
-             f"   Gen.{self.mod}.Validate (see Sol2Lean.Spec for the per-check lemmas). Do not edit. -/",
+        """Per-field theorems: a field's constraint function succeeds exactly when every Anchor predicate it checks
+        holds, and leaves the state unchanged. Only read-only checks are covered (`Says`)."""
+        L = [f"/- Generated by tools/s2l_gen.py. What the read-only constraint functions of Gen.{self.mod}.Validate",
+             "   accept, exactly (see Sol2Lean.Spec for the per-check lemmas). Do not edit. -/",
              f"import Gen.{self.mod}.Validate", "import Sol2Lean.Spec", "", "open LeanSVM", "open Sol2Lean",
-             "open Sol2Lean.Spec", "", "set_option linter.unusedVariables false  -- generated code: contexts and records are passed whole", f"namespace {self.ns}", ""]
-        covered, skipped = 0, []
+             "open Sol2Lean.Spec", "", f"namespace {self.ns}", ""]
+        skipped = []
         for name, body in self.field_fns:
-            acts, props = [], []   # actions: (kind, lemma) ; props: (statement, proof term)
-            accv = {}
-            ok = True
-            for ln in body:
-                t = ln.strip()
-                if not t or t.startswith("--"):
-                    continue
-                if m := re.fullmatch(r"unnamed \((.*)\)", t):
-                    t = m.group(1)
-                    acts.append(("unnamed", None))
-                m = re.fullmatch(r"let a(\d+) ← loadU64 ctx (\d+)", t)
-                if m:
-                    accv["a" + m.group(1)] = f"(s.readU64 (ctx + {m.group(2)}))"
-                    acts.append(("load", None))
-                    continue
-                m = re.fullmatch(r"(\S+) (a\d+)", t)
-                if m and (m.group(1) in mut_l or m.group(1) in sig_l):
-                    is_mut = m.group(1) in mut_l
-                    lem = (mut_l if is_mut else sig_l)[m.group(1)]
-                    hp = f"hp{len(props)}"
-                    acts.append(("check", (lem, hp)))
-                    props.append((f"{'isWritable' if is_mut else 'isSigner'} s {accv[m.group(2)]}", hp))
-                    continue
-                m = re.fullmatch(r"chkTokenMintAuthority (a\d+) (a\d+) (a\d+)", t)
-                if m:
-                    hp = f"hp{len(props)}"
-                    acts.append(("check3", ("chkTokenMintAuthority_ok", hp)))
-                    tk, mn, au = (accv[x] for x in m.groups())
-                    props.append((f"keyEq s (tokOwnerPtr {tk}) (AccountView.keyPtr {au}) ∧ keyEq s (tokMintPtr {tk}) (AccountView.keyPtr {mn})", hp))
-                    continue
-                m = re.fullmatch(r"chkMintTokenProgram (a\d+) (a\d+)", t)
-                if m:
-                    hp = f"hp{len(props)}"
-                    acts.append(("check", ("chkMintTokenProgram_ok", hp)))
-                    props.append((f"keyEq s (AccountView.ownerPtr {accv[m.group(1)]}) (AccountView.keyPtr {accv[m.group(2)]})", hp))
-                    continue
-                m = re.fullmatch(r"(\S+) \(← loadU64 ctx \(([^()]*)\)\) (a\d+)", t)
-                if m and m.group(1) in ho_l:
-                    hp = f"hp{len(props)}"
-                    acts += [("load", None), ("check", (ho_l[m.group(1)], hp))]
-                    props.append((f"keyEq s (s.readU64 (ctx + ({m.group(2)}))) (AccountView.keyPtr {accv[m.group(3)]})", hp))
-                    continue
-                m = re.fullmatch(r"(?:requireA|SolanaM.require) \(\(← loadU64 ctx \(([^()]*)\)\) == \(← loadU64 ctx \(([^()]*)\)\)\) .*", t)
-                if m and t.startswith("requireA"):
-                    hp = f"hp{len(props)}"
-                    acts += [("load", None), ("load", None), ("check", ("requireA_beq_ok", hp))]
-                    props.append((f"s.readU64 (ctx + ({m.group(1)})) = s.readU64 (ctx + ({m.group(2)}))", hp))
-                    continue
-                if m:
-                    hp = f"hp{len(props)}"
-                    acts += [("load", None), ("load", None), ("check", ("require_beq_ok", hp))]
-                    props.append((f"s.readU64 (ctx + ({m.group(1)})) = s.readU64 (ctx + ({m.group(2)}))", hp))
-                    continue
-                m = re.fullmatch(r"requireA \(!\(← pubkeyEq \(AccountView.keyPtr (a\d+)\) \(AccountView.keyPtr (a\d+)\)\)\) .*", t)
-                if m:
-                    hp = f"hp{len(props)}"
-                    acts += [("pkey", hp), ("check", ("requireA_notKey_ok", hp + "b"))]
-                    props.append((f"¬ keyEq s (AccountView.keyPtr {accv[m.group(1)]}) (AccountView.keyPtr {accv[m.group(2)]})",
-                                  f"(fun hk => absurd ({hp}.mpr hk) (by simp [{hp}b]))"))
-                    continue
-                ok = False
-                skipped.append((name, t))
-                break
-            if not ok or not props:
+            try:
+                props = Says().function(body)
+            except Unsupported as why:
+                skipped.append((name, str(why)))
                 continue
-            covered += 1
-            stmt = " ∧\n    ".join(["s' = s"] + [p for p, _ in props])
-            L += [f"theorem {name}_spec (ctx progId : Ptr) (s s' : SvmState) (v : Unit)",
-                  f"    (h : {name} ctx progId s = .ok v s') :", f"    {stmt} := by", f"  unfold {name} at h"]
-            cur = "h"
-            bare = [i for i, (kind, _) in enumerate(acts) if kind == "unnamed"]
-            bare = {x - i for i, x in enumerate(bare)}  # the checks `unnamed` is around
-            acts = [x for x in acts if x[0] != "unnamed"]
-            for i, (kind, arg) in enumerate(acts):
-                last = i == len(acts) - 1
-                tgt = cur if last else f"h{i}"
-                if not last:
-                    # a fresh name for the continuation: `rfl` patterns reorder the context
-                    L.append(f"  obtain ⟨_, _, h{i}, k{i}⟩ := bind_ok {cur}")
-                    cur = f"k{i}"
-                if i in bare:
-                    tgt = f"(unnamed_ok {tgt})"
-                if kind == "load":
-                    L.append(f"  obtain ⟨rfl, rfl⟩ := loadU64_ok {tgt}")
-                elif kind == "pkey":
-                    L.append(f"  obtain ⟨rfl, {arg}⟩ := pubkeyEq_ok {tgt}")
-                elif kind == "check3":
-                    lem, hp = arg
-                    L.append(f"  obtain ⟨rfl, {hp}a, {hp}b⟩ := {lem} {tgt}")
-                    L.append(f"  have {hp} := And.intro {hp}a {hp}b")
-                else:
-                    lem, hp = arg
-                    L.append(f"  obtain ⟨rfl, {hp}⟩ := {lem} {tgt}")
-            L.append("  exact ⟨rfl, " + ", ".join(pr if pr.startswith("(") else pr for _, pr in props) + "⟩")
-            L.append("")
+            L += [f"theorem {name}_spec {{ctx progId : Ptr}} {{s s' : SvmState}} {{v : Unit}} :",
+                  f"    {name} ctx progId s = .ok v s' ↔", *(f"    {p} ∧" for p in props), f"    s' = s := by read_only {name}", ""]
         L += [f"end {self.ns}", ""]
-        self.proof_stats = {"fields_with_theorem": covered, "fields": len(self.field_fns),
-                            "not_covered": [{"function": a, "first_statement": b} for a, b in skipped]}
+        self.proof_stats = {"fields_with_theorem": len(self.field_fns) - len(skipped), "fields": len(self.field_fns),
+                            "not_covered": [{"function": a, "why": b} for a, b in skipped]}
         return "\n".join(L)
 
     def spl_kind(self, env, name):

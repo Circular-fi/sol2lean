@@ -1713,12 +1713,7 @@ namespace Gen.BootstrapBond
 @[noinline] def conIdlCreateBuffer_authority (ctx progId : Ptr) : SolanaM Unit := do
   let a1 ← loadU64 ctx 8
   -- check IdlCreateBuffer.authority.raw
-  let kc0 ← stackAlloc 32
-  storeU64 kc0 0 0x0000000000000000
-  storeU64 kc0 8 0x0000000000000000
-  storeU64 kc0 16 0x0000000000000000
-  storeU64 kc0 24 0x0000000000000000
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr a1) kc0)) (aerr AErr.constraintRaw)
+  SolanaM.require (!(← keyIs (AccountView.keyPtr a1) 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000)) (aerr AErr.constraintRaw)
 
 /-- `idl_create_buffer`: arguments, then `IdlCreateBuffer::try_accounts`. -/
 @[noinline] def validateIdlCreateBuffer (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -1755,12 +1750,7 @@ namespace Gen.BootstrapBond
 @[noinline] def conIdlWrite_authority (ctx progId : Ptr) : SolanaM Unit := do
   let a1 ← loadU64 ctx 8
   -- check IdlWrite.authority.raw
-  let kc0 ← stackAlloc 32
-  storeU64 kc0 0 0x0000000000000000
-  storeU64 kc0 8 0x0000000000000000
-  storeU64 kc0 16 0x0000000000000000
-  storeU64 kc0 24 0x0000000000000000
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr a1) kc0)) (aerr AErr.constraintRaw)
+  SolanaM.require (!(← keyIs (AccountView.keyPtr a1) 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000)) (aerr AErr.constraintRaw)
 
 /-- `idl_write`: arguments, then `IdlAccounts::try_accounts`. -/
 @[noinline] def validateIdlWrite (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -1818,12 +1808,7 @@ namespace Gen.BootstrapBond
 @[noinline] def conIdlSetBuffer_authority (ctx progId : Ptr) : SolanaM Unit := do
   let a2 ← loadU64 ctx 16
   -- check IdlSetBuffer.authority.raw
-  let kc0 ← stackAlloc 32
-  storeU64 kc0 0 0x0000000000000000
-  storeU64 kc0 8 0x0000000000000000
-  storeU64 kc0 16 0x0000000000000000
-  storeU64 kc0 24 0x0000000000000000
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr a2) kc0)) (aerr AErr.constraintRaw)
+  SolanaM.require (!(← keyIs (AccountView.keyPtr a2) 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000)) (aerr AErr.constraintRaw)
 
 /-- `idl_set_buffer`: arguments, then `IdlSetBuffer::try_accounts`. -/
 @[noinline] def validateIdlSetBuffer (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -1876,12 +1861,7 @@ namespace Gen.BootstrapBond
 @[noinline] def conIdlSetAuthority_authority (ctx progId : Ptr) : SolanaM Unit := do
   let a1 ← loadU64 ctx 8
   -- check IdlSetAuthority.authority.raw
-  let kc0 ← stackAlloc 32
-  storeU64 kc0 0 0x0000000000000000
-  storeU64 kc0 8 0x0000000000000000
-  storeU64 kc0 16 0x0000000000000000
-  storeU64 kc0 24 0x0000000000000000
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr a1) kc0)) (aerr AErr.constraintRaw)
+  SolanaM.require (!(← keyIs (AccountView.keyPtr a1) 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000)) (aerr AErr.constraintRaw)
 
 /-- `idl_set_authority`: arguments, then `IdlAccounts::try_accounts`. -/
 @[noinline] def validateIdlSetAuthority (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do
@@ -1930,12 +1910,7 @@ namespace Gen.BootstrapBond
 @[noinline] def conIdlCloseAccount_authority (ctx progId : Ptr) : SolanaM Unit := do
   let a1 ← loadU64 ctx 8
   -- check IdlCloseAccount.authority.raw
-  let kc0 ← stackAlloc 32
-  storeU64 kc0 0 0x0000000000000000
-  storeU64 kc0 8 0x0000000000000000
-  storeU64 kc0 16 0x0000000000000000
-  storeU64 kc0 24 0x0000000000000000
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr a1) kc0)) (aerr AErr.constraintRaw)
+  SolanaM.require (!(← keyIs (AccountView.keyPtr a1) 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000)) (aerr AErr.constraintRaw)
 
 /-- `sol_destination`: its constraints, in codegen order. -/
 @[noinline] def conIdlCloseAccount_sol_destination (ctx progId : Ptr) : SolanaM Unit := do
@@ -1990,12 +1965,7 @@ namespace Gen.BootstrapBond
   -- check IdlResizeAccount.authority.mut
   chkMut a1
   -- check IdlResizeAccount.authority.raw
-  let kc0 ← stackAlloc 32
-  storeU64 kc0 0 0x0000000000000000
-  storeU64 kc0 8 0x0000000000000000
-  storeU64 kc0 16 0x0000000000000000
-  storeU64 kc0 24 0x0000000000000000
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr a1) kc0)) (aerr AErr.constraintRaw)
+  SolanaM.require (!(← keyIs (AccountView.keyPtr a1) 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000)) (aerr AErr.constraintRaw)
 
 /-- `idl_resize_account`: arguments, then `IdlResizeAccount::try_accounts`. -/
 @[noinline] def validateIdlResizeAccount (input progId ixPtr ixLen ctx : Ptr) : SolanaM Unit := do

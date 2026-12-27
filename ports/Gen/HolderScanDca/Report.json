@@ -788,128 +788,68 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 3,
+  "fields_with_theorem": 18,
   "fields": 33,
   "not_covered": [
    {
     "function": "conInitializeConfig_config",
-    "first_statement": "let sysv \u2190 stackAlloc 40"
-   },
-   {
-    "function": "conUpdateConfig_admin",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (16 + 0))) (aerr 6012)"
+    "why": "stackAlloc 40"
    },
    {
     "function": "conUpdateConfig_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conProposeAdmin_admin",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (16 + 0))) (aerr 6012)"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conProposeAdmin_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conAcceptAdmin_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conCreateOrder_order",
-    "first_statement": "let sysv \u2190 stackAlloc 40"
+    "why": "stackAlloc 40"
    },
    {
     "function": "conCreateOrder_escrow_token_account",
-    "first_statement": "let sysv \u2190 stackAlloc 40"
+    "why": "stackAlloc 40"
    },
    {
     "function": "conCreateOrder_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conCreateOrder_input_mint",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conCreateOrder_escrow_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conCreateOrder_user_input_ata",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a7 + 0) (AccountView.keyPtr a2)) (aerr AErr.constraintRaw)"
-   },
-   {
-    "function": "conCreateOrder_fee_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a8) (\u2190 loadU64 ctx (88 + 24))) (aerr AErr.constraintRaw)"
-   },
-   {
-    "function": "conExecuteCycle_keeper",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (72 + 32))) (aerr 6010)"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conExecuteCycle_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conExecuteCycle_order",
-    "first_statement": "SolanaM.require ((\u2190 loadU64 ctx (168 + 64)) != 0) (aerr 6008)"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conExecuteCycle_escrow_token_account",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conExecuteCycle_escrow_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conExecuteCycle_user_input_ata",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a6 + 0) (\u2190 loadU64 ctx (168 + 8))) (aerr AErr.constraintRaw)"
-   },
-   {
-    "function": "conExecuteCycle_keeper_input_ata",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a7 + 0) (\u2190 loadU64 ctx (168 + 8))) (aerr AErr.constraintRaw)"
-   },
-   {
-    "function": "conRefundCycle_keeper",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (56 + 32))) (aerr 6010)"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conRefundCycle_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conRefundCycle_order",
-    "first_statement": "SolanaM.require ((\u2190 loadU64 ctx (152 + 64)) != 0) (aerr 6008)"
-   },
-   {
-    "function": "conRefundCycle_keeper_input_ata",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a4 + 0) (\u2190 loadU64 ctx (152 + 8))) (aerr AErr.constraintRaw)"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conRefundCycle_escrow_token_account",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conCancelOrder_owner",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a0) (\u2190 loadU64 ctx (48 + 0))) (aerr 6008)"
-   },
-   {
-    "function": "conCancelOrder_order",
-    "first_statement": "SolanaM.require ((\u2190 loadU64 ctx (48 + 64)) != 0) (aerr 6008)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conCancelOrder_escrow_token_account",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conCancelOrder_escrow_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conCancelOrder_user_input_ata",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a4 + 0) (\u2190 loadU64 ctx (48 + 8))) (aerr AErr.constraintRaw)"
+    "why": "stackAlloc 16"
    }
   ]
  },

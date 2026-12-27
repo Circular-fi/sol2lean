@@ -52,7 +52,7 @@ done
 
 if [ ${#generated[@]} -gt 0 ]; then
   cd "$ROOT/ports"
-  lake build $(printf 'Gen.Case_%s.Program ' "${generated[@]}") > "$OUT/lake.log" 2>&1 || { cat "$OUT/lake.log" >&2; exit 1; }
+  lake build $(printf 'Gen.Case_%s.Program Gen.Case_%s.Proofs ' $(printf '%s\n' "${generated[@]}" | sed p)) > "$OUT/lake.log" 2>&1 || { cat "$OUT/lake.log" >&2; exit 1; }
   printf '%s\n' "${generated[@]}" | xargs -n 1 -P "${S2L_JOBS:-2}" sh -c \
     'lake exe lean-svm build "Gen.Case_$1.Program" "Gen.Case_$1.Program.entrypoint" -o "$OUT/$1.so" >> "$OUT/$1.log" 2>&1 || { cat "$OUT/$1.log" >&2; exit 1; }' _
   echo "${#generated[@]} programs generated"

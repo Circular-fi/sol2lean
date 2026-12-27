@@ -1880,244 +1880,128 @@
  ],
  "holes": [],
  "proofs": {
-  "fields_with_theorem": 17,
+  "fields_with_theorem": 46,
   "fields": 76,
   "not_covered": [
    {
     "function": "conInitializeConfig_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conInitializeConfig_principal_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conInitializeConfig_reward_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conInitializeConfig_treasury_vault",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conInitializeConfig_vault_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conSetPause_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conMigrateTreasuryDripRate_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conCreateBond_user_state",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conCreateBond_bond",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conCreateBond_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conCreateBond_bootstrap_token_mint",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a10) (\u2190 loadU64 ctx (104 + 16))) (aerr 6003)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conCreateBond_vault_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
-   },
-   {
-    "function": "conCreateBond_user_token_account",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a6 + 0) (\u2190 loadU64 ctx (104 + 8))) (aerr 6002)"
-   },
-   {
-    "function": "conCreateBond_principal_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a7 + 0) (\u2190 loadU64 ctx (104 + 8))) (aerr 6002)"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conActivateBond_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conActivateBond_bond",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conBootstrapTreasury_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conBootstrapTreasury_bootstrap_token_mint",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a6) (\u2190 loadU64 ctx (56 + 16))) (aerr 6003)"
-   },
-   {
-    "function": "conBootstrapTreasury_contributor_token_account",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a3 + 0) (\u2190 loadU64 ctx (56 + 8))) (aerr 6002)"
-   },
-   {
-    "function": "conBootstrapTreasury_treasury_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a4 + 0) (\u2190 loadU64 ctx (56 + 8))) (aerr 6002)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conBootstrapTreasury_vault_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conFlushEpoch_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conFlushEpoch_bootstrap_token_mint",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a7) (\u2190 loadU64 ctx (72 + 16))) (aerr 6003)"
-   },
-   {
-    "function": "conFlushEpoch_treasury_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a4 + 0) (\u2190 loadU64 ctx (72 + 8))) (aerr 6002)"
-   },
-   {
-    "function": "conFlushEpoch_reward_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a5 + 0) (\u2190 loadU64 ctx (72 + 8))) (aerr 6002)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conFlushEpoch_vault_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conClaimRewards_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conClaimRewards_bootstrap_token_mint",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a9) (\u2190 loadU64 ctx (80 + 16))) (aerr 6003)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conClaimRewards_bond",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conClaimRewards_destination",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a4 + 0) (\u2190 loadU64 ctx (80 + 8))) (aerr 6002)"
-   },
-   {
-    "function": "conClaimRewards_reward_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a5 + 0) (\u2190 loadU64 ctx (80 + 8))) (aerr 6002)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conClaimRewards_vault_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conSettleMatureBond_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conSettleMatureBond_bootstrap_token_mint",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a12) (\u2190 loadU64 ctx (104 + 16))) (aerr 6003)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conSettleMatureBond_user_state",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conSettleMatureBond_bond",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conSettleMatureBond_destination",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a6 + 0) (\u2190 loadU64 ctx (104 + 8))) (aerr 6002)"
-   },
-   {
-    "function": "conSettleMatureBond_principal_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a7 + 0) (\u2190 loadU64 ctx (104 + 8))) (aerr 6002)"
-   },
-   {
-    "function": "conSettleMatureBond_reward_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a8 + 0) (\u2190 loadU64 ctx (104 + 8))) (aerr 6002)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conSettleMatureBond_vault_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conWithdrawBond_config",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conWithdrawBond_bootstrap_token_mint",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.keyPtr a12) (\u2190 loadU64 ctx (104 + 16))) (aerr 6003)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conWithdrawBond_user_state",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conWithdrawBond_bond",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
-   },
-   {
-    "function": "conWithdrawBond_destination",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a5 + 0) (\u2190 loadU64 ctx (104 + 8))) (aerr 6002)"
-   },
-   {
-    "function": "conWithdrawBond_principal_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a6 + 0) (\u2190 loadU64 ctx (104 + 8))) (aerr 6002)"
-   },
-   {
-    "function": "conWithdrawBond_reward_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a7 + 0) (\u2190 loadU64 ctx (104 + 8))) (aerr 6002)"
-   },
-   {
-    "function": "conWithdrawBond_treasury_vault",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (AccountView.dataPtr a8 + 0) (\u2190 loadU64 ctx (104 + 8))) (aerr 6002)"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conWithdrawBond_vault_authority",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    },
    {
     "function": "conIdlCreateAccount_base",
-    "first_statement": "let sd \u2190 stackAlloc 64"
-   },
-   {
-    "function": "conIdlCreateAccount_program",
-    "first_statement": "requireA (\u2190 AccountView.isExecutable a4) AErr.constraintExecutable"
+    "why": "stackAlloc 64"
    },
    {
     "function": "conIdlCreateBuffer_buffer",
-    "first_statement": "chkZeroDiscPanic a0"
-   },
-   {
-    "function": "conIdlCreateBuffer_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlWrite_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlSetBuffer_buffer",
-    "first_statement": "SolanaM.require (\u2190 pubkeyEq (\u2190 loadU64 ctx (24 + 0)) (\u2190 loadU64 ctx (40 + 0))) (aerr AErr.constraintRaw)"
-   },
-   {
-    "function": "conIdlSetBuffer_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlSetAuthority_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlCloseAccount_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
-   },
-   {
-    "function": "conIdlResizeAccount_authority",
-    "first_statement": "let kc0 \u2190 stackAlloc 32"
+    "why": "chkZeroDiscPanic a0"
    }
   ]
  },

@@ -79,7 +79,7 @@
   "not_covered": [
    {
     "function": "conSetFavorites_favorites",
-    "first_statement": "let lit0 \u2190 stackAlloc 16"
+    "why": "stackAlloc 16"
    }
   ]
  },

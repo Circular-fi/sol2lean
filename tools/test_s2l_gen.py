@@ -6,7 +6,7 @@ import hashlib, os, re, sys, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s2l_gen import b58dec, byte_string, bytes_at, find_pda, hoisted, on_curve, Gen, Num, Parser, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, key_words, least, log_name, num_cell, parse_ty, profile_of, replaced, token_2022_of
+from s2l_gen import b58dec, byte_string, bytes_at, find_pda, hoisted, on_curve, Gen, Num, Parser, Says, Unsupported, merge_idl, strip_paths, anchor_of, arith_range, idl_lean, int_literal, key_words, least, log_name, num_cell, parse_ty, profile_of, replaced, token_2022_of
 
 PID = "GapsGapsGapsGapsGapsGapsGapsGapsGapsGapsGap"
 
@@ -331,9 +331,12 @@ class Refusals(unittest.TestCase):
     def test_helper_arguments_keep_their_value(self):
         key = lambda b: {"ty": "Pubkey", "expr": f"Pubkey::new_from_array([{b}; 32])"}
         pre, m = [], dict(consts={"K1": key(1), "K2": key(2)}, fns={"same": {"params": ["k", "on"], "body": "on && k == K2 && k != K1"}})
-        lower("same(K1, s.n > 0)", pre=pre, **m)
+        said = lower("same(K1, s.n > 0)", pre=pre, **m)
+        words = lambda b: " ".join([f"{int.from_bytes(bytes([b] * 8), 'little'):#018x}"] * 4)
         names = re.findall(r"let (kc\d+) ←", "\n".join(pre))
-        self.assertEqual((len(names), len(set(names))), (3, 3))
+        self.assertEqual(len(names), 1)  # the argument, used twice; what it is compared to takes no buffer
+        for b in (1, 2):
+            self.assertIn(f"keyIs {names[0]} {words(b)}", said + "\n".join(pre))
 
     def test_ranges_of_bytes(self):
         of = lambda e, **k: (lower(e, pre=(pre := []), fields="v: Vec < u8 >, a: [u8; 32], k: Pubkey, n: u64, i: u8", **k), "\n".join(pre))
@@ -467,8 +470,8 @@ class Refusals(unittest.TestCase):
             for m in ({}, other):
                 self.assertEqual(of(expr, **m), key_words(PID), expr)
                 pre = []
-                lower(f"s.p == {expr}", "p: Pubkey", pre, **m)
-                self.assertIn(f"{key_words(PID)[0]:#018x}", "".join(pre), expr)
+                said = lower(f"s.p == {expr}", "p: Pubkey", pre, **m)
+                self.assertIn(f"{key_words(PID)[0]:#018x}", said, expr)
 
     def test_any_program(self):
         lean = program([("p", "Program", "__SolanaProgramUnitType")]).validate_lean()
@@ -635,6 +638,23 @@ class Refusals(unittest.TestCase):
         self.refused("IdlAccount", merge_idl, {**m, "types": [{"name": "IdlAccount", "fields": []}]})
         self.refused("ERASED_AUTHORITY", merge_idl, {**m, "consts": {"ERASED_AUTHORITY": {"ty": "u8", "expr": "1"}}})
 
+    def test_theorems(self):
+        """What a constraint function accepts, as its theorem says it (the proofs are built with `ports`)."""
+        says = lambda *lines: Says().function(["  let a0 ← loadU64 ctx 0", *("  " + x for x in lines)])
+        key = "(AccountView.keyPtr a0)"
+        for line, props in (("chkMut a0", ["isWritable s (s.readU64 (ctx + 0))"]), ("-- check x", []), ("if (← loadU64 ctx 8) != 1 then rustPanic", ["¬ ((s.readU64 (ctx + 8)) ≠ 1)"]),
+                            (f"requireA (!(← pubkeyEq {key} (← loadU64 ctx (8 + 0)))) AErr.constraintRaw", ["¬ keyEq s (AccountView.keyPtr (s.readU64 (ctx + 0))) (s.readU64 (ctx + (8 + 0)))"]),
+                            ("SolanaM.require ((← loadU64 ctx 8) <= 3 && (← AccountView.isSigner a0)) (aerr 1)", ["((s.readU64 (ctx + 8)) ≤ 3 ∧ isSigner s (s.readU64 (ctx + 0)))"])):
+            self.assertEqual(says(line), props, line)
+        both = ["let sc0 ← if (← loadU64 ctx 8) == 1 then do", f"    pubkeyEq {key} progId", "  else pure false"]
+        self.assertEqual(says(*both, "SolanaM.require sc0 (aerr 1)"), ["(s.readU64 (ctx + 8)) = 1 ∧ keyEq s (AccountView.keyPtr (s.readU64 (ctx + 0))) progId"])
+        for lines in (["let b ← stackAlloc 8"], ["storeU64 a0 0 1"], ["chkAnything a0"], both[:2], ["SolanaM.require (a0 + 1) (aerr 1)"], ["chkMut a1"], ["SolanaM.require (a0 % 2 == 1) (aerr 1)"]):
+            self.refused("", says, *lines)
+        g = program([("x", "AccountInfo", None, {"kind": "mut"})])
+        g.validate_lean()
+        self.assertIn("conGo_x ctx progId s = .ok v s' ↔\n    isWritable s (s.readU64 (ctx + 0)) ∧\n    s' = s := by read_only conGo_x\n", g.proofs_lean())
+        self.assertEqual(g.proof_stats["fields_with_theorem"], 1)
+
     def test_types(self):
         self.assertEqual(parse_ty("Option < [u8 ; 32] >"), ("opt", ("arr", ("prim", "u8"), 32)))
         for t in ("(u64 , u64)", "Wrapper < u64 >", "[u8 ; LEN]", "BTreeMap < u64 , u64 >"):
@@ -719,7 +739,7 @@ class Refusals(unittest.TestCase):
         raw = lambda expr, **k: of({"kind": "raw", "expr": expr, "error": None}, **k)
         self.assertEqual(of().memory_fields("Part"), {"x": ("u64", 0), "on": ("bool", 8), "k": ("u16", 10)})
         for expr, lean in (("z . load () ? . parts [1] . x == 1", "(← loadU64 at0 56) == 1"), ("z . load () ? . parts [1] . on", "(← loadU8 at0 64).toUInt64 != 0"), ("z . load_mut () ? . n == 1", "← unnamed (Z.loadMut a0)"),
-                           ("(& z . load () ?) . p == ID", "pubkeyEq (at0 + 8)")):
+                           ("(& z . load () ?) . p == ID", "keyIs (at0 + 8)")):
             self.assertIn(lean, raw(expr).validate_lean(), expr)
         for expr, why in (("z . load () ? . parts [2] . x == 1", "element"), ("z . load () ? . none == 1", "field none"), ("z . load () ? . f == z . load () ? . f", "f64"), ("z . load () ? . w [0] == 1", None),
                           ("z . load () ? . parts [z . n] . x == 1", "element"), ("z . n == 1", "field n"), ("z . load () . n == 1", ""), ("other . load () ? . n == 1", "")):

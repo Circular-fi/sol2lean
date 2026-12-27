@@ -478,47 +478,47 @@
   "not_covered": [
    {
     "function": "conMakeOffer_offer",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conMakeOffer_vault",
-    "first_statement": "ataCreate a6 a0 a5 a4 a1 a8 a7 0 0 0"
+    "why": "ataCreate a6 a0 a5 a4 a1 a8 a7 0 0 0"
    },
    {
     "function": "conMakeOffer_maker_token_account_a",
-    "first_statement": "chkAssociated a3 a0 a1 a7"
+    "why": "chkAssociated a3 a0 a1 a7"
    },
    {
     "function": "conTakeOffer_taker_token_account_a",
-    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a4) then"
+    "why": "if \u2190 isSystemKey (AccountView.ownerPtr a4) then"
    },
    {
     "function": "conTakeOffer_maker_token_account_b",
-    "first_statement": "if \u2190 isSystemKey (AccountView.ownerPtr a6) then"
+    "why": "if \u2190 isSystemKey (AccountView.ownerPtr a6) then"
    },
    {
     "function": "conTakeOffer_taker_token_account_b",
-    "first_statement": "chkAssociated a5 a0 a3 a10"
+    "why": "chkAssociated a5 a0 a3 a10"
    },
    {
     "function": "conTakeOffer_offer",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conTakeOffer_vault",
-    "first_statement": "chkAssociated a8 a7 a2 a10"
+    "why": "chkAssociated a8 a7 a2 a10"
    },
    {
     "function": "conRefundOffer_maker_token_account_a",
-    "first_statement": "chkAssociated a2 a0 a1 a5"
+    "why": "chkAssociated a2 a0 a1 a5"
    },
    {
     "function": "conRefundOffer_offer",
-    "first_statement": "let lit0 \u2190 stackAlloc 8"
+    "why": "stackAlloc 8"
    },
    {
     "function": "conRefundOffer_vault",
-    "first_statement": "chkAssociated a4 a3 a1 a5"
+    "why": "chkAssociated a4 a3 a1 a5"
    }
   ]
  },

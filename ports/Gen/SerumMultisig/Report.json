@@ -247,27 +247,27 @@
   "not_covered": [
    {
     "function": "conCreateMultisig_multisig",
-    "first_statement": "A014.chkZeroDisc a0"
+    "why": "A014.chkZeroDisc a0"
    },
    {
     "function": "conCreateTransaction_transaction",
-    "first_statement": "A014.chkZeroDisc a1"
+    "why": "A014.chkZeroDisc a1"
    },
    {
     "function": "conSetOwnersAndChangeThreshold_multisig_signer",
-    "first_statement": "let sd \u2190 stackAlloc 80"
+    "why": "stackAlloc 80"
    },
    {
     "function": "conSetOwners_multisig_signer",
-    "first_statement": "let sd \u2190 stackAlloc 80"
+    "why": "stackAlloc 80"
    },
    {
     "function": "conChangeThreshold_multisig_signer",
-    "first_statement": "let sd \u2190 stackAlloc 80"
+    "why": "stackAlloc 80"
    },
    {
     "function": "conExecuteTransaction_multisig_signer",
-    "first_statement": "let sd \u2190 stackAlloc 80"
+    "why": "stackAlloc 80"
    }
   ]
  },
